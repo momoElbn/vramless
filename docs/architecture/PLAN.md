@@ -256,8 +256,8 @@ These steps can't be done by an agent and some take days, so do them first:
 - `vramless models list` (table: id, status, profile, enabled, fallback).
 
 **Done when**
-- [ ] Unit tests: valid catalog loads; each validation rule has a failing fixture; config round-trips; env overrides work.
-- [ ] `vramless models list` prints the catalog.
+- [x] Unit tests: valid catalog loads; each validation rule has a failing fixture; config round-trips; env overrides work.
+- [x] `vramless models list` prints the catalog.
 
 **Cost cap:** $0.
 
