@@ -1,0 +1,56 @@
+# Vramless model catalog: PLAN.md, Contracts: Model catalog.
+# Embedded in the CLI by models.go. `go test ./models` validates it, including
+# the rule that `status: stable` needs evals/results/<id>-<revision>-*.json.
+#
+# A model is enabled (deployable) once hf_repo, revision and vllm_image are all
+# set. Values that a later phase pins or measures are left out until then.
+
+models:
+  - id: qwen4-35b
+    status: candidate
+    hf_repo: Qwen/Qwen4-35B-A3B-FP8
+    # revision and vllm_image (vllm/vllm-openai:qwen4 or a nightly >= 0.36,
+    # by digest) are pinned in Phase 9.
+    served_name: vramless/qwen4-35b
+    gpu_profile: rtxpro6000-96g
+    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, auto,
+                --kv-cache-dtype, nvfp4,
+                --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
+                --load-format, runai_streamer]
+    max_concurrency: 16
+    fallback: sonnet
+
+  - id: qwen4-35b-budget # selected by --budget
+    status: candidate
+    # hf_repo (a community 4-bit NVIDIA checkpoint), revision, vllm_image and
+    # --max-model-len are chosen and measured in Phase 9.
+    gpu_profile: l4-24g
+    vllm_args: [--kv-cache-dtype, nvfp4,
+                --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4]
+    max_concurrency: 1
+
+  - id: dev-tiny
+    status: candidate
+    hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
+    # revision and vllm_image (a vLLM CPU image) are pinned before Phase 8
+    # deploys it.
+    gpu_profile: cpu
+    vllm_args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
+
+fallbacks:
+  sonnet:
+    bedrock_model_id: anthropic.claude-sonnet-5-5
+    routing: geo # the Canada profile: ca-central-1 and ca-west-1 only
+    endpoint: converse
+    profiles:
+      geo: ca.anthropic.claude-sonnet-5-5
+      global: global.anthropic.claude-sonnet-5-5
+    context: 1000000
+    max_output: 128000
+    # Prices aren't set yet: read them from the Bedrock pricing page (Sonnet 5.5
+    # is billed through AWS Marketplace) and record price_date with them.
+
+gpu_profiles:
+  rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
+  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM for the N-gram table; L4 supports NVFP4 KV, A10G (g5) does not
+  cpu:            { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }

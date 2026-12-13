@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/version"
+	"github.com/momoElbn/vramless/models"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newVersionCmd())
+	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load))
 	return root
 }
 
