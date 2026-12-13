@@ -1,9 +1,10 @@
 // Command vramless is the Vramless CLI. It also runs the local gateway
-// (`vramless serve`, from Phase 2).
+// (`vramless serve`).
 package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -27,7 +28,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load))
+	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load), newServeCmd(models.Load, new(net.ListenConfig).Listen))
 	return root
 }
 

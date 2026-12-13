@@ -75,7 +75,7 @@ All phases build against these. Change them only by editing this section in the 
 vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes]
 vramless down [--stack dev] [--purge]
-vramless serve                      # gateway in the foreground (up installs it as a user service)
+vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service)
 vramless status                     # backend state, instance, uptime today, fallbacks, $ today
 vramless wake | sleep
 vramless models list|pull|use
@@ -177,6 +177,32 @@ Other rules:
 - Response headers: `X-Vramless-Backend: gpu|bedrock`, `X-Vramless-Cold-Wait-Ms`, `X-Vramless-Session`.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`).
+- A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
+- The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
+- `GET /v1/models` lists the stack's model by its catalog `served_name` (its `id` when it has none).
+
+### Backend interface (`internal/backend`)
+
+```go
+type Backend interface {
+    Chat(ctx context.Context, req *Request) (Stream, error)   // serves /chat/completions and /completions
+    Health(ctx context.Context) error
+}
+type Request struct {
+    Path   string // "/chat/completions" or "/completions", relative to the OpenAI base URL (…/v1)
+    Model  string // the body's "model"
+    Stream bool   // the body's "stream"
+    Body   []byte // the client's JSON body, with stream_options.include_usage = true on streamed calls
+}
+type Stream interface {
+    ContentType() string   // "text/event-stream" for a streamed answer
+    Next() ([]byte, error) // one whole SSE event exactly as sent (its blank line included), or the next piece of any other body; io.EOF at the end
+    Close() error
+}
+```
+
+- `Chat` returns `*backend.HTTPError` (status, Retry-After, body) when the backend answers with an error status before any of the answer, and `backend.ErrNotImplemented` from the Bedrock stub until Phase 10. Cancelling `ctx` stops the upstream request.
+- `vllm` takes the OpenAI base URL ending in `/v1` (`--backend-url`), sends `VRAMLESS_API_KEY` as the bearer key (never over plain HTTP to another host), and checks health with `GET <base>/models`. With a pinned certificate, `VerifyPeerCertificate` accepts only that certificate (`VerifyConnection` checks it again, so a resumed session can't skip it) and no CA chain is checked.
 
 ### Agent API (on the instance, behind TLS)
 
@@ -186,7 +212,7 @@ Other rules:
 ### AWS names and tags
 
 - Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`.
-- SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256`.
+- SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256` (the agent's certificate: SHA-256 of its DER encoding in lowercase hex; `--backend-cert-sha256` also accepts upper case and colons).
 - Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack`.
 
 ### opencode provider block
