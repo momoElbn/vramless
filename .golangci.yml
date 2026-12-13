@@ -1,0 +1,42 @@
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint # errors are wrapped with %w and compared with errors.Is/As
+    - gosec
+    - misspell
+    - noctx
+    - nolintlint
+    - sloglint
+    - unconvert
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        conventions: # from CLAUDE.md
+          deny:
+            - pkg: github.com/aws/aws-sdk-go/
+              desc: use AWS SDK for Go v2 (github.com/aws/aws-sdk-go-v2)
+            - pkg: github.com/mattn/go-sqlite3
+              desc: needs CGO; use modernc.org/sqlite
+            - pkg: log$
+              desc: use log/slog
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    presets:
+      - common-false-positives
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/momoElbn/vramless

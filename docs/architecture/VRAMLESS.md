@@ -1,0 +1,213 @@
+<!-- Copy of VRAMLESS.md at the repository root. Edit that file, then run `make docs`. -->
+
+# Vramless
+
+> Big models, your cloud, zero idle cost.
+
+This file describes the product: what it is, who it is for, how it works and why it is built this way. The build steps are in [PLAN.md](PLAN.md). Diagrams are in `docs/architecture/`.
+
+---
+
+## 1. The product in plain words
+
+Good open coding models such as Qwen, GLM, Kimi, DeepSeek and Amazon's Ergo now work well inside coding agents like opencode. Running them needs a GPU with a lot of memory (VRAM), and most laptops don't have one.
+
+**Vramless lets you run those models on a GPU in your own AWS account, and only pay while you use it.**
+
+You install one command-line tool and run `vramless up`. It does three things:
+
+1. It creates a small, private setup in your AWS account: a network, a storage bucket for the model, and a GPU machine that stays **switched off** until you need it.
+2. It starts a small local server on your laptop that speaks the same API as OpenAI.
+3. It writes opencode's config so that opencode uses that local server.
+
+When you start coding, opencode sends a request. Vramless turns the GPU machine on, loads the model and streams the answer back. The machine is a "Spot" machine, which is AWS's spare capacity sold at a discount. When you stop for 15 minutes, the machine turns itself off. You pay for the minutes the GPU ran, plus a few cents a month to keep the model stored. `vramless cost` shows what each coding session cost.
+
+Two things can interrupt this. The GPU takes a few minutes to start, and AWS can take a Spot machine back with two minutes' notice. In both cases Vramless can send your requests to **Amazon Bedrock** (AWS's hosted models, billed to the same account) until the GPU is back, so opencode keeps working.
+
+There are three modes:
+
+- **Solo mode (the default):** one person and one GPU machine that scales between zero and one. Nothing runs while you're idle, so the idle cost is a few dollars a month at most.
+- **Team mode:** the same setup shared by a small team. Everyone's laptop talks to the same GPU, each person gets a key and a quota, and the GPU turns off when the whole team is idle. There's no Kubernetes and no load balancer, so the idle cost stays at the solo level. One GPU serves about 4–5 people coding at the same time.
+- **Cluster mode:** for teams that already run Kubernetes on AWS (EKS) and need more than one GPU. Vramless installs into that existing cluster with a Helm chart and scales GPU machines between zero and many. It never creates a cluster by default, because an EKS control plane alone costs about $73 a month even when idle.
+
+**What Vramless is not.** It is not a hosted service, and it never sees your prompts or code. It is not cheaper than hosted open-model APIs such as OpenCode Go, Ollama Cloud, OpenRouter, Together or Fireworks; they win on price. Vramless is for people who want their code to stay in their own cloud account or who have AWS credits to spend. It is also for small teams that want the same thing without adopting a platform like KServe, llm-d or SkyPilot.
+
+---
+
+## 2. Users
+
+| User | Situation | What they run |
+|---|---|---|
+| Solo developer | Laptop without a big GPU, an AWS account (often with credits), wants privacy | `vramless up`, then opencode works with Qwen4 35B-A3B on a Spot GPU |
+| Student / researcher | Has AWS credits that expire | The same, spending credits instead of paying a hosted API |
+| Small team (2–5 people) | Wants a private shared model without running Kubernetes | `vramless team create`, then each member runs `vramless team join` |
+| Larger team on EKS | Already pays for a cluster; needs several GPUs | `vramless cluster install` into the existing cluster |
+
+**North-star metric:** a new user goes from `brew install` to a working opencode session on a GPU in their own account in under 15 minutes of their own time. This excludes the AWS GPU quota request, which can take days.
+
+---
+
+## 3. Models and hardware (decided)
+
+| Role | Model | Where it runs | Notes |
+|---|---|---|---|
+| **Default, self-hosted** | **Qwen4 35B-A3B, FP8** (`Qwen/Qwen4-35B-A3B-FP8`) | 1 GPU Spot instance, **g7e.2xlarge** (1× NVIDIA RTX PRO 6000 Blackwell, 96 GB) in **ca-central-1** | About 40 GB of weights leaves about 50 GB for the KV cache, which is plenty of context for coding agents. Needs vLLM ≥ 0.36 (nightly) or the `vllm/vllm-openai:qwen4` image, with the `qwen4` tool-call and reasoning parsers. |
+| Budget option (`--budget`) | Qwen4 35B-A3B, 4-bit (community quant; Qwen publishes only BF16 and FP8) | 1× L4 24 GB, **g6.2xlarge** (the 1-GPU size with enough host RAM) | Cheaper GPU, much shorter context and one session at a time (see the table below). Quality loss is measured by the evals. |
+| **Fallback** | **Claude Sonnet 5.5** on Bedrock | Bedrock, same account, through the Canada inference profile (ca-central-1 and ca-west-1) | Used while the GPU is cold, being reclaimed or overloaded. Its requests stay in Canada; `--fallback off` turns it off. |
+| Large models (70B and up) | Ergo, Kimi, GLM, DeepSeek and similar | Bedrock only | These need several data-centre GPUs; self-hosting them is out of scope. |
+| Development | A tiny Qwen coder model on CPU | Laptop or a CPU Spot instance | Used for tests and plumbing only. |
+
+**Why FP8 and not 4-bit by default.** On the 96 GB GPU both fit, so 4-bit would not lower the instance price, and the price per hour is what you pay. FP8 keeps quality close to the original model. 4-bit only saves money because it lets you rent a smaller GPU, and on a 24 GB GPU it leaves little room for context. Benchmarks measure the real difference.
+
+**How much context fits.** Qwen4 35B-A3B keeps a KV cache in only 10 of its 40 layers (the rest are linear-attention layers with a fixed-size state), with 2 KV heads of size 256. That is about 20 KiB per token in BF16. vLLM's Qwen4 post says a 1M-token context needs about 8 GiB with an NVFP4 KV cache. NVFP4 KV works on L4, L40S, H100 and RTX PRO 6000 GPUs, but not on A10G. The 20.5 GB N-gram table lives in host RAM, not on the GPU. The estimates below must be confirmed in Phase 9.
+
+| Option | GPU memory | Weights on GPU | Left for KV (est.) | Context that fits (est.) |
+|---|---|---|---|---|
+| **Default:** FP8 on g7e.2xlarge | 96 GB | ~40 GB | ~40 GB | **Full 1M per session.** About 4–5M tokens in total with NVFP4 KV (4–5 sessions at 1M, or many shorter ones); about 2M in total with BF16 KV |
+| **`--budget`:** 4-bit on g6.2xlarge (L4) | 24 GB | ~20 GB | ~1–3 GB | About **120k–350k tokens** with NVFP4 KV, for one session at a time; Phase 9 measures the exact number |
+| FP8 on g6e.12xlarge (4× L40S) | 192 GB | ~40 GB, split over 4 GPUs | ~140 GB | 1M fits many times over, **but G6e isn't offered in ca-central-1**, and it rents 4 GPUs where 1 is enough |
+| FP8 on g6.12xlarge (4× L4) | 96 GB over 4 GPUs | ~40 GB | ~45 GB | 1M fits, but it costs as much as or more than g7e.2xlarge, with 4-GPU overhead |
+
+**Is there anything smaller for FP8?** Not in ca-central-1. One person at 1M needs about 40 GB of weights, 8 GiB of KV cache and a few GB of runtime overhead, so about 50 GB in total (about 46 GB at 512k). The single GPUs offered there are 24 GB or 96 GB, with nothing in between, so g7e.2xlarge is the smallest that fits. The extra space isn't wasted, though: in team mode it lets 4–5 people share the same GPU. For one person who wants it cheaper, the option is `--budget` (4-bit on an L4) with a shorter context.
+
+**Region facts, checked 2026-12-13:**
+- AWS's instance-type-by-region list shows G5, G6 and G7e in ca-central-1, but **not G6e (L40S)**.
+- The Bedrock console in this account (screenshot, 2026-12-13) lists **Ergo 1.0 and Claude Opus 5.5 as available in ca-central-1**. Both have a 1M-token context, with 131K max output for Ergo and 64K for Opus, and both support streaming, prompt caching, reasoning and tool use.
+- **No modern model runs in-region in ca-central-1** (Bedrock model cards and this account's listing, 2026-12-13). The only in-region chat models are 2024-era Llama 3, Mistral and Mixtral models, whose context is too short for a coding agent.
+- **Canada geo profiles exist** (`ca.*`) for Claude Sonnet 5.5, Claude Haiku 5.5 and Nova Lite. GetInferenceProfile shows they route only to ca-central-1 and ca-west-1 (Calgary). The fallback uses `ca.anthropic.claude-sonnet-5-5`, so fallback requests stay in Canada, though they may be processed in Calgary. US profiles (`us.*`) are never used: from ca-central-1 they also route to us-east-1, us-east-2 and us-west-2. Global is an opt-in setting, and `--fallback off` keeps every request in ca-central-1.
+- Not chosen: Claude Opus 5.5 has no Canada profile, and Bedrock answers that it "is not available for this account". Ergo 1.0 is Global-only from ca-central-1. Kimi K3 and GPT-6.1 Sol have only US and Global profiles.
+- The Sonnet 5.5 model card lists a 1M-token context, 128K max output, streaming, explicit prompt caching, and tool use with `tool_choice` `auto` or `none` only; adaptive thinking is on by default and can't be disabled. Bedrock serves it through Converse, Messages and InvokeModel (no OpenAI-compatible endpoint), billed through AWS Marketplace. Its price isn't in the catalog yet.
+- **Sonnet 5.5's cross-region tokens-per-minute quota is 0 in this account**, so a quota increase is needed before the fallback works. Output tokens count 10x against it.
+
+---
+
+## 4. How it works
+
+The diagrams have the visual version: networking, components and flow.
+
+**Solo mode**
+- **On the laptop:** one Go binary, `vramless`. It is the CLI and also the **gateway** (`vramless serve`, on `127.0.0.1:4141`). opencode talks to the gateway.
+- **In AWS:** Terraform, run by the CLI, creates:
+  - a VPC with three public subnets, an Internet Gateway and a free S3 gateway endpoint, with **no NAT gateway and no load balancer**;
+  - an Auto Scaling group (min 0, max 1) of GPU Spot instances;
+  - an S3 bucket for model weights;
+  - SSM parameters for the API key and the TLS certificate fingerprint;
+  - a CloudWatch log group and an AWS Budget.
+- **On the GPU instance:** `vramless-agent`, a second small Go binary, runs next to vLLM in Docker. The agent:
+  - terminates TLS on port 443 and proxies to vLLM;
+  - watches for the Spot interruption notice;
+  - sets the Auto Scaling group back to 0 after 15 idle minutes, so the GPU turns off even if the laptop is asleep.
+- **Security group:** only the user's current public IP can reach port 443.
+- **Fallback:** the gateway calls Bedrock directly with the user's AWS credentials.
+
+**Team mode (shared GPU, no Kubernetes)**
+- The solo stack, plus a DynamoDB table for keys, quotas and usage, and shared Terraform state in S3.
+- Every member runs the local gateway on their laptop. Any member can wake the GPU, and each member's own IP is added to the security group (or the team's office or VPN range is allowed instead).
+- The agent on the GPU checks each key, enforces quotas and a per-person concurrency limit, and records usage per person. `vramless team usage` splits the GPU cost by each person's share of tokens.
+- Members get a narrow IAM role: they can wake and sleep the GPU, manage their own IP rule and read their own usage, and nothing else.
+
+**Cluster mode (existing EKS)**
+- A Helm chart installs into an existing EKS cluster:
+  - a gateway Deployment behind an internal NLB;
+  - one vLLM Deployment per model, scaled 0..N by KEDA;
+  - a Karpenter NodePool for GPU Spot nodes.
+- DynamoDB stores API keys, quotas and usage.
+- Argo CD keeps the cluster in sync with Git.
+
+**One request (flow view)**
+1. The gateway checks the API key and limits.
+2. It looks at the backend state: READY, COLD, WARMING or DRAINING.
+3. If the GPU is ready, it forwards the request. If not, it wakes the GPU and applies the cold policy (fallback, wait or error).
+4. It streams the answer back and records usage and cost.
+5. A failed request is retried on another backend only if no token has been sent yet.
+
+---
+
+## 5. Key decisions
+
+| # | Decision | Why | Rejected |
+|---|---|---|---|
+| D1 | Solo mode is the default and is built first | The idle cost is a few dollars a month, and most users are individuals | EKS for everyone (about $73/month idle) |
+| D2 | Small teams share the solo Auto Scaling group (team mode); only cluster mode uses EKS, and only an **existing** cluster | No control-plane or load-balancer cost for teams up to about 5 people; teams already paying for EKS get scale-to-zero at the cost of the nodes they use | Always creating a cluster (a reference Terraform exists for demos only, and prints its cost first) |
+| D3 | In solo mode the gateway runs **on the laptop** | Zero cloud cost while idle and no always-on endpoint to secure | Lambda function URL (streaming and cold starts), t4g.nano (always-on cost) |
+| D4 | The GPU is reached on its public IP. The security group allows only the user's /32, TLS uses a self-signed cert with a pinned fingerprint, and requests carry a bearer key | No NAT, ALB or Elastic IP cost, and strong enough for one user | SSM port forwarding (a possible later `--private` option), Tailscale |
+| D5 | An Auto Scaling group 0..1 instead of calling RunInstances | Spot replacement, multiple AZs, multiple instance types and capacity rebalancing come built in | Managing instances directly |
+| D6 | Weights are mirrored to the user's S3 bucket and loaded with vLLM's Run:ai Model Streamer | Faster cold starts, no Hugging Face dependency after the first pull, and traffic stays inside AWS | EBS snapshots, EFS |
+| D7 | The same gateway binary serves every mode | One codebase; team and cluster mode are config, not forks | A separate team server |
+| D8 | Bedrock is the fallback: Claude Sonnet 5.5 through the Canada geo inference profile (2026-12-13) | The data stays in the user's AWS account and in Canada, and the bill stays in one place. No modern model runs in-region in ca-central-1; Sonnet 5.5 is the strongest model with a Canada-only route, with a 1M context and explicit prompt caching. Not measured here yet: the Phase 19 evals do that | Claude Opus 5.5 (no Canada profile; not available to this account), Kimi K3 and GPT-6.1 Sol (US and Global profiles only), Ergo 1 (Global only), Claude Haiku 5.5 and Nova Lite (Canada profiles, but smaller models), the in-region 2024 models (context too short), third-party APIs (break the privacy promise) |
+| D9 | Terraform for solo, Helm for team, both driven by the CLI | Standard and reviewable | CloudFormation/CDK, Pulumi |
+| D10 | KEDA scales vLLM from the gateway's queue metric (`metrics-api` scaler) | Works at zero replicas without needing Prometheus | HPA (can't scale to zero), the KEDA HTTP add-on (an extra proxy in the request path) |
+| D11 | Usage is stored in SQLite (solo) or DynamoDB (team) | Nothing always-on | Postgres, Redis |
+| D12 | Numbers are published only from committed result files | Credibility | Estimates, vendor numbers |
+| D13 | Licence is Apache-2.0 | Permissive, with a patent grant | MIT, AGPL |
+| D14 | ca-central-1, Qwen4 35B-A3B FP8 on g7e.2xlarge, full 1M context with an NVFP4 KV cache | It is the user's region; one 96 GB GPU holds the weights and 1M-token sessions | g6e.xlarge (not in the region, and 48 GB leaves no room for long context), g6e.12xlarge (not in the region, 4× the GPUs) |
+| D15 | g7e.2xlarge is the smallest instance for FP8 in ca-central-1 | The only single GPUs offered there are 24 GB (L4, A10G) and 96 GB (RTX PRO 6000). FP8 needs about 50 GB for a 1M session. The 4× L4 g6.12xlarge would fit, but costs more ($5.11/h on-demand, Spot at the same price today) than g7e.2xlarge ($5.08/h on-demand, $2.02/h Spot) | g6.12xlarge, g5.12xlarge |
+
+---
+
+## 6. Security and privacy
+
+- Prompts and code go only to machines in your own AWS account. The Bedrock fallback runs in the same account through the Canada inference profile, so its requests stay in Canada, though they may be processed in ca-west-1 (Calgary) as well as ca-central-1. Bedrock doesn't share them with the model provider. `--fallback off` keeps every request in ca-central-1.
+- Vramless sends no telemetry anywhere. Metrics stay on the laptop (solo) or in your cluster (team).
+- There is no SSH and no open port except 443, which only your /32 can reach. IMDSv2 is required.
+- The API key is stored in SSM as a SecureString. opencode's config reads it from an environment variable and never stores it.
+- IAM roles are scoped to resources tagged `vramless:stack=<stack>`.
+- `vramless down` deletes everything it created. `--purge` also deletes the weights bucket.
+
+---
+
+## 7. Cost model
+
+| Item | When billed | Notes |
+|---|---|---|
+| GPU Spot instance | Only while running | Spot price × minutes, measured per session |
+| Public IPv4 | Only while the instance runs | Billed hourly |
+| EBS root volume | Only while the instance runs | Deleted with the instance |
+| S3 weights | Always | About 40 GB per FP8 model |
+| SSM, CloudWatch Logs, Budgets | Always | Cents |
+| Bedrock fallback | Per token | Only when the fallback is used |
+| EKS control plane (team) | Always | About $73/month, already paid by teams that run EKS |
+
+Every money cap in PLAN.md is a stop-and-check limit. No dollar figure appears in the docs until it has been measured.
+
+---
+
+## 8. Risks
+
+| Risk | Mitigation |
+|---|---|
+| GPU Spot quota is denied or slow | Request it before coding starts. All work up to the GPU PR runs without a GPU. Also ask for on-demand G quota. |
+| Little Spot capacity for g7e in ca-central-1 | Allow several instance sizes, use all AZs, fall back to Bedrock, and document an alternative region |
+| Cold starts are too long for interactive use | Fallback while the GPU warms up, a pre-baked AMI, weights streamed from S3, and `vramless wake` |
+| Qwen4 needs a nightly vLLM | Pin the image digest and record it in the catalog |
+| opencode's config schema changes | Detect the opencode version, merge instead of overwriting, and keep a backup |
+| Tool-call parsing differs between models | The parser is pinned per catalog entry, and a conformance suite gates promotion |
+| Fallback model answers differently | Show `X-Vramless-Backend` on responses; the fallback is opt-out |
+| Forgotten resources keep billing | Idle timer, `max_uptime`, Budget alerts, `make cloud-leaks` |
+
+---
+
+## 9. Glossary
+
+- **VRAM:** memory on the GPU. It decides which models fit.
+- **Spot instance:** spare EC2 capacity sold at a discount, which AWS can reclaim with a 2-minute warning.
+- **Scale to zero:** no GPU running, and no GPU cost, while nobody is using it.
+- **Cold start:** the time from "no GPU" to the first token.
+- **TTFT / ITL:** time to first token, and inter-token latency.
+- **KV cache / prefix cache:** GPU memory that vLLM uses to avoid recomputing text it has already seen.
+- **Quantization (FP8, 4-bit):** storing weights with fewer bits so that a model fits on a smaller GPU, sometimes at a cost in quality.
+- **Karpenter:** adds and removes Kubernetes nodes on demand. **KEDA:** scales workloads on events, including down to zero.
+
+---
+
+## 10. Sources (checked 2026-12-13)
+
+- EC2 instance types by region: https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-regions.html
+- G7e instance sizes: https://aws.amazon.com/ec2/instance-types/g7e/
+- Qwen4 35B-A3B vLLM recipe: https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B
+- Qwen4 35B-A3B architecture and KV cache size: https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b
+- Amazon Ergo on Bedrock: https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-ergo-open-weight-foundation-model-amazon-bedrock/
+- Bedrock model cards: [Claude Sonnet 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html), [Claude Opus 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html), [Kimi K3](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html), [GPT-6.1 Sol](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html), [Ergo 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+- Bedrock open-weight models and OpenAI-compatible endpoints: https://aws.amazon.com/about-aws/whats-new/2026/02/amazon-bedrock-adds-support-six-open-weights-models
+- vLLM Run:ai Model Streamer: https://docs.vllm.ai/en/stable/models/extensions/runai_model_streamer/
+- opencode providers: https://opencode.ai/docs/providers

@@ -1,0 +1,73 @@
+// Package version reports the version of the vramless binaries.
+//
+// Release builds set Version with
+//
+//	-ldflags "-X github.com/momoElbn/vramless/internal/version.Version=v0.1.0"
+//
+// Other builds fall back to the module version and VCS revision that the Go
+// toolchain records in the binary.
+package version
+
+import (
+	"fmt"
+	"runtime"
+	"runtime/debug"
+)
+
+// Version is the release version, set at link time. Empty means "not set".
+var Version = ""
+
+// readBuildInfo is replaced in tests.
+var readBuildInfo = debug.ReadBuildInfo
+
+// Info describes the running binary.
+type Info struct {
+	Version   string // release version, module version, or "dev"
+	Commit    string // VCS revision, empty if unknown
+	Modified  bool   // the working tree had uncommitted changes at build time
+	GoVersion string
+	Platform  string // GOOS/GOARCH
+}
+
+// Get returns the version information of the running binary.
+func Get() Info {
+	info := Info{
+		Version:   Version,
+		GoVersion: runtime.Version(),
+		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
+	}
+	bi, ok := readBuildInfo()
+	if ok {
+		if info.Version == "" && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+			info.Version = bi.Main.Version
+		}
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				info.Commit = s.Value
+			case "vcs.modified":
+				info.Modified = s.Value == "true"
+			}
+		}
+	}
+	if info.Version == "" {
+		info.Version = "dev"
+	}
+	return info
+}
+
+// String returns a one-line description such as
+// "v0.1.0 (commit 1a2b3c4d5e6f, go1.27.5, linux/amd64)".
+func (i Info) String() string {
+	commit := i.Commit
+	if len(commit) > 12 {
+		commit = commit[:12]
+	}
+	if commit == "" {
+		commit = "unknown"
+	}
+	if i.Modified {
+		commit += "-dirty"
+	}
+	return fmt.Sprintf("%s (commit %s, %s, %s)", i.Version, commit, i.GoVersion, i.Platform)
+}

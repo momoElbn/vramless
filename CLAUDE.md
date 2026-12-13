@@ -5,7 +5,7 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 ## Read first
 - `PLAN.md` — the build plan. **One phase = one PR.** Its "How to work on a phase" rules and its Contracts section are binding.
 - `VRAMLESS.md` — what the product is and why it is designed this way (decisions D1–D14).
-- `diagrams/rendered/*-detailed.png` — subnets, ports and every branch of the request flow.
+- `docs/architecture/*-detailed.png` — subnets, ports and every branch of the request flow. The overview versions are in the same folder.
 
 ## How to work
 - Ask which phase to work on if it isn't stated. Build only that phase, on branch `phase-NN-<slug>`.
@@ -17,8 +17,10 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 - Go (latest stable), standard library first. Errors are wrapped with `%w`. Logging uses `slog`. No CGO; SQLite comes from `modernc.org/sqlite`.
 - Tests sit next to the code. Every new package gets tests. Run `go test -race ./...` before committing.
 - AWS goes through SDK v2. Every AWS resource is tagged `vramless:stack`, `vramless:version`, `vramless:managed=true`.
-- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Bedrock Ergo with in-region routing.
+- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Claude Sonnet 5.5 on Bedrock through the Canada geo profile `ca.anthropic.claude-sonnet-5-5` (routes only to ca-central-1 and ca-west-1). Never route fallback traffic through `us.*` profiles: they leave Canada.
 - Secrets never go in files, logs or opencode config. The API key lives in SSM and the `VRAMLESS_API_KEY` env var.
 
 ## Commands
 - `make build` · `make lint` · `make test` · `make e2e-local` (from Phase 5) · `make cloud-leaks` (lists anything still running in AWS)
+- `make docs` after editing PLAN.md or VRAMLESS.md (refreshes the copies in `docs/architecture/`)
+- `scripts/preflight.sh <region>` (the human runs it; it makes one-token Bedrock calls)
