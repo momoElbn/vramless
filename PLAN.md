@@ -300,14 +300,14 @@ These steps can't be done by an agent and some take days, so do them first:
 - `vramless serve --backend-url <url>` for manual testing.
 
 **Done when**
-- [ ] Tests:
+- [x] Tests:
   - SSE events arrive byte-for-byte and in order;
   - the first event is flushed in under 50 ms after upstream sends it (mock);
   - client disconnect cancels upstream within 1 s;
   - non-streaming responses pass through unchanged;
   - a pinned cert mismatch is refused;
   - tool-call deltas are untouched.
-- [ ] `go test -race ./...` is green; `internal/api` coverage is at least 70 %.
+- [x] `go test -race ./...` is green; `internal/api` coverage is at least 70 %.
 
 **Cost cap:** $0.
 
