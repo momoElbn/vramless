@@ -8,10 +8,11 @@
 #   1. instance type offerings per AZ;
 #   2. the current Spot price of each type in each AZ;
 #   3. the G and VT vCPU quotas (Spot and On-Demand) and open increase requests;
-#   4. for the Bedrock fallback (Claude Opus 5.5): the in-region model ID if
+#   4. for the Bedrock fallback (Claude Sonnet 5.5): the in-region model ID if
 #      the region offers one, the geo and global inference profiles with the
 #      regions they route to, the tokens-per-minute quotas, and a one-token
-#      Converse call through the configured routing (geo by default);
+#      Converse call through the configured routing (geo by default; the geo
+#      profile that stays in the region's geography wins, e.g. ca.* over us.*);
 #   5. the routes that keep requests inside the region's geography (ca-* for
 #      ca-central-1): text models invocable in-region, and inference profiles
 #      whose every destination region is in that geography;
@@ -29,7 +30,7 @@ set -uo pipefail
 
 REGION="${1:-ca-central-1}"
 read -r -a TYPES <<<"${PREFLIGHT_INSTANCE_TYPES:-g7e.2xlarge g7e.4xlarge g6.xlarge g6.2xlarge g5.xlarge c7i.xlarge}"
-FALLBACK_MATCH="${FALLBACK_MATCH:-Opus 5.5}"
+FALLBACK_MATCH="${FALLBACK_MATCH:-Sonnet 5.5}"
 FALLBACK_ROUTING="${FALLBACK_ROUTING:-geo}"
 SPOT_QUOTA_CODE=L-3819A6DF     # All G and VT Spot Instance Requests
 ONDEMAND_QUOTA_CODE=L-DB2E81BA # Running On-Demand G and VT instances
@@ -209,7 +210,15 @@ printf '    in-region  %s\n' "${inregion:-not offered}"
 
 # Profiles listed here are the ones usable from this region: geo profiles stay
 # in one geography, global profiles may route to any commercial region.
-geo="" geo_dest="" global="" global_dest=""
+geo_prefix="${REGION%%-*}-" # ca- for ca-central-1
+# geo_rank DESTINATIONS: 2 if every destination is in this region's
+# geography, 1 if they include this region, 0 otherwise.
+geo_rank() {
+  local r all=yes
+  for r in $1; do [[ $r == "$geo_prefix"* ]] || all=no; done
+  if [[ $all == yes ]]; then echo 2; elif [[ " $1 " == *" $REGION "* ]]; then echo 1; else echo 0; fi
+}
+geo="" geo_dest="" geo_best=-1 global="" global_dest=""
 while IFS=$TAB read -r pid _ arns; do
   [[ -z $pid ]] && continue
   dest=$(tr ' ' '\n' <<<"$arns" | awk -F: '{ print ($4 == "" ? "any region" : $4) }' | sort -u | paste -sd ' ' -)
@@ -218,10 +227,9 @@ while IFS=$TAB read -r pid _ arns; do
     if [[ -z $global ]]; then global=$pid global_dest=$dest; fi
   else
     printf '    geo        %s -> %s\n' "$pid" "$dest"
-    # Prefer the geo profile that also routes to this region.
-    if [[ -z $geo || (" $dest " == *" $REGION "* && " $geo_dest " != *" $REGION "*) ]]; then
-      geo=$pid geo_dest=$dest
-    fi
+    # Prefer the geo profile that stays in this region's geography.
+    rank=$(geo_rank "$dest")
+    if ((rank > geo_best)); then geo=$pid geo_dest=$dest geo_best=$rank; fi
   fi
 done < <(awk -F'\t' -v m="$FALLBACK_MATCH" 'index($2, m)' <<<"$PROFILES")
 
@@ -268,9 +276,8 @@ fi
 
 # Destination regions are read from each profile, as AWS advises, not guessed
 # from the profile's prefix.
-geo_prefix="${REGION%%-*}-"
 section "5. Bedrock routes that keep requests in ${geo_prefix}* regions"
-local_models=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $5 ~ /TEXT/ { print $1 "  |  " $2 "  |  " $4 }' <<<"$FOUNDATION_MODELS")
+local_models=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $5 ~ /TEXT/ && tolower($1) !~ /rerank/ { print $1 "  |  " $2 "  |  " $4 }' <<<"$FOUNDATION_MODELS")
 if [[ -n $local_models ]]; then
   printf '  text models invocable in-region in %s (model ID | name | lifecycle):\n' "$REGION"
   printf '%s\n' "$local_models" | sed 's/^/    /'
@@ -281,9 +288,7 @@ local_profiles=""
 while IFS=$TAB read -r pid pname arns; do
   [[ -z $pid ]] && continue
   dest=$(tr ' ' '\n' <<<"$arns" | awk -F: '{ print ($4 == "" ? "any-region" : $4) }' | sort -u | paste -sd ' ' -)
-  all_local=yes
-  for r in $dest; do [[ $r == "$geo_prefix"* ]] || all_local=no; done
-  if [[ -n $dest && $all_local == yes ]]; then
+  if [[ -n $dest && $(geo_rank "$dest") == 2 ]]; then
     local_profiles+="    $pid  |  $pname -> $dest$NL"
   fi
 done <<<"$PROFILES"

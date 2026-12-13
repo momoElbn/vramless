@@ -13,7 +13,7 @@ One command, `vramless up`:
 2. starts a local gateway on your laptop that speaks the OpenAI API;
 3. points opencode at that gateway.
 
-The first request wakes the GPU. When you stop coding, the GPU turns itself off, even if your laptop is asleep. While the GPU is starting, or when AWS reclaims the Spot machine, requests can go to Claude Opus 5.5 on Amazon Bedrock in the same account, so opencode keeps working. Bedrock may process those requests in the US; `--fallback off` keeps everything in your region.
+The first request wakes the GPU. When you stop coding, the GPU turns itself off, even if your laptop is asleep. While the GPU is starting, or when AWS reclaims the Spot machine, requests can go to Claude Sonnet 5.5 on Amazon Bedrock in the same account, so opencode keeps working. In the default region (ca-central-1) those requests use a Canada-only route; `--fallback off` keeps everything in your stack's region.
 
 Your prompts and code go only to machines in your own AWS account. Vramless is not a hosted service and sends no telemetry.
 

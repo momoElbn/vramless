@@ -71,7 +71,7 @@ All phases build against these. Change them only by editing this section in the 
 
 ```
 vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback opus|off] [--yes]
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes]
 vramless down [--stack dev] [--purge]
 vramless serve                      # gateway in the foreground (up installs it as a user service)
 vramless status                     # backend state, instance, uptime today, fallbacks, $ today
@@ -99,7 +99,7 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: opus              # opus | off
+    fallback: sonnet            # sonnet | off
     gateway: { listen: 127.0.0.1:4141 }
     telemetry: { otlp_endpoint: "" }
     session_gap: 30m
@@ -121,7 +121,7 @@ models:
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --load-format, runai_streamer]
     max_concurrency: 16
-    fallback: opus
+    fallback: sonnet
   - id: qwen4-35b-budget                   # selected by --budget
     hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release; a community AWQ/GPTQ/NVFP4 quant
     gpu_profile: l4-24g
@@ -133,14 +133,15 @@ models:
     vllm_args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
 
 fallbacks:
-  opus: { bedrock_model_id: anthropic.claude-opus-5-5, routing: geo, endpoint: converse,
-          profiles: { geo: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 },   # model card, 2026-12-13
-          context: 1000000, max_output: 128000, price_in_per_1m: 4.40, price_out_per_1m: 22.00,
-          price_cache_read_per_1m: 0.22, price_cache_write_per_1m: 5.50, price_date: 2026-12-13 }   # prices: console, ca-central-1; re-check for the geo profile in Phase 10
-# routing: in-region | geo | global. Opus 5.5 has no in-region option in ca-central-1 (only in eu-west-2), so the
-# default is geo: the US profile, which from ca-central-1 routes to ca-central-1, us-east-1, us-east-2 and us-west-2.
-# global is opt-in with a warning. `vramless up` says where fallback requests may be processed; `--fallback off`
-# keeps every request in the stack's region.
+  sonnet: { bedrock_model_id: anthropic.claude-sonnet-5-5, routing: geo, endpoint: converse,
+            profiles: { geo: ca.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 },   # model card + GetInferenceProfile, 2026-12-13
+            context: 1000000, max_output: 128000,
+            price_in_per_1m: <Bedrock pricing page>, price_out_per_1m: <...>, price_cache_read_per_1m: <...>,
+            price_cache_write_per_1m: <...>, price_date: <date> }   # billed through AWS Marketplace
+# routing: in-region | geo | global. No modern model runs in-region in ca-central-1, so the default is geo through the
+# Canada profile, which routes only to ca-central-1 and ca-west-1 (Calgary): fallback requests stay in Canada. US
+# profiles (us.*) are never used: from ca-central-1 they also route to us-east-1, us-east-2 and us-west-2. global is
+# opt-in with a warning. `--fallback off` keeps every request in ca-central-1.
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
@@ -188,9 +189,9 @@ These steps can't be done by an agent and some take days, so do them first:
 
 - [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **16** before Phase 10, so that a Spot replacement can start while the old instance is still draining and g7e.4xlarge can be used as a second type. Also request *Running On-Demand G and VT instances* → 16 as a backup.
 - [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
-- [ ] Request a **tokens-per-minute quota for Claude Opus 5.5** in ca-central-1 for **cross-region (geo)** inference (it is 0 today; the default is 30M). The default fallback doesn't work without it.
-- [ ] Check that `us.anthropic.claude-opus-5-5` answers from ca-central-1 (the preflight's test call does this).
-- Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". The Bedrock model cards offer no in-region option in ca-central-1 for Ergo, Opus 5.5, Kimi K3 or GPT-6.1 Sol, and the fallback is now Opus 5.5 through the US geo profile (VRAMLESS.md, D8).
+- [ ] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it.
+- [ ] Check that `ca.anthropic.claude-sonnet-5-5` answers from ca-central-1 (the preflight's test call does this).
+- Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". No modern model runs in-region in ca-central-1, and the fallback is now Claude Sonnet 5.5 through the Canada geo profile (VRAMLESS.md, D8). Claude Opus 5.5 was tried first and dropped: it has no Canada profile, and Bedrock answers that it "is not available for this account".
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
 - [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
 
@@ -211,14 +212,14 @@ These steps can't be done by an agent and some take days, so do them first:
   - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and c7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
-  - for the fallback (Claude Opus 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo). The model card says Bedrock serves Opus 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
+  - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
   - the Bedrock routes that keep requests in the region's geography (`ca-*` for ca-central-1): text models invocable in-region, and inference profiles whose every destination region is in that geography (read from the profile, not guessed from its prefix).
 
 **Done when**
 - [x] CI is green on the skeleton; `make build` produces both binaries.
 - [x] `scripts/preflight.sh` passes shellcheck.
 
-**🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback doesn't answer through the US geo profile, stop and ask the person before Phase 9.
+**🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback doesn't answer through the Canada geo profile, stop and ask the person before Phase 9.
 
 **Cost cap:** $0.
 
@@ -231,7 +232,7 @@ These steps can't be done by an agent and some take days, so do them first:
 **Changes**
 - `internal/config`: load and save `~/.vramless/config.yaml`, with defaults as in the contract and env overrides (`VRAMLESS_STACK`, `VRAMLESS_REGION`).
 - `internal/catalog`: parse `models/catalog.yaml` and enforce the validation rules from the contract.
-- `models/catalog.yaml` with `qwen4-35b`, `qwen4-35b-budget`, `dev-tiny`, and `fallbacks.opus` (IDs from the Bedrock model card; the Phase 0 live check confirms them).
+- `models/catalog.yaml` with `qwen4-35b`, `qwen4-35b-budget`, `dev-tiny`, and `fallbacks.sonnet` (IDs from the Bedrock model card and the Phase 0 live check; prices as placeholders until read from the Bedrock pricing page).
 - `vramless models list` (table: id, status, profile, enabled, fallback).
 
 **Done when**
@@ -464,10 +465,10 @@ These steps can't be done by an agent and some take days, so do them first:
 **Goal:** opencode keeps working while the GPU is cold or being reclaimed, proven with injected interruptions.
 
 **Changes**
-- `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming (Bedrock has no OpenAI-compatible endpoint for Opus 5.5). Two limits from the model card shape it, and the PR documents how each is handled:
+- `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming (Bedrock has no OpenAI-compatible endpoint for Sonnet 5.5). Two limits from the model card shape it, and the PR documents how each is handled:
   - `tool_choice` accepts only `auto` and `none`;
-  - adaptive thinking is always on, so thinking blocks need a defined place in the OpenAI-compatible stream.
-- Fallback: `opus` by default (the CLI checks that the TPM quota for the configured routing isn't 0); `off`. Routing is `geo` (the US profile) unless the config says `global`. `vramless up` prints where fallback requests may be processed and that `--fallback off` keeps every request in the stack's region.
+  - adaptive thinking is on by default and can't be disabled (only moved between tool calls), so thinking blocks need a defined place in the OpenAI-compatible stream.
+- Fallback: `sonnet` by default (the CLI checks that the TPM quota for the configured routing isn't 0; output tokens count 10x against it); `off`. Routing is `geo` (the Canada profile) unless the config says `global`. `vramless up` prints where fallback requests may be processed and that `--fallback off` keeps every request in the stack's region.
 - Send Bedrock prompt-caching hints for the long, repeated opencode system prompt, and record cache reads and writes in the usage rows.
 - The router uses the real Bedrock backend for cold, draining and overload.
 - `vramless status` shows fallback counts by reason.
@@ -478,10 +479,10 @@ These steps can't be done by an agent and some take days, so do them first:
 - [ ] Converse adapter tests for round-tripping tools and tool results, and for the `tool_choice` and thinking cases above.
 
 **🟠 Live checks**
-- [ ] With the GPU at zero and fallback `opus`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [ ] With the GPU at zero and fallback `sonnet`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
-  - requests that haven't started streaming finish on Opus;
+  - requests that haven't started streaming finish on Sonnet;
   - a replacement becomes ready without manual action;
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
 - [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
