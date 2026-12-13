@@ -3,7 +3,7 @@
 This is the build plan for coding agents. **One phase = one pull request.** Work through the phases in order. Start a phase only when the previous one is merged. Always include CI tests for each pull request.
 
 - What the product is and why it's designed this way: [VRAMLESS.md](VRAMLESS.md)
-- Diagrams: `docs/architecture/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions (not in the repo yet) show subnets, ports and every step of the request logic.
+- Diagrams: `docs/architecture/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions show subnets, ports and every step of the request logic.
 
 ---
 
