@@ -3,14 +3,14 @@
 This is the build plan for coding agents. **One phase = one pull request.** Work through the phases in order. Start a phase only when the previous one is merged. Always include CI tests for each pull request.
 
 - What the product is and why it's designed this way: [VRAMLESS.md](VRAMLESS.md)
-- Diagrams: `diagrams/rendered/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions show subnets, ports and every step of the request logic.
+- Diagrams: `docs/architecture/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions (not in the repo yet) show subnets, ports and every step of the request logic.
 
 ---
 
 ## How to work on a phase (rules for agents)
 
 1. **Branch** `phase-NN-<slug>` from `main`.
-2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently.
+2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently. After editing PLAN.md or VRAMLESS.md, run `make docs` to refresh their copies in `docs/architecture/` (`make lint` checks them).
 3. **Merge gate:** every item under *Done when* is checked, `make lint test` passes, and CI is green. A phase is mergeable without AWS unless it says otherwise.
 4. **Live checks** (marked 🟠) need a real AWS account. They can run right after the merge, or later if the GPU quota isn't granted yet. Record each result in `docs/live-checks.md`: phase, date, result, link to any result file. Never mark a live check done without running it.
 5. **Cloud hygiene:** every live check ends with `vramless down` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record the spend in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
@@ -39,7 +39,8 @@ vramless/
 │   ├── tf/         # embedded Terraform, pinned binary install, state dir
 │   ├── awsx/       # AWS SDK v2 helpers: SG /32 updater, SSM, quotas, offerings
 │   ├── agent/      # TLS proxy, idle timer, IMDS Spot watcher, HF→S3 mirror, /healthz
-│   └── telemetry/  # slog, Prometheus, OpenTelemetry
+│   ├── telemetry/  # slog, Prometheus, OpenTelemetry
+│   └── version/    # build version of both binaries (also the vramless:version tag)
 ├── deploy/
 │   ├── terraform/solo/          # embedded in the CLI (go:embed)
 │   ├── terraform/team-prereqs/
@@ -51,6 +52,7 @@ vramless/
 ├── models/catalog.yaml
 ├── bench/   (harness, scenarios, results/*.json)
 ├── evals/   (suites, runner, results/*.json)
+├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
 ├── docs/    (architecture/, live-checks.md, spend.md, user docs)
 ├── .github/workflows/
 ├── PLAN.md
@@ -199,11 +201,11 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Changes**
 - `go.mod`, `cmd/vramless/main.go` (cobra root, `version`), `cmd/vramless-agent/main.go` (prints its version).
-- `Makefile`: `build`, `lint`, `test`, `cloud-leaks` (lists resources tagged `vramless:managed=true` across EC2, ASG, S3, SSM and Logs).
+- `Makefile`: `build`, `lint`, `test`, `cloud-leaks` (lists resources tagged `vramless:managed=true` across EC2, ASG, S3, SSM and Logs), `docs` (refreshes the copies in `docs/architecture/`).
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g5.xlarge and c7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and c7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - the exact Ergo and Opus model IDs for **in-region** invocation (not the Global/Geo profiles), a one-token test call to each, their TPM quotas, and whether each is reachable through Bedrock's OpenAI-compatible endpoint or only through Converse.

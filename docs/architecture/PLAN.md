@@ -1,0 +1,776 @@
+<!-- Copy of PLAN.md at the repository root. Edit that file, then run `make docs`. -->
+
+# Vramless — build plan
+
+This is the build plan for coding agents. **One phase = one pull request.** Work through the phases in order. Start a phase only when the previous one is merged. Always include CI tests for each pull request.
+
+- What the product is and why it's designed this way: [VRAMLESS.md](VRAMLESS.md)
+- Diagrams: `docs/architecture/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions (not in the repo yet) show subnets, ports and every step of the request logic.
+
+---
+
+## How to work on a phase (rules for agents)
+
+1. **Branch** `phase-NN-<slug>` from `main`.
+2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently. After editing PLAN.md or VRAMLESS.md, run `make docs` to refresh their copies in `docs/architecture/` (`make lint` checks them).
+3. **Merge gate:** every item under *Done when* is checked, `make lint test` passes, and CI is green. A phase is mergeable without AWS unless it says otherwise.
+4. **Live checks** (marked 🟠) need a real AWS account. They can run right after the merge, or later if the GPU quota isn't granted yet. Record each result in `docs/live-checks.md`: phase, date, result, link to any result file. Never mark a live check done without running it.
+5. **Cloud hygiene:** every live check ends with `vramless down` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record the spend in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
+6. **Numbers:** never write a performance or cost number in docs, README or code comments unless it comes from a committed file in `bench/results/` or `evals/results/`.
+7. **PR description:** what changed, how it was tested, the *Done when* checklist ticked, and live-check status.
+
+---
+
+## Repository layout
+
+```
+vramless/
+├── cmd/vramless/            # CLI + gateway (cobra); `vramless serve` runs the gateway
+├── cmd/vramless-agent/      # runs on the GPU instance
+├── internal/
+│   ├── api/        # OpenAI-compatible handlers, SSE relay, error mapping
+│   ├── router/     # model → backend, cold policy, retry-before-first-token
+│   ├── backend/    # vllm (HTTP + pinned TLS), bedrock, mock
+│   ├── wake/       # state machine; asg (solo) and k8s (team) implementations
+│   ├── auth/       # solo key; team/cluster keys, rate limits, quotas
+│   ├── meter/      # usage rows, sessions, cost; sqlite + dynamodb stores
+│   ├── pricing/    # Spot price history; Bedrock prices from the catalog
+│   ├── catalog/    # models/catalog.yaml parsing + validation
+│   ├── config/     # ~/.vramless/config.yaml
+│   ├── opencode/   # read / merge / back up / write opencode config
+│   ├── tf/         # embedded Terraform, pinned binary install, state dir
+│   ├── awsx/       # AWS SDK v2 helpers: SG /32 updater, SSM, quotas, offerings
+│   ├── agent/      # TLS proxy, idle timer, IMDS Spot watcher, HF→S3 mirror, /healthz
+│   ├── telemetry/  # slog, Prometheus, OpenTelemetry
+│   └── version/    # build version of both binaries (also the vramless:version tag)
+├── deploy/
+│   ├── terraform/solo/          # embedded in the CLI (go:embed)
+│   ├── terraform/team-prereqs/
+│   ├── terraform/eks-reference/ # demo/test cluster only
+│   ├── helm/vramless/
+│   ├── argocd/
+│   ├── dev/                     # docker-compose for a local CPU backend
+│   └── observability/           # compose + dashboards
+├── models/catalog.yaml
+├── bench/   (harness, scenarios, results/*.json)
+├── evals/   (suites, runner, results/*.json)
+├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
+├── docs/    (architecture/, live-checks.md, spend.md, user docs)
+├── .github/workflows/
+├── PLAN.md
+└── VRAMLESS.md
+```
+
+Tooling: Go (latest stable), golangci-lint, Terraform (pinned; the CLI installs it if missing), tflint, checkov, Helm 3, kubeconform, kind, GoReleaser. SQLite through `modernc.org/sqlite` (no CGO).
+
+---
+
+## Contracts
+
+All phases build against these. Change them only by editing this section in the PR that needs the change.
+
+### CLI
+
+```
+vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback ergo|opus|off] [--yes]
+vramless down [--stack dev] [--purge]
+vramless serve                      # gateway in the foreground (up installs it as a user service)
+vramless status                     # backend state, instance, uptime today, fallbacks, $ today
+vramless wake | sleep
+vramless models list|pull|use
+vramless cost [--since 7d] [--by session|day|model] [--json]
+vramless logs [--follow]
+vramless bench <scenario>
+vramless image build                # pre-baked AMI
+vramless team create|join|leave|key create|key revoke|usage   # team mode: shared GPU on an ASG, no Kubernetes
+vramless cluster install|doctor                               # cluster mode: existing EKS
+```
+
+Any command that creates billable resources prints what will be billed while running and while idle, then asks for confirmation (`--yes` skips the prompt).
+
+### Config `~/.vramless/config.yaml`
+
+```yaml
+stacks:
+  dev:
+    region: ca-central-1
+    mode: solo                  # solo | team (shared ASG GPU) | cluster (existing EKS)
+    model: qwen4-35b
+    idle_timeout: 15m
+    max_uptime: 12h
+    cold_policy: fallback       # fallback | wait | error
+    wait_timeout: 10m
+    fallback: ergo              # ergo | opus | off
+    gateway: { listen: 127.0.0.1:4141 }
+    telemetry: { otlp_endpoint: "" }
+    session_gap: 30m
+```
+
+### Model catalog `models/catalog.yaml`
+
+```yaml
+models:
+  - id: qwen4-35b
+    status: candidate                      # candidate | stable
+    hf_repo: Qwen/Qwen4-35B-A3B-FP8
+    revision: <commit sha>                 # always pinned
+    served_name: vramless/qwen4-35b
+    gpu_profile: rtxpro6000-96g
+    vllm_image: vllm/vllm-openai:qwen4@sha256:<digest>
+    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, auto,   # up to 1M
+                --kv-cache-dtype, nvfp4,                     # Blackwell/Ada/Hopper; ~8 GiB per 1M-token session
+                --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
+                --load-format, runai_streamer]
+    max_concurrency: 16
+    fallback: ergo
+  - id: qwen4-35b-budget                   # selected by --budget
+    hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release; a community AWQ/GPTQ/NVFP4 quant
+    gpu_profile: l4-24g
+    vllm_args: [--max-model-len, <measured in Phase 9>, --kv-cache-dtype, nvfp4, ...same parsers...]
+    max_concurrency: 1
+  - id: dev-tiny
+    hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
+    gpu_profile: cpu
+    vllm_args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
+
+fallbacks:
+  ergo: { bedrock_model_id: <from Phase 0>, routing: in-region, endpoint: openai-compatible|converse,
+          context: 1000000, max_output: 131072, price_in_per_1m: <from pricing page>, price_out_per_1m: <...>, price_date: <date> }
+  opus: { bedrock_model_id: <from Phase 0>, routing: in-region, endpoint: openai-compatible|converse,
+          context: 1000000, max_output: 64000, price_in_per_1m: 4.40, price_out_per_1m: 22.00,
+          price_cache_read_per_1m: 0.22, price_cache_write_per_1m: 5.50, price_date: 2026-12-13 }   # console, ca-central-1
+# routing: in-region (default, data stays in ca-central-1) | geo | global — geo/global are opt-in with a warning
+
+gpu_profiles:
+  rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
+  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM needed for the N-gram table; L4 supports NVFP4 KV, A10G (g5) does not
+  cpu:            { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }
+```
+
+Validation rules: revision and image digest are pinned; every `gpu_profile` exists; every `fallback` exists; `status: stable` requires a matching file in `evals/results/`.
+
+### Gateway HTTP API
+
+- `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
+- Response headers: `X-Vramless-Backend: gpu|bedrock`, `X-Vramless-Cold-Wait-Ms`, `X-Vramless-Session`.
+- Errors use the OpenAI error JSON. A 503 includes `Retry-After`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
+- `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`).
+
+### Agent API (on the instance, behind TLS)
+
+- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}}`
+- `/v1/*` is proxied to vLLM after the bearer-key check. `/agent/metrics` is the Prometheus endpoint for the agent and vLLM.
+
+### AWS names and tags
+
+- Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`.
+- SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256`.
+- Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack`.
+
+### opencode provider block
+
+`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. Check the shape against the installed opencode version in Phase 5.
+
+```json
+{ "provider": { "vramless": {
+    "name": "Vramless (your AWS)",
+    "npm": "@ai-sdk/openai-compatible",
+    "options": { "baseURL": "http://127.0.0.1:4141/v1", "apiKey": "{env:VRAMLESS_API_KEY}" },
+    "models": { "vramless/qwen4-35b": { "name": "Qwen4 35B-A3B (Vramless)" } } } } }
+```
+
+---
+
+## Before the first PR (the person, in the AWS console)
+
+These steps can't be done by an agent and some take days, so do them first:
+
+- [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **16** before Phase 10, so that a Spot replacement can start while the old instance is still draining and g7e.4xlarge can be used as a second type. Also request *Running On-Demand G and VT instances* → 16 as a backup.
+- [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
+- [ ] Request a **tokens-per-minute quota for Claude Opus 5.5** in ca-central-1 (it is 0 today; the default is 30M). This is only needed for the `--fallback opus` option.
+- [ ] Check that Ergo can be invoked with **in-region** routing; the console defaults it to Global.
+- [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
+- [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
+
+---
+
+## Phases
+
+### Phase 0 — Repository skeleton and region check
+
+**Goal:** a repo agents can work in, plus a script that proves the region and models are usable.
+
+**Changes**
+- `go.mod`, `cmd/vramless/main.go` (cobra root, `version`), `cmd/vramless-agent/main.go` (prints its version).
+- `Makefile`: `build`, `lint`, `test`, `cloud-leaks` (lists resources tagged `vramless:managed=true` across EC2, ASG, S3, SSM and Logs), `docs` (refreshes the copies in `docs/architecture/`).
+- `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
+- `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
+- `scripts/preflight.sh`: in the given region, prints:
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and c7i.xlarge;
+  - current Spot price history for those types;
+  - the two quota values;
+  - the exact Ergo and Opus model IDs for **in-region** invocation (not the Global/Geo profiles), a one-token test call to each, their TPM quotas, and whether each is reachable through Bedrock's OpenAI-compatible endpoint or only through Converse.
+
+**Done when**
+- [ ] CI is green on the skeleton; `make build` produces both binaries.
+- [ ] `scripts/preflight.sh` passes shellcheck.
+
+**🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback models aren't invocable there, stop and ask the person before Phase 9.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 1 — Config and model catalog
+
+**Goal:** typed, validated config and catalog that every later phase reads.
+
+**Changes**
+- `internal/config`: load and save `~/.vramless/config.yaml`, with defaults as in the contract and env overrides (`VRAMLESS_STACK`, `VRAMLESS_REGION`).
+- `internal/catalog`: parse `models/catalog.yaml` and enforce the validation rules from the contract.
+- `models/catalog.yaml` with `qwen4-35b`, `qwen4-35b-budget`, `dev-tiny`, and `fallbacks.ergo` / `fallbacks.opus` (IDs as placeholders until the Phase 0 live check fills them).
+- `vramless models list` (table: id, status, profile, enabled, fallback).
+
+**Done when**
+- [ ] Unit tests: valid catalog loads; each validation rule has a failing fixture; config round-trips; env overrides work.
+- [ ] `vramless models list` prints the catalog.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 2 — Gateway core: OpenAI API, SSE relay, backends
+
+**Goal:** an OpenAI-compatible proxy that streams correctly, with a mock backend for tests.
+
+**Changes**
+- `internal/api`: the three endpoints. The SSE relay flushes every event immediately. A client disconnect cancels the upstream request. Request bodies are passed through, except that `stream_options.include_usage = true` is injected on streamed calls.
+- `internal/backend`: `Backend` interface (`Chat(ctx, req) (Stream, error)`, `Health(ctx)`), with three implementations:
+  - `mock`: configurable latency, token rate and "fail after N tokens";
+  - `vllm`: any OpenAI-compatible URL, with an optional pinned SHA-256 certificate check through `VerifyPeerCertificate` and a bearer key;
+  - `bedrock`: a stub that returns "not implemented" until Phase 10.
+- `vramless serve --backend-url <url>` for manual testing.
+
+**Done when**
+- [ ] Tests:
+  - SSE events arrive byte-for-byte and in order;
+  - the first event is flushed in under 50 ms after upstream sends it (mock);
+  - client disconnect cancels upstream within 1 s;
+  - non-streaming responses pass through unchanged;
+  - a pinned cert mismatch is refused;
+  - tool-call deltas are untouched.
+- [ ] `go test -race ./...` is green; `internal/api` coverage is at least 70 %.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 3 — Router, backend state and retry rules
+
+**Goal:** the request logic from the flow view, fully testable without AWS.
+
+**Changes**
+- `internal/wake`:
+  - a `StateSource` interface (`State() State`, `Wake(ctx)`, `Subscribe()`) with states COLD, WARMING, READY and DRAINING;
+  - a `fake` implementation for tests.
+- `internal/router`:
+  - chooses the backend from the model name and the state;
+  - applies the cold policy (`wait` queues requests until READY or `wait_timeout`, sending an SSE comment every 15 s on streams; `error` returns 503 + `Retry-After`; `fallback` uses the fallback backend);
+  - issues exactly one `Wake` per cold period;
+  - if a stream breaks **before** the first token it retries on the fallback; **after** the first token it sends an error event and closes;
+  - sends overflow to the fallback when `inflight >= max_concurrency` (if enabled).
+- Response headers from the contract.
+
+**Done when**
+- [ ] One test per branch of the flow view, listed in `docs/flow-tests.md`: warm path, cold+wait, cold+error, cold+fallback, draining, break before first token, break after first token, overload, and one wake for N concurrent cold requests.
+- [ ] Race detector is clean under 100 concurrent cold requests.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 4 — Usage meter, cost basics and telemetry
+
+**Goal:** every request is recorded and the gateway is observable.
+
+**Changes**
+- `internal/meter`:
+  - a SQLite store at `~/.vramless/usage.db` with table `requests` (ts, stack, model, backend, prompt_tokens, completion_tokens, ttft_ms, duration_ms, status, session_id, cold_wait_ms);
+  - table `uptime` (instance_id, type, az, start, end, spot_price);
+  - sessions computed from `session_gap` or the `X-Vramless-Session` header.
+- `vramless cost` (Bedrock token cost from catalog prices; GPU cost from the `uptime` table, which stays empty until Phase 8).
+- `internal/telemetry`:
+  - slog JSON logs;
+  - Prometheus `/metrics` (requests, TTFT histogram, tokens/s, fallback count by reason, cold-wait histogram);
+  - OTel tracing with an OTLP exporter, off by default, one span per request.
+
+**Done when**
+- [ ] Tests:
+  - usage rows are written for streamed and non-streamed requests and for errors;
+  - session grouping;
+  - `vramless cost --json` output is stable (golden file).
+- [ ] `/metrics` exposes the listed series (test scrapes them).
+
+**Cost cap:** $0.
+
+---
+
+### Phase 5 — opencode integration and local end-to-end
+
+**Goal:** opencode works end to end against `vramless serve` with a local CPU model.
+
+**Changes**
+- `internal/opencode`: find opencode's global config (and the project `opencode.json` with `--project`); back it up; merge the provider block from the contract; idempotent. Detect the opencode version and fail with a clear message if the schema differs.
+- `vramless opencode configure` (temporary; folded into `up` in Phase 8).
+- `deploy/dev/docker-compose.yml`: vLLM CPU image serving `dev-tiny`. The README documents llama.cpp server or Ollama as a substitute on machines where vLLM CPU doesn't run; the gateway only needs an OpenAI-compatible URL.
+- `make e2e-local`: starts compose and the gateway, sends a chat request that includes a tool definition, and checks for a well-formed tool call.
+
+**Done when**
+- [ ] Unit tests for merge, idempotency and backup (fixtures for an empty config, a config with existing providers, and a config that already has vramless).
+- [ ] `make e2e-local` passes in CI (Linux runner) or is skipped there with a reason recorded in the PR.
+- [ ] Gateway overhead measured with the mock backend and committed to `bench/results/gateway-overhead-<date>.json`.
+
+**🟠 Live check (laptop only):** opencode, configured only by `vramless opencode configure`, completes "read README.md and add a line" through the gateway.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 6 — Terraform module for solo mode
+
+**Goal:** the complete solo stack as code, validated without deploying.
+
+**Changes:** `deploy/terraform/solo/`
+- **Network:** VPC 10.42.0.0/16; one public subnet per available AZ (up to 3); IGW; route table; S3 gateway endpoint. **No NAT gateway.**
+- **Security group** `vramless-<stack>-gpu`: inbound 443 from `var.client_cidr`; outbound 443 to 0.0.0.0/0.
+- **Launch template:**
+  - AMI from an SSM public parameter (variable per profile: AL2023 for `cpu`, AWS Deep Learning Base GPU AMI for GPU profiles);
+  - IMDSv2 required with hop limit 2; no key pair; encrypted gp3 root volume sized from the profile;
+  - user data that installs the agent from a URL or S3 object and starts the vLLM container with the catalog args.
+- **Auto Scaling group:** min 0, max 1, desired 0; mixed instances policy from the profile; `capacity-optimized-prioritized` Spot; capacity rebalancing on; all subnets.
+- **IAM instance profile**, scoped by tag and ARN:
+  - read the models prefix, and write it for the mirror;
+  - `ssm:GetParameter` on `/vramless/<stack>/*` and `ssm:PutParameter` on the cert parameter;
+  - write logs to its own log group;
+  - `autoscaling:SetDesiredCapacity` on its own ASG only.
+- **Storage and alerts:** S3 bucket (public access blocked, SSE-S3, abort-incomplete-multipart lifecycle); CloudWatch log group (7 days); optional Budget.
+- **Outputs:** ASG name, SG id, bucket, log group, region.
+- **Optional `chaos.tf`** (variable `enable_chaos`): an FIS experiment template with `aws:ec2:send-spot-instance-interruptions` targeting the stack tag.
+
+**Done when**
+- [ ] `terraform fmt -check`, `terraform validate`, tflint and checkov pass in CI (skips justified inline).
+- [ ] `terraform plan` against a mock provider config, or a plan-only test, shows no NAT gateway, no load balancer and no EIP (test asserts on the plan JSON).
+
+**🟠 Live check:** `terraform apply` with `desired=0` in ca-central-1, check the resources in the console, then `destroy`. Cost about $0.
+
+**Cost cap:** $1.
+
+---
+
+### Phase 7 — vramless-agent
+
+**Goal:** the program on the GPU instance, tested against fakes.
+
+**Changes**
+- `internal/agent` + `cmd/vramless-agent`:
+  - **Boot:** generate a self-signed ECDSA cert; put its SHA-256 in SSM; read the API key from SSM; record boot timestamps.
+  - **TLS reverse proxy** :443 → 127.0.0.1:8000 with the bearer check; `/healthz` per the contract; `/agent/metrics`.
+  - **Idle timer:** no proxied request for `idle_timeout` and in-flight = 0 → `SetDesiredCapacity(0)` on its ASG (name read from the instance tags). Also enforces `max_uptime`.
+  - **Spot watcher:** polls IMDSv2 `spot/instance-action` every 5 s → state `draining`; new requests get 503 + `X-Vramless-State: draining`; in-flight requests finish.
+  - **Mirror:** if `s3://…/models/<repo>/<revision>/` is missing, download from Hugging Face and upload it, then signal ready for vLLM to start.
+  - **systemd** unit and a log shipping setup (Docker `awslogs` driver for vLLM, agent logs to the same log group).
+- Release artefact: a static linux/amd64 agent binary uploaded by the CLI to the models bucket at `up` time.
+
+**Done when**
+- [ ] Tests with a fake IMDS server, fake ASG and fake SSM:
+  - idle timer fires exactly once and not while requests are in flight;
+  - `max_uptime` fires;
+  - a Spot notice moves the agent to draining and in-flight requests complete;
+  - bad key → 401;
+  - mirror is skipped when the objects exist.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 8 — `vramless up / down / status` on a CPU instance
+
+**Goal:** one command creates the stack, wakes it, serves `dev-tiny` from AWS, and scales it back to zero.
+
+**Changes**
+- `internal/tf`: install pinned Terraform with hc-install into `~/.vramless/bin` if it's missing; run it through terraform-exec; keep state in `~/.vramless/stacks/<stack>/`.
+- `internal/awsx`:
+  - preflight (credentials, region, quota, offerings);
+  - API key → SSM SecureString;
+  - SG /32 updater (IP from `https://checkip.amazonaws.com`; checked every 60 s; revoke the old rule);
+  - discovery of the instance IP through the ASG.
+- `internal/wake/asg`: the `StateSource` for solo mode: `SetDesiredCapacity(1)` and polling the agent's `/healthz` every 2 s.
+- **Commands:**
+  - `vramless up`: preflight → cost notice → apply → upload the agent → configure opencode → install the gateway as a user service (launchd on macOS, systemd user unit on Linux);
+  - `down [--purge]`, `status`, `wake`, `sleep`, `logs`.
+- `vramless models pull <id>`: pre-mirrors weights to S3 using a short-lived CPU instance from the same ASG template.
+
+**Done when**
+- [ ] Unit tests for the SG updater (IP change → authorize new + revoke old), the ASG state source (fake AWS), and the user service files (golden files).
+- [ ] `vramless up --dry-run` prints the plan and the cost notice without applying.
+
+**🟠 Live checks** (CPU profile, `dev-tiny`, ca-central-1):
+- [ ] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps, and opencode completes the Phase 5 task through AWS.
+- [ ] Wake from zero: the first request after idle causes exactly one scale-up and gets an answer (cold policy `wait`).
+- [ ] Scale to zero with the **laptop closed**: the ASG is back at 0 after `idle_timeout` (ASG activity history).
+- [ ] Switching networks (phone hotspot) updates the SG rule within 2 minutes.
+- [ ] `vramless down` followed by `make cloud-leaks` shows nothing except the bucket.
+
+**Cost cap:** $5.
+
+---
+
+### Phase 9 — Qwen4 35B-A3B on a GPU Spot instance
+
+**Goal:** the real model on a g7e Spot GPU in ca-central-1, used from opencode, with the cold start measured.
+
+**Needs:** the GPU Spot quota.
+
+**Changes**
+- GPU profile `rtxpro6000-96g` wired end to end:
+  - GPU AMI parameter; Docker with `--gpus all`;
+  - the vLLM image pinned by digest (`vllm/vllm-openai:qwen4` or a nightly ≥ 0.36);
+  - catalog args including `--load-format runai_streamer` reading the S3 prefix with the instance role.
+- Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw.
+- Spot price lookup (`DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost.
+- `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp).
+- `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
+
+**Done when**
+- [ ] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.
+- [ ] Catalog entry `qwen4-35b` has its revision and image digest pinned.
+
+**🟠 Live checks**
+- [ ] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
+- [ ] `bench/results/coldstart-<date>.json` has at least 5 cold starts with the full breakdown.
+- [ ] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
+- [ ] No Hugging Face traffic on boots after the first (agent log).
+- [ ] `--budget` on g6.2xlarge serves opencode with its measured context; the context figure is committed.
+
+**Cost cap:** $25.
+
+---
+
+### Phase 10 — Bedrock fallback and Spot reclaim
+
+**Goal:** opencode keeps working while the GPU is cold or being reclaimed, proven with injected interruptions.
+
+**Changes**
+- `internal/backend/bedrock`:
+  - if the Phase 0 check found the fallback model on Bedrock's OpenAI-compatible endpoint, a SigV4-signed client for it;
+  - otherwise a Converse API adapter that translates messages, tools and streaming;
+  - both behind the same `Backend` interface.
+- Fallbacks: `ergo` by default; `opus` with `--fallback opus` (the CLI shows the per-token price difference and checks that the TPM quota isn't 0); `off`. Routing is in-region unless the config says `geo` or `global`, which prints a warning that data may leave the region.
+- Send Bedrock prompt-caching hints for the long, repeated opencode system prompt, and record cache reads and writes in the usage rows.
+- The router uses the real Bedrock backend for cold, draining and overload.
+- `vramless status` shows fallback counts by reason.
+- `vramless up --chaos` turns on the FIS template from Phase 6.
+
+**Done when**
+- [ ] Bedrock client tests against a recorded HTTP fixture: a streaming chat with a tool call, error mapping, and a SigV4 header present.
+- [ ] If the Converse adapter is used: tests for round-tripping tools and tool results.
+
+**🟠 Live checks**
+- [ ] With the GPU at zero and fallback `ergo`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [ ] FIS Spot interruption mid-session:
+  - nothing hangs;
+  - requests that haven't started streaming finish on Ergo;
+  - a replacement becomes ready without manual action;
+  - the timeline is in `bench/results/spot-reclaim-<date>.json`.
+- [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
+
+**Needs:** G Spot quota raised to 16 vCPUs (for the replacement overlap).
+
+**Cost cap:** $15.
+
+---
+
+### Phase 11 — Cost per session and v0.1 release
+
+**Goal:** `vramless cost` matches the AWS bill, and solo mode is released.
+
+**Changes**
+- **Cost attribution:**
+  - GPU intervals are attributed to the overlapping sessions by request time share;
+  - the 15-minute idle tail is shown separately;
+  - fixed costs (S3 GB-month, public IPv4 hours, EBS while running) are shown as "fixed this month";
+  - a warning appears when catalog prices are older than 90 days.
+- `scripts/reconcile`: compares `vramless cost --by day` with Cost Explorer filtered by the `vramless:stack` tag.
+- **Release:**
+  - GoReleaser config (macOS arm64/amd64, Linux amd64/arm64, checksums, SBOM, Homebrew tap);
+  - `release.yml` on tags;
+  - README quickstart;
+  - tag `v0.1.0`.
+
+**Done when**
+- [ ] Golden-file tests for cost attribution (overlapping sessions, idle tail, fallback-only session).
+- [ ] The release workflow builds all artefacts on a dry-run tag.
+
+**🟠 Live checks**
+- [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
+- [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
+
+**Cost cap:** $10.
+
+---
+
+### Phase 12 — Team mode on one shared GPU (Auto Scaling group, no Kubernetes)
+
+**Goal:** a small team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level.
+
+**How it works:** the solo stack, shared by several people.
+- Every member runs the normal local gateway on their laptop.
+- Each member's gateway can wake the GPU, and it adds that member's own /32 to the security group.
+- The agent on the GPU checks each member's key, enforces that member's quota, and writes usage rows to DynamoDB.
+- The agent's idle timer counts everyone's requests, so the GPU turns off only when the whole team is idle.
+- One GPU per stack (ASG max 1). With 1M context it serves about 4–5 people coding at the same time. Teams that need more GPUs use cluster mode (Phases 15–17).
+
+**Changes**
+- `deploy/terraform/solo` gains a `team = true` variable that adds:
+  - a DynamoDB table (on-demand) with keys (SHA-256 hashes), per-key daily token counters, and usage rows with a TTL;
+  - an S3 backend bucket with a lock for shared Terraform state;
+  - an IAM role `vramless-<stack>-member` that only allows: SetDesiredCapacity and Describe on this ASG; Authorize/RevokeSecurityGroupIngress on this SG, for rules whose description matches the caller; GetParameter on the cert parameter; Query on the member's own usage rows;
+  - an optional `team_cidr` (office or VPN range) instead of per-member /32 rules.
+- `internal/agent`:
+  - multi-key auth from DynamoDB, with a 60 s cache;
+  - per-key daily token quota and a per-key concurrency limit (default 2), so one person can't take the whole GPU;
+  - usage rows written per request with `user`;
+  - 429 responses with a clear message.
+- `internal/awsx`: SG rules carry `vramless-user=<name>` in their description; a member's gateway refreshes only its own rule; the agent removes rules that haven't been refreshed for 24 h; the CLI warns if the SG approaches the AWS rule limit.
+- **Commands:**
+  - `vramless team create`: the admin turns a stack into a team stack;
+  - `team key create --user <name> [--quota <tokens/day>]`: prints a one-time invite (stack, region, key, member role ARN);
+  - `team join <invite>`: a member configures their gateway and opencode, then assumes the member role through their own AWS identity (IAM Identity Center or a cross-account role);
+  - `team leave`, `team key revoke`;
+  - `team usage [--by user]`: tokens per member and their share of GPU hours and $.
+- **Cost split:** each GPU interval is split by each member's share of the tokens generated in it; the idle tail is shared equally.
+
+**Done when**
+- [ ] Tests (DynamoDB Local + fake ASG/SG):
+  - two members wake the same stack at once and the result is exactly one scale-up;
+  - quota and concurrency limits per key work;
+  - revoked keys are refused within 60 s;
+  - only rules whose description matches the caller can be touched;
+  - stale rules are pruned;
+  - golden-file test for the cost split.
+- [ ] Terraform validates with `team = true`; the member policy has an IAM Access Analyzer policy-validation check in CI.
+
+**🟠 Live check:** two laptops on different networks join the same stack and code at the same time. `team usage` shows both. The GPU turns off only after both are idle. Revoking one key blocks that member.
+
+**Cost cap:** $10.
+
+---
+
+### Phase 13 — Benchmarks
+
+**Goal:** reproducible performance and cost numbers.
+
+**Changes**
+- `bench/`: a harness that wraps `vllm bench serve` plus a client that goes through the gateway. Scenarios:
+  - `single-agent`: coding-style prompts with long shared prefixes and tool definitions;
+  - `concurrency`: 1, 4, 8 and 16 sessions;
+  - `prefix-cache`: on vs off;
+  - `batching`: `--max-num-seqs` 16 / 64 / 256;
+  - `quantization`: FP8 on g7e vs 4-bit on l4-24g, for the `--budget` profile.
+- Metrics per run:
+  - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;
+  - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;
+  - Spot $/h, and **$ per 1M output tokens** = $/h ÷ output tokens per hour × 1M.
+- Result schema: `bench/results/<scenario>-<date>.json` (git SHA, versions, model, revision, instance, AZ, Spot price, args, raw samples, summary).
+- `scripts/gen-benchmarks-doc` builds `docs/benchmarks.md` from the result files. A CI check fails if a number in docs has no source file.
+
+**Done when**
+- [ ] Harness unit tests (schema validation, the $/1M calculation) and the docs-source CI check are in place.
+
+**🟠 Live check:** all scenarios run once on g7e, with results and generated docs committed.
+
+**Cost cap:** $40.
+
+---
+
+### Phase 14 — Pre-baked AMI for faster cold starts
+
+**Goal:** a shorter cold start, measured the same way as in Phase 9.
+
+**Changes**
+- `vramless image build`: an EC2 Image Builder pipeline (or Packer) in the user's account that bakes the pinned vLLM image and the agent into an AMI; the profile uses it when present.
+- Documentation of why ASG warm pools aren't used (they don't support Spot).
+
+**Done when**
+- [ ] Image Builder Terraform validates, and the profile → AMI selection logic is tested.
+
+**🟠 Live check:** at least 5 cold starts with the baked AMI, compared with the Phase 9 file in `bench/results/coldstart-ami-<date>.json`.
+
+**Cost cap:** $10.
+
+---
+
+### Phase 15 — Cluster mode in the gateway
+
+**Goal:** the same gateway runs inside Kubernetes with keys, quotas and Kubernetes-based state.
+
+**Changes**
+- `deploy/terraform/team-prereqs`: DynamoDB table (on-demand, TTL on usage rows) and IAM roles + EKS Pod Identity associations (gateway: DynamoDB + Bedrock; vLLM: S3 read).
+- `internal/auth`:
+  - API keys stored as SHA-256 hashes in DynamoDB;
+  - a per-key token-bucket rate limit (in memory, per replica, documented as approximate);
+  - a daily token quota with an atomic `UpdateItem ADD`;
+  - 429 responses with a clear message.
+- `internal/wake/k8s`: state from the Ready EndpointSlices of each model's Service; wake = queued count exposed on `/scaler/metrics`.
+- `internal/meter/dynamodb` store.
+- `mode: cluster` config.
+
+**Done when**
+- [ ] Tests against DynamoDB Local: key create/revoke/verify, quota enforcement with concurrent clients across two gateway instances (overshoot no more than one request's tokens).
+- [ ] Tests for the EndpointSlice state source with a fake client.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 16 — Helm chart (cluster mode)
+
+**Goal:** a chart that installs cluster mode into an EKS cluster that already has Karpenter, KEDA and the AWS Load Balancer Controller.
+
+**Changes:** `deploy/helm/vramless/`
+- **Gateway:** Deployment (2 replicas, PDB, probes, resources), Service, internal NLB (LB Controller annotations), ServiceAccount.
+- **Per model in values:**
+  - vLLM Deployment (1 GPU, toleration `nvidia.com/gpu`, nodeSelector, `terminationGracePeriodSeconds: 90`, preStop, readiness on `/v1/models`);
+  - Service;
+  - KEDA ScaledObject (`metrics-api` on `/scaler/metrics`, `minReplicaCount: 0`, `cooldownPeriod: 900`).
+- **Karpenter:** NodePool `vramless-gpu` (g7e/g6/g5, Spot, optional on-demand, taint, consolidation WhenEmpty) and EC2NodeClass (Bottlerocket NVIDIA).
+- **Other objects:** NetworkPolicy (only the gateway can reach vLLM), ConfigMap (catalog), optional ServiceMonitor.
+
+**Done when**
+- [ ] `helm lint` and `kubeconform` (with CRD schemas) are clean.
+- [ ] A kind-based CI smoke test with KEDA installed, the gateway and a mock "vLLM" Deployment (CPU) scales 0 → 1 on a request and back to 0 after a short cooldown override.
+
+**Cost cap:** $0.
+
+---
+
+### Phase 17 — Cluster CLI and EKS reference cluster
+
+**Goal:** a team that already runs EKS installs Vramless there and uses it end to end.
+
+**Changes**
+- `deploy/terraform/eks-reference`: a minimal EKS cluster with Karpenter, KEDA, the AWS LB Controller and the Pod Identity agent, **for testing only**. It prints the control-plane cost before applying.
+- `vramless cluster doctor` (checks prerequisites, GPU quota, and that the NodePool can launch a GPU type), `cluster install`; keys and usage reuse the `team key` / `team usage` commands from Phase 12 with the cluster's DynamoDB table.
+
+**Done when**
+- [ ] Unit tests for the doctor checks (fake clients) and the install argument rendering (golden file).
+
+**🟠 Live checks** (create the reference cluster, test, destroy the same session):
+- [ ] opencode on a second machine works through the internal NLB (over a port-forward or VPN).
+- [ ] With 0 GPU nodes, a request → Karpenter node → pod Ready, with the time recorded; after the cooldown the replicas go to 0 and the node is removed.
+- [ ] Quota exceeded → 429.
+- [ ] FIS interruption of the GPU node meets the same guarantees as Phase 10.
+
+**Cost cap:** $25.
+
+---
+
+### Phase 18 — Observability
+
+**Goal:** dashboards for latency, throughput, GPU use and cost, and traces from the gateway to vLLM.
+
+**Changes**
+- Trace propagation gateway → agent → vLLM (using vLLM's OTel support if the pinned version has it; otherwise spans end at the agent).
+- `deploy/observability/docker-compose.yml` (OTel Collector, Prometheus, Tempo, Grafana) for solo mode, scraping the gateway and `/agent/metrics` through it.
+- Helm values for kube-prometheus-stack or Amazon Managed Prometheus/Grafana, a DCGM exporter, and an OTel Collector for cluster mode.
+- Dashboards as JSON: Requests, GPU, Cost, Scale. Alert rules: GPU running with zero requests for more than 30 min; fallback share above 50 % for 15 min; quota rejections spiking.
+
+**Done when**
+- [ ] Dashboards JSON lint (`grafana-dashboard-linter` or a schema check) and promtool checks on the alert rules pass.
+
+**🟠 Live check:** screenshots of the four dashboards with real data, and one trace each for a GPU request and a fallback request, in `docs/observability.md`.
+
+**Cost cap:** $5.
+
+---
+
+### Phase 19 — Evals and model promotion
+
+**Goal:** a model becomes `stable` only after passing evals.
+
+**Changes**
+- `evals/`:
+  - **tool-call conformance:** about 50 opencode-style requests with real tool schemas (valid JSON args, correct tool, parallel calls, no call when none is needed);
+  - **coding:** a fixed subset of a public executable benchmark, plus 10 hand-written repo-edit tasks with tests;
+  - **latency SLO** from the `single-agent` scenario.
+- The runner writes `evals/results/<model>-<revision>-<date>.json`.
+- CI:
+  - the PR smoke eval runs `dev-tiny` through the gateway (conformance subset);
+  - `eval-gpu.yml` is a manual workflow that uses GitHub OIDC into the account, brings a stack up, runs the suites, tears it down, and has a hard timeout;
+  - a `catalog-promotion` check blocks `status: stable` without a passing results file for that exact revision.
+
+**Done when**
+- [ ] A deliberately broken candidate (wrong tool parser) fails conformance in CI.
+- [ ] The promotion check is tested with fixtures.
+
+**🟠 Live check:** `qwen4-35b` is promoted to `stable` through the GPU workflow.
+
+**Cost cap:** $20.
+
+---
+
+### Phase 20 — Canary rollouts with Argo CD
+
+**Goal:** team clusters roll out a new model or vLLM version gradually, with automatic rollback.
+
+**Changes**
+- The gateway supports weighted routing between `stable` and `canary` Deployments of a model (weights in the ConfigMap).
+- `deploy/argocd/`: an Application for the chart, plus a PostSync analysis job (or an Argo Rollouts AnalysisTemplate querying Prometheus). The job compares the canary with stable on error rate, tool-call parse failures and TTFT p95, then promotes 10 → 50 → 100 or rolls back.
+
+**Done when**
+- [ ] Weighted routing tests (distribution within tolerance) and analysis job tests (promote and rollback decisions on fixture metrics).
+
+**🟠 Live check:** on the reference cluster, one promotion and one automatic rollback, with the analysis output saved.
+
+**Cost cap:** $15.
+
+---
+
+### Phase 21 — Launch
+
+**Goal:** people can find, trust and try Vramless.
+
+**Changes**
+- Docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team guide, FAQ.
+- README with a GIF of a real session.
+- Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
+
+**Done when**
+- [ ] The docs-source CI check passes on the site.
+- [ ] The quickstart has been tested by someone who isn't the author, and their notes are in `docs/live-checks.md`.
+
+**Cost cap:** $0.
+
+---
+
+## Money caps
+
+| Phase | Cap |
+|---|---|
+| 0–5, 7, 15, 16, 21 | $0 |
+| 6 Terraform | $1 |
+| 8 CPU end-to-end | $5 |
+| 9 GPU | $25 |
+| 10 Fallback + chaos | $15 |
+| 11 Cost + release | $10 |
+| 12 Team on ASG | $10 |
+| 13 Benchmarks | $40 |
+| 14 Baked AMI | $10 |
+| 17 Cluster live | $25 |
+| 18 Observability | $5 |
+| 19 Evals | $20 |
+| 20 Canary | $15 |
+| **Total** | **≈ $181** |
+
+AWS credits can cover these. A Budget alert is the backstop.

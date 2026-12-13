@@ -5,7 +5,7 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 ## Read first
 - `PLAN.md` — the build plan. **One phase = one PR.** Its "How to work on a phase" rules and its Contracts section are binding.
 - `VRAMLESS.md` — what the product is and why it is designed this way (decisions D1–D14).
-- `diagrams/rendered/*-detailed.png` — subnets, ports and every branch of the request flow.
+- `docs/architecture/*-detailed.png` — subnets, ports and every branch of the request flow. Not in the repo yet; the overview diagrams are in the same folder.
 
 ## How to work
 - Ask which phase to work on if it isn't stated. Build only that phase, on branch `phase-NN-<slug>`.
@@ -22,3 +22,5 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 
 ## Commands
 - `make build` · `make lint` · `make test` · `make e2e-local` (from Phase 5) · `make cloud-leaks` (lists anything still running in AWS)
+- `make docs` after editing PLAN.md or VRAMLESS.md (refreshes the copies in `docs/architecture/`)
+- `scripts/preflight.sh <region>` (the human runs it; it makes one-token Bedrock calls)
