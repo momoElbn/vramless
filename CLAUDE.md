@@ -1,0 +1,24 @@
+# CLAUDE.md — Vramless
+
+Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) that deploys a scale-to-zero vLLM GPU endpoint into the user's own AWS account and runs a local OpenAI-compatible gateway for coding agents like opencode.
+
+## Read first
+- `PLAN.md` — the build plan. **One phase = one PR.** Its "How to work on a phase" rules and its Contracts section are binding.
+- `VRAMLESS.md` — what the product is and why it is designed this way (decisions D1–D14).
+- `diagrams/rendered/*-detailed.png` — subnets, ports and every branch of the request flow.
+
+## How to work
+- Ask which phase to work on if it isn't stated. Build only that phase, on branch `phase-NN-<slug>`.
+- If a contract in PLAN.md is missing something you need, update PLAN.md in the same PR. Don't invent interfaces silently.
+- Done = every *Done when* box checked + `make lint test` green. Live checks (🟠) are for the human to run against AWS. Never mark one done yourself, and never run anything that creates AWS resources unless the human asks in this session.
+- Never write a performance or cost number anywhere unless it comes from a committed file in `bench/results/` or `evals/results/`.
+
+## Conventions
+- Go (latest stable), standard library first. Errors are wrapped with `%w`. Logging uses `slog`. No CGO; SQLite comes from `modernc.org/sqlite`.
+- Tests sit next to the code. Every new package gets tests. Run `go test -race ./...` before committing.
+- AWS goes through SDK v2. Every AWS resource is tagged `vramless:stack`, `vramless:version`, `vramless:managed=true`.
+- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Bedrock Ergo with in-region routing.
+- Secrets never go in files, logs or opencode config. The API key lives in SSM and the `VRAMLESS_API_KEY` env var.
+
+## Commands
+- `make build` · `make lint` · `make test` · `make e2e-local` (from Phase 5) · `make cloud-leaks` (lists anything still running in AWS)
