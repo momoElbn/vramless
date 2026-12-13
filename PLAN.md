@@ -73,7 +73,7 @@ All phases build against these. Change them only by editing this section in the 
 vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes]
 vramless down [--stack dev] [--purge]
-vramless serve                      # gateway in the foreground (up installs it as a user service)
+vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service)
 vramless status                     # backend state, instance, uptime today, fallbacks, $ today
 vramless wake | sleep
 vramless models list|pull|use
@@ -172,9 +172,36 @@ Other rules:
 ### Gateway HTTP API
 
 - `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
+- `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (from Phase 3).
 - Response headers: `X-Vramless-Backend: gpu|bedrock`, `X-Vramless-Cold-Wait-Ms`, `X-Vramless-Session`.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`).
+- A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
+- The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
+- `GET /v1/models` lists the stack's model by its catalog `served_name` (its `id` when it has none).
+
+### Backend interface (`internal/backend`)
+
+```go
+type Backend interface {
+    Chat(ctx context.Context, req *Request) (Stream, error)   // serves /chat/completions and /completions
+    Health(ctx context.Context) error
+}
+type Request struct {
+    Path   string // "/chat/completions" or "/completions", relative to the OpenAI base URL (…/v1)
+    Model  string // the body's "model"
+    Stream bool   // the body's "stream"
+    Body   []byte // the client's JSON body, with stream_options.include_usage = true on streamed calls
+}
+type Stream interface {
+    ContentType() string   // "text/event-stream" for a streamed answer
+    Next() ([]byte, error) // one whole SSE event exactly as sent (its blank line included), or the next piece of any other body; io.EOF at the end
+    Close() error
+}
+```
+
+- `Chat` returns `*backend.HTTPError` (status, Retry-After, body) when the backend answers with an error status before any of the answer, and `backend.ErrNotImplemented` from the Bedrock stub until Phase 10. Cancelling `ctx` stops the upstream request.
+- `vllm` takes the OpenAI base URL ending in `/v1` (`--backend-url`), sends `VRAMLESS_API_KEY` as the bearer key (never over plain HTTP to another host), and checks health with `GET <base>/models`. With a pinned certificate, `VerifyPeerCertificate` accepts only that certificate (`VerifyConnection` checks it again, so a resumed session can't skip it) and no CA chain is checked.
 
 ### Agent API (on the instance, behind TLS)
 
@@ -184,7 +211,7 @@ Other rules:
 ### AWS names and tags
 
 - Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`.
-- SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256`.
+- SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256` (the agent's certificate: SHA-256 of its DER encoding in lowercase hex; `--backend-cert-sha256` also accepts upper case and colons).
 - Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack`.
 
 ### opencode provider block
@@ -207,7 +234,8 @@ These steps can't be done by an agent and some take days, so do them first:
 
 - [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **16** before Phase 10, so that a Spot replacement can start while the old instance is still draining and g7e.4xlarge can be used as a second type. Also request *Running On-Demand G and VT instances* → 16 as a backup.
 - [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
-- [ ] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it.
+- [x] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it. **Declined:** AWS answered (2026-12-13) that it can't approve the request at this time, so the quota is still 0.
+- [ ] Get that quota approved: ask again before Phase 10. Until then the Sonnet 5.5 fallback can't answer, so the next check fails.
 - [ ] Check that `ca.anthropic.claude-sonnet-5-5` answers from ca-central-1 (the preflight's test call does this).
 - Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". No modern model runs in-region in ca-central-1, and the fallback is now Claude Sonnet 5.5 through the Canada geo profile (VRAMLESS.md, D8). Claude Opus 5.5 was tried first and dropped: it has no Canada profile, and Bedrock answers that it "is not available for this account".
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
@@ -274,14 +302,14 @@ These steps can't be done by an agent and some take days, so do them first:
 - `vramless serve --backend-url <url>` for manual testing.
 
 **Done when**
-- [ ] Tests:
+- [x] Tests:
   - SSE events arrive byte-for-byte and in order;
   - the first event is flushed in under 50 ms after upstream sends it (mock);
   - client disconnect cancels upstream within 1 s;
   - non-streaming responses pass through unchanged;
   - a pinned cert mismatch is refused;
   - tool-call deltas are untouched.
-- [ ] `go test -race ./...` is green; `internal/api` coverage is at least 70 %.
+- [x] `go test -race ./...` is green; `internal/api` coverage is at least 70 %.
 
 **Cost cap:** $0.
 
@@ -292,6 +320,7 @@ These steps can't be done by an agent and some take days, so do them first:
 **Goal:** the request logic from the flow view, fully testable without AWS.
 
 **Changes**
+- `internal/auth`, the solo key (step ① of the flow view): every `/v1/*` request needs `Authorization: Bearer <key>` matching `VRAMLESS_API_KEY`, compared in constant time. A missing or wrong key gets 401 with the OpenAI error JSON and reaches no backend, and `vramless serve` refuses to start without the key. Without the check, any program on the laptop could use the gateway, and so could a web page open in the browser: a page can POST to 127.0.0.1 without a CORS preflight, but it can't add the key.
 - `internal/wake`:
   - a `StateSource` interface (`State() State`, `Wake(ctx)`, `Subscribe()`) with states COLD, WARMING, READY and DRAINING;
   - a `fake` implementation for tests.
@@ -304,7 +333,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - Response headers from the contract.
 
 **Done when**
-- [ ] One test per branch of the flow view, listed in `docs/flow-tests.md`: warm path, cold+wait, cold+error, cold+fallback, draining, break before first token, break after first token, overload, and one wake for N concurrent cold requests.
+- [ ] One test per branch of the flow view, listed in `docs/flow-tests.md`: missing or wrong key (401), warm path, cold+wait, cold+error, cold+fallback, draining, break before first token, break after first token, overload, and one wake for N concurrent cold requests.
 - [ ] Race detector is clean under 100 concurrent cold requests.
 
 **Cost cap:** $0.
@@ -505,7 +534,7 @@ These steps can't be done by an agent and some take days, so do them first:
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
 - [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
-**Needs:** G Spot quota raised to 16 vCPUs (for the replacement overlap).
+**Needs:** G Spot quota raised to 16 vCPUs (for the replacement overlap), and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1 (AWS declined the first request on 2026-12-13; see "Before the first PR").
 
 **Cost cap:** $15.
 
