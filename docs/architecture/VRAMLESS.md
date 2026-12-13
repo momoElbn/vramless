@@ -2,7 +2,7 @@
 
 # Vramless
 
-> Big models, your cloud, zero idle cost.
+> Big models, your cloud, , no usage limit, zero idle cost.
 
 This file describes the product: what it is, who it is for, how it works and why it is built this way. The build steps are in [PLAN.md](PLAN.md). Diagrams are in `docs/architecture/`.
 
