@@ -213,8 +213,8 @@ These steps can't be done by an agent and some take days, so do them first:
   - the exact Ergo and Opus model IDs for **in-region** invocation (not the Global/Geo profiles), a one-token test call to each, their TPM quotas, and whether each is reachable through Bedrock's OpenAI-compatible endpoint or only through Converse.
 
 **Done when**
-- [ ] CI is green on the skeleton; `make build` produces both binaries.
-- [ ] `scripts/preflight.sh` passes shellcheck.
+- [x] CI is green on the skeleton; `make build` produces both binaries.
+- [x] `scripts/preflight.sh` passes shellcheck.
 
 **🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback models aren't invocable there, stop and ask the person before Phase 9.
 
