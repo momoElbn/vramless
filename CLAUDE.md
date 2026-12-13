@@ -17,7 +17,7 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 - Go (latest stable), standard library first. Errors are wrapped with `%w`. Logging uses `slog`. No CGO; SQLite comes from `modernc.org/sqlite`.
 - Tests sit next to the code. Every new package gets tests. Run `go test -race ./...` before committing.
 - AWS goes through SDK v2. Every AWS resource is tagged `vramless:stack`, `vramless:version`, `vramless:managed=true`.
-- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Bedrock Ergo with in-region routing.
+- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Claude Opus 5.5 on Bedrock through the US geo inference profile (no fallback candidate runs in-region in ca-central-1; `--fallback off` keeps traffic in the region).
 - Secrets never go in files, logs or opencode config. The API key lives in SSM and the `VRAMLESS_API_KEY` env var.
 
 ## Commands

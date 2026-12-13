@@ -73,7 +73,7 @@ All phases build against these. Change them only by editing this section in the 
 
 ```
 vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback ergo|opus|off] [--yes]
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback opus|off] [--yes]
 vramless down [--stack dev] [--purge]
 vramless serve                      # gateway in the foreground (up installs it as a user service)
 vramless status                     # backend state, instance, uptime today, fallbacks, $ today
@@ -101,7 +101,7 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: ergo              # ergo | opus | off
+    fallback: opus              # opus | off
     gateway: { listen: 127.0.0.1:4141 }
     telemetry: { otlp_endpoint: "" }
     session_gap: 30m
@@ -123,7 +123,7 @@ models:
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --load-format, runai_streamer]
     max_concurrency: 16
-    fallback: ergo
+    fallback: opus
   - id: qwen4-35b-budget                   # selected by --budget
     hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release; a community AWQ/GPTQ/NVFP4 quant
     gpu_profile: l4-24g
@@ -135,12 +135,14 @@ models:
     vllm_args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
 
 fallbacks:
-  ergo: { bedrock_model_id: <from Phase 0>, routing: in-region, endpoint: openai-compatible|converse,
-          context: 1000000, max_output: 131072, price_in_per_1m: <from pricing page>, price_out_per_1m: <...>, price_date: <date> }
-  opus: { bedrock_model_id: <from Phase 0>, routing: in-region, endpoint: openai-compatible|converse,
-          context: 1000000, max_output: 64000, price_in_per_1m: 4.40, price_out_per_1m: 22.00,
-          price_cache_read_per_1m: 0.22, price_cache_write_per_1m: 5.50, price_date: 2026-12-13 }   # console, ca-central-1
-# routing: in-region (default, data stays in ca-central-1) | geo | global — geo/global are opt-in with a warning
+  opus: { bedrock_model_id: anthropic.claude-opus-5-5, routing: geo, endpoint: converse,
+          profiles: { geo: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 },   # model card, 2026-12-13
+          context: 1000000, max_output: 128000, price_in_per_1m: 4.40, price_out_per_1m: 22.00,
+          price_cache_read_per_1m: 0.22, price_cache_write_per_1m: 5.50, price_date: 2026-12-13 }   # prices: console, ca-central-1; re-check for the geo profile in Phase 10
+# routing: in-region | geo | global. Opus 5.5 has no in-region option in ca-central-1 (only in eu-west-2), so the
+# default is geo: the US profile, which from ca-central-1 routes to ca-central-1, us-east-1, us-east-2 and us-west-2.
+# global is opt-in with a warning. `vramless up` says where fallback requests may be processed; `--fallback off`
+# keeps every request in the stack's region.
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
@@ -188,8 +190,9 @@ These steps can't be done by an agent and some take days, so do them first:
 
 - [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **16** before Phase 10, so that a Spot replacement can start while the old instance is still draining and g7e.4xlarge can be used as a second type. Also request *Running On-Demand G and VT instances* → 16 as a backup.
 - [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
-- [ ] Request a **tokens-per-minute quota for Claude Opus 5.5** in ca-central-1 (it is 0 today; the default is 30M). This is only needed for the `--fallback opus` option.
-- [ ] Check that Ergo can be invoked with **in-region** routing; the console defaults it to Global.
+- [ ] Request a **tokens-per-minute quota for Claude Opus 5.5** in ca-central-1 for **cross-region (geo)** inference (it is 0 today; the default is 30M). The default fallback doesn't work without it.
+- [ ] Check that `us.anthropic.claude-opus-5-5` answers from ca-central-1 (the preflight's test call does this).
+- Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". The Bedrock model cards offer no in-region option in ca-central-1 for Ergo, Opus 5.5, Kimi K3 or GPT-6.1 Sol, and the fallback is now Opus 5.5 through the US geo profile (VRAMLESS.md, D8).
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
 - [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
 
@@ -210,13 +213,13 @@ These steps can't be done by an agent and some take days, so do them first:
   - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and c7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
-  - the exact Ergo and Opus model IDs for **in-region** invocation (not the Global/Geo profiles), a one-token test call to each, their TPM quotas, and whether each is reachable through Bedrock's OpenAI-compatible endpoint or only through Converse.
+  - for the fallback (Claude Opus 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo). The model card says Bedrock serves Opus 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that.
 
 **Done when**
 - [x] CI is green on the skeleton; `make build` produces both binaries.
 - [x] `scripts/preflight.sh` passes shellcheck.
 
-**🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback models aren't invocable there, stop and ask the person before Phase 9.
+**🟠 Live check:** run `scripts/preflight.sh ca-central-1` and paste the output into `docs/live-checks.md`. If g7e has no ca-central-1 offering, or the fallback doesn't answer through the US geo profile, stop and ask the person before Phase 9.
 
 **Cost cap:** $0.
 
@@ -229,7 +232,7 @@ These steps can't be done by an agent and some take days, so do them first:
 **Changes**
 - `internal/config`: load and save `~/.vramless/config.yaml`, with defaults as in the contract and env overrides (`VRAMLESS_STACK`, `VRAMLESS_REGION`).
 - `internal/catalog`: parse `models/catalog.yaml` and enforce the validation rules from the contract.
-- `models/catalog.yaml` with `qwen4-35b`, `qwen4-35b-budget`, `dev-tiny`, and `fallbacks.ergo` / `fallbacks.opus` (IDs as placeholders until the Phase 0 live check fills them).
+- `models/catalog.yaml` with `qwen4-35b`, `qwen4-35b-budget`, `dev-tiny`, and `fallbacks.opus` (IDs from the Bedrock model card; the Phase 0 live check confirms them).
 - `vramless models list` (table: id, status, profile, enabled, fallback).
 
 **Done when**
@@ -462,11 +465,10 @@ These steps can't be done by an agent and some take days, so do them first:
 **Goal:** opencode keeps working while the GPU is cold or being reclaimed, proven with injected interruptions.
 
 **Changes**
-- `internal/backend/bedrock`:
-  - if the Phase 0 check found the fallback model on Bedrock's OpenAI-compatible endpoint, a SigV4-signed client for it;
-  - otherwise a Converse API adapter that translates messages, tools and streaming;
-  - both behind the same `Backend` interface.
-- Fallbacks: `ergo` by default; `opus` with `--fallback opus` (the CLI shows the per-token price difference and checks that the TPM quota isn't 0); `off`. Routing is in-region unless the config says `geo` or `global`, which prints a warning that data may leave the region.
+- `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming (Bedrock has no OpenAI-compatible endpoint for Opus 5.5). Two limits from the model card shape it, and the PR documents how each is handled:
+  - `tool_choice` accepts only `auto` and `none`;
+  - adaptive thinking is always on, so thinking blocks need a defined place in the OpenAI-compatible stream.
+- Fallback: `opus` by default (the CLI checks that the TPM quota for the configured routing isn't 0); `off`. Routing is `geo` (the US profile) unless the config says `global`. `vramless up` prints where fallback requests may be processed and that `--fallback off` keeps every request in the stack's region.
 - Send Bedrock prompt-caching hints for the long, repeated opencode system prompt, and record cache reads and writes in the usage rows.
 - The router uses the real Bedrock backend for cold, draining and overload.
 - `vramless status` shows fallback counts by reason.
@@ -474,13 +476,13 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Done when**
 - [ ] Bedrock client tests against a recorded HTTP fixture: a streaming chat with a tool call, error mapping, and a SigV4 header present.
-- [ ] If the Converse adapter is used: tests for round-tripping tools and tool results.
+- [ ] Converse adapter tests for round-tripping tools and tool results, and for the `tool_choice` and thinking cases above.
 
 **🟠 Live checks**
-- [ ] With the GPU at zero and fallback `ergo`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [ ] With the GPU at zero and fallback `opus`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
-  - requests that haven't started streaming finish on Ergo;
+  - requests that haven't started streaming finish on Opus;
   - a replacement becomes ready without manual action;
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
 - [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.

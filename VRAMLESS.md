@@ -51,8 +51,7 @@ There are three modes:
 |---|---|---|---|
 | **Default, self-hosted** | **Qwen4 35B-A3B, FP8** (`Qwen/Qwen4-35B-A3B-FP8`) | 1 GPU Spot instance, **g7e.2xlarge** (1× NVIDIA RTX PRO 6000 Blackwell, 96 GB) in **ca-central-1** | About 40 GB of weights leaves about 50 GB for the KV cache, which is plenty of context for coding agents. Needs vLLM ≥ 0.36 (nightly) or the `vllm/vllm-openai:qwen4` image, with the `qwen4` tool-call and reasoning parsers. |
 | Budget option (`--budget`) | Qwen4 35B-A3B, 4-bit (community quant; Qwen publishes only BF16 and FP8) | 1× L4 24 GB, **g6.2xlarge** (the 1-GPU size with enough host RAM) | Cheaper GPU, much shorter context and one session at a time (see the table below). Quality loss is measured by the evals. |
-| **Fallback (default)** | **Amazon Ergo 1** (open weights) on Bedrock | Bedrock, same account | Used while the GPU is cold, being reclaimed or overloaded. |
-| Premium fallback (opt-in) | Claude Opus 5.5 on Bedrock | Bedrock, same account | Better answers, higher price per token. |
+| **Fallback** | **Claude Opus 5.5** on Bedrock | Bedrock, same account, through the US geo inference profile | Used while the GPU is cold, being reclaimed or overloaded. Its requests may be processed in Canada or the US; `--fallback off` turns it off. |
 | Large models (70B and up) | Ergo, Kimi, GLM, DeepSeek and similar | Bedrock only | These need several data-centre GPUs; self-hosting them is out of scope. |
 | Development | A tiny Qwen coder model on CPU | Laptop or a CPU Spot instance | Used for tests and plumbing only. |
 
@@ -72,9 +71,11 @@ There are three modes:
 **Region facts, checked 2026-12-13:**
 - AWS's instance-type-by-region list shows G5, G6 and G7e in ca-central-1, but **not G6e (L40S)**.
 - The Bedrock console in this account (screenshot, 2026-12-13) lists **Ergo 1.0 and Claude Opus 5.5 as available in ca-central-1**. Both have a 1M-token context, with 131K max output for Ergo and 64K for Opus, and both support streaming, prompt caching, reasoning and tool use.
-- The console's default routing is **Global** for Ergo and **Geo** for Opus. Vramless pins **in-region (ca-central-1) routing** so fallback traffic stays in Canada, and offers Geo/Global only as an opt-in setting.
+- **No candidate fallback runs in-region in ca-central-1** (Bedrock model cards, checked 2026-12-13). Ergo 1.0 is offered only through US Geo and Global profiles, and from ca-central-1 only Global. Claude Opus 5.5, Kimi K3 and GPT-6.1 Sol are offered from ca-central-1 only through the US geo profile or Global; Opus 5.5's in-region option exists only in eu-west-2. From ca-central-1 the US geo profile routes to ca-central-1, us-east-1, us-east-2 and us-west-2.
+- So the fallback uses the **US geo profile** by default and `vramless up` says so. Global is an opt-in setting, and `--fallback off` keeps every request in Canada.
+- The Opus 5.5 model card lists a 1M-token context, 128K max output (the console showed 64K), streaming, explicit prompt caching, and tool use with `tool_choice` `auto` or `none` only; adaptive thinking is always on. Bedrock serves it through Converse, Messages and InvokeModel, not the OpenAI-compatible endpoint.
 - Opus 5.5 shows $4.40 per 1M input tokens and $22.00 per 1M output tokens; cache reads cost $0.22 and cache writes $5.50 per 1M. The console calls these prices illustrative, so the catalog records them with their date. Ergo's price isn't shown in the catalog yet.
-- **Opus 5.5's tokens-per-minute quota is 0 in this account** (the default is 30M), so a quota increase is needed before the premium fallback works.
+- **Opus 5.5's tokens-per-minute quota is 0 in this account** (the default is 30M), so a quota increase is needed before the fallback works.
 
 ---
 
@@ -131,7 +132,7 @@ The diagrams have the visual version: networking, components and flow.
 | D5 | An Auto Scaling group 0..1 instead of calling RunInstances | Spot replacement, multiple AZs, multiple instance types and capacity rebalancing come built in | Managing instances directly |
 | D6 | Weights are mirrored to the user's S3 bucket and loaded with vLLM's Run:ai Model Streamer | Faster cold starts, no Hugging Face dependency after the first pull, and traffic stays inside AWS | EBS snapshots, EFS |
 | D7 | The same gateway binary serves every mode | One codebase; team and cluster mode are config, not forks | A separate team server |
-| D8 | Bedrock is the fallback: Ergo 1 by default, Opus 5.5 opt-in | The data stays in the user's account and the bill stays in one place | Third-party APIs (break the privacy promise) |
+| D8 | Bedrock is the fallback: Claude Opus 5.5 through the US geo inference profile (2026-12-13) | The data stays in the user's AWS account and the bill stays in one place. Of the candidates, Opus 5.5 was clearly ahead of GPT-6.1 Sol on public agentic-coding benchmarks and roughly level with Kimi's newest model, whose results were mixed; it has a 1M context and explicit prompt caching. Not measured here yet: the Phase 19 evals do that. No candidate offers in-region inference in ca-central-1, so the fallback can't stay in Canada; `--fallback off` is the in-country option | Kimi K3 (the runner-up: cheaper per token and OpenAI-compatible on Bedrock), GPT-6.1 Sol (behind on public agentic-coding benchmarks), Ergo 1 (Global only from ca-central-1), third-party APIs (break the privacy promise) |
 | D9 | Terraform for solo, Helm for team, both driven by the CLI | Standard and reviewable | CloudFormation/CDK, Pulumi |
 | D10 | KEDA scales vLLM from the gateway's queue metric (`metrics-api` scaler) | Works at zero replicas without needing Prometheus | HPA (can't scale to zero), the KEDA HTTP add-on (an extra proxy in the request path) |
 | D11 | Usage is stored in SQLite (solo) or DynamoDB (team) | Nothing always-on | Postgres, Redis |
@@ -144,7 +145,7 @@ The diagrams have the visual version: networking, components and flow.
 
 ## 6. Security and privacy
 
-- Prompts and code go only to machines in your own AWS account. The Bedrock fallback is in the same account and can be turned off.
+- Prompts and code go only to machines in your own AWS account. The Bedrock fallback runs in the same account but through a cross-region inference profile, so its requests may be processed in the US as well as Canada. `--fallback off` keeps every request in the stack's region.
 - Vramless sends no telemetry anywhere. Metrics stay on the laptop (solo) or in your cluster (team).
 - There is no SSH and no open port except 443, which only your /32 can reach. IMDSv2 is required.
 - The API key is stored in SSM as a SecureString. opencode's config reads it from an environment variable and never stores it.
@@ -204,6 +205,7 @@ Every money cap in PLAN.md is a stop-and-check limit. No dollar figure appears i
 - Qwen4 35B-A3B vLLM recipe: https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B
 - Qwen4 35B-A3B architecture and KV cache size: https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b
 - Amazon Ergo on Bedrock: https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-ergo-open-weight-foundation-model-amazon-bedrock/
+- Bedrock model cards: [Claude Opus 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html), [Kimi K3](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html), [GPT-6.1 Sol](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html), [Ergo 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
 - Bedrock open-weight models and OpenAI-compatible endpoints: https://aws.amazon.com/about-aws/whats-new/2026/02/amazon-bedrock-adds-support-six-open-weights-models
 - vLLM Run:ai Model Streamer: https://docs.vllm.ai/en/stable/models/extensions/runai_model_streamer/
 - opencode providers: https://opencode.ai/docs/providers

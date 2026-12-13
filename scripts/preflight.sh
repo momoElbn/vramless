@@ -2,30 +2,32 @@
 # preflight: can this AWS account and region run Vramless? (PLAN.md, Phase 0)
 #
 # Usage: scripts/preflight.sh [region]          (default: ca-central-1)
+#        AWS_PROFILE=name scripts/preflight.sh  (another CLI profile)
 #
 # Prints, for the region:
 #   1. instance type offerings per AZ;
 #   2. the current Spot price of each type in each AZ;
 #   3. the G and VT vCPU quotas (Spot and On-Demand) and open increase requests;
-#   4. for each Bedrock fallback (Ergo, Opus): the model IDs for in-region
-#      invocation, the Geo/Global inference profiles, a one-token test call,
-#      the tokens-per-minute quotas, and whether Bedrock's OpenAI-compatible
-#      endpoint serves the model or only Converse does;
+#   4. for the Bedrock fallback (Claude Opus 5.5): the in-region model ID if
+#      the region offers one, the geo and global inference profiles with the
+#      regions they route to, the tokens-per-minute quotas, and a one-token
+#      Converse call through the configured routing (geo by default);
 # then a summary of the conditions PLAN.md says to stop on. Exits 1 if any
 # check failed or a stop condition was hit.
 #
-# Everything is read-only except the test calls: one-token Bedrock requests,
+# Everything is read-only except the test call: one one-token Bedrock request,
 # billed per token. No resources are created. The output leaves out the
 # account ID and caller ARN, so it can be pasted into docs/live-checks.md.
 #
-# Needs AWS CLI v2 with credentials for the account, and curl 7.75 or later.
-# Overrides: PREFLIGHT_INSTANCE_TYPES, ERGO_MATCH, OPUS_MATCH.
+# Needs AWS CLI v2 with credentials for the account.
+# Overrides: PREFLIGHT_INSTANCE_TYPES, FALLBACK_MATCH (a model name substring),
+# FALLBACK_ROUTING (in-region | geo | global).
 set -uo pipefail
 
 REGION="${1:-ca-central-1}"
 read -r -a TYPES <<<"${PREFLIGHT_INSTANCE_TYPES:-g7e.2xlarge g7e.4xlarge g6.xlarge g6.2xlarge g5.xlarge c7i.xlarge}"
-ERGO_MATCH="${ERGO_MATCH:-Ergo}"
-OPUS_MATCH="${OPUS_MATCH:-Opus 5.5}"
+FALLBACK_MATCH="${FALLBACK_MATCH:-Opus 5.5}"
+FALLBACK_ROUTING="${FALLBACK_ROUTING:-geo}"
 SPOT_QUOTA_CODE=L-3819A6DF     # All G and VT Spot Instance Requests
 ONDEMAND_QUOTA_CODE=L-DB2E81BA # Running On-Demand G and VT instances
 GPU_TYPE=g7e.2xlarge           # the default profile's instance type
@@ -51,10 +53,19 @@ stop() {
 
 # --- prerequisites ---------------------------------------------------------
 
+case $FALLBACK_ROUTING in
+  in-region | geo | global) ;;
+  *) echo "preflight: FALLBACK_ROUTING must be in-region, geo or global" >&2; exit 2 ;;
+esac
 command -v aws >/dev/null || { echo "preflight: aws CLI v2 not found" >&2; exit 2; }
-command -v curl >/dev/null || { echo "preflight: curl not found" >&2; exit 2; }
 if ! account=$(awsr sts get-caller-identity --query Account --output text 2>&1); then
-  printf 'preflight: no usable AWS credentials:\n%s\n' "$account" >&2
+  {
+    printf 'preflight: AWS rejected the credentials the CLI found:\n'
+    sed '/^[[:space:]]*$/d; s/^/  /' <<<"$account"
+    printf '\nSee which credentials the CLI uses: aws configure list\n'
+    printf 'InvalidClientTokenId means the access key is deleted, deactivated or mistyped.\n'
+    printf 'With IAM Identity Center: aws sso login --profile NAME, then AWS_PROFILE=NAME %s\n' "$0"
+  } >&2
   exit 2
 fi
 
@@ -155,133 +166,9 @@ if [[ -n $spot_quota ]]; then
   fi
 fi
 
-# --- 4. Bedrock fallbacks ----------------------------------------------------
+# --- 4. Bedrock fallback ----------------------------------------------------
 
-section "4. Bedrock fallback models"
-
-# Credentials for the SigV4 calls to the OpenAI-compatible endpoint. They stay
-# in shell variables and reach curl through its config on stdin, never argv.
-ak="" sk="" st=""
-if creds=$(aws configure export-credentials --format env-no-export 2>/dev/null); then
-  while read -r line; do
-    case ${line%%=*} in
-      AWS_ACCESS_KEY_ID) ak=${line#*=} ;;
-      AWS_SECRET_ACCESS_KEY) sk=${line#*=} ;;
-      AWS_SESSION_TOKEN) st=${line#*=} ;;
-    esac
-  done <<<"$creds"
-fi
-unset creds
-
-# openai_probe MODEL_ID: one-token Chat Completions call to the
-# OpenAI-compatible endpoint on bedrock-runtime. Prints the HTTP status, then
-# a short body on the next lines.
-openai_probe() {
-  local url="https://bedrock-runtime.$REGION.amazonaws.com/openai/v1/chat/completions"
-  local body
-  body=$(printf '{"model":"%s","messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":1}' "$1")
-  {
-    printf 'user = "%s:%s"\n' "$ak" "$sk"
-    if [[ -n $st ]]; then printf 'header = "x-amz-security-token: %s"\n' "$st"; fi
-  } | curl -sS --max-time 60 -K - --aws-sigv4 "aws:amz:$REGION:bedrock" \
-    -H 'content-type: application/json' -d "$body" -w '\n%{http_code}' "$url" 2>&1
-}
-
-# test_model LABEL MODEL_ID: one-token Converse call and OpenAI-compatible
-# probe. Sets CONVERSE_OK and OPENAI_OK to yes or no.
-test_model() {
-  local label=$1 id=$2 out status
-  CONVERSE_OK=no OPENAI_OK=no
-  printf '  %s %s\n' "$label" "$id"
-  if out=$(awsr bedrock-runtime converse --model-id "$id" \
-    --messages '[{"role":"user","content":[{"text":"Reply with OK."}]}]' \
-    --inference-config '{"maxTokens":1}' \
-    --query '[stopReason,usage.inputTokens,usage.outputTokens]' --output text 2>&1 </dev/null); then
-    CONVERSE_OK=yes
-    printf '    converse:          OK (stop reason, input tokens, output tokens: %s)\n' "${out//$TAB/, }"
-  else
-    printf '    converse:          FAILED\n'
-    printf '%s\n' "$out" | sed 's/^/      /'
-  fi
-  if [[ -z $ak || -z $sk ]]; then
-    printf '    openai-compatible: not tested (aws configure export-credentials gave no keys)\n'
-    return
-  fi
-  out=$(openai_probe "$id")
-  status=${out##*"$NL"}
-  if [[ $status == 200 ]]; then
-    OPENAI_OK=yes
-    printf '    openai-compatible: OK (HTTP 200)\n'
-  else
-    printf '    openai-compatible: no (HTTP %s)\n' "$status"
-    out=${out%"$NL"*}
-    printf '%s\n' "${out:0:400}" | sed 's/^/      /'
-  fi
-}
-
-# check_fallback NAME MATCH: everything section 4 prints for one model.
-check_fallback() {
-  local name=$1 match=$2 matches inregion id rows
-  printf '\n  -- %s (models whose name contains "%s") --\n' "$name" "$match"
-
-  # Foundation models: ON_DEMAND means the model ID itself can be invoked in
-  # this region, with no inference profile.
-  matches=$(awk -F'\t' -v m="$match" 'index($2, m)' <<<"$FOUNDATION_MODELS")
-  inregion=""
-  if [[ -z $matches ]]; then
-    printf '  foundation models: none listed in %s\n' "$REGION"
-  else
-    printf '  foundation models (model ID, name, inference types, lifecycle):\n'
-    printf '%s\n' "$matches" | sed "s/$TAB/  |  /g; s/^/    /"
-    inregion=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $4 == "ACTIVE" { print $1 }' <<<"$matches")
-  fi
-
-  # System-defined inference profiles route to other regions (Geo) or
-  # anywhere (Global). Vramless uses them only when the config opts in.
-  rows=$(awk -F'\t' -v m="$match" 'index($2, m)' <<<"$PROFILES")
-  if [[ -n $rows ]]; then
-    printf '  inference profiles (opt-in only; data may leave %s):\n' "$REGION"
-    while IFS=$TAB read -r pid _ arns; do
-      printf '    %s -> %s\n' "$pid" "$(tr ' ' '\n' <<<"$arns" | awk -F: '{ print ($4 == "" ? "any region" : $4) }' | sort -u | paste -sd ' ' -)"
-    done <<<"$rows"
-  else
-    printf '  inference profiles: none\n'
-  fi
-
-  # Tokens-per-minute quotas.
-  rows=$(awk -F'\t' -v m="$match" 'index($1, m) && tolower($1) ~ /token/' <<<"$BEDROCK_QUOTAS")
-  if [[ -n $rows ]]; then
-    printf '  token quotas:\n'
-    while IFS=$TAB read -r qname qvalue; do
-      printf '    %s: %s\n' "$qname" "$qvalue"
-    done <<<"$rows"
-  else
-    printf '  token quotas: none found\n'
-  fi
-
-  if [[ -z $inregion ]]; then
-    stop "$name: no in-region model ID in $REGION (inference profiles only); ask before Phase 9"
-    # For the decision: does the opt-in routing work at all?
-    if [[ -n $(awk -F'\t' -v m="$match" 'index($2, m)' <<<"$PROFILES") ]]; then
-      printf '  test calls through the inference profiles (opt-in routing, for comparison):\n'
-      while IFS=$TAB read -r pid _ _; do
-        test_model "profile" "$pid"
-      done < <(awk -F'\t' -v m="$match" 'index($2, m)' <<<"$PROFILES")
-    fi
-    return
-  fi
-
-  printf '  test calls with the in-region model ID:\n'
-  id=$(head -n 1 <<<"$inregion")
-  test_model "in-region" "$id"
-  if [[ $CONVERSE_OK == yes ]]; then
-    local endpoint=converse
-    [[ $OPENAI_OK == yes ]] && endpoint=openai-compatible
-    summary "OK    $name: in-region ID $id answers; catalog endpoint: $endpoint"
-  else
-    stop "$name: in-region ID $id did not answer in $REGION; ask before Phase 9"
-  fi
-}
+section "4. Bedrock fallback (models whose name contains \"$FALLBACK_MATCH\")"
 
 FOUNDATION_MODELS="" PROFILES="" BEDROCK_QUOTAS=""
 # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
@@ -304,9 +191,75 @@ if ! BEDROCK_QUOTAS=$(awsr service-quotas list-service-quotas --service-code bed
   BEDROCK_QUOTAS=""
 fi
 
-check_fallback ergo "$ERGO_MATCH"
-check_fallback opus "$OPUS_MATCH"
-unset ak sk st
+# In-region: ON_DEMAND means the bare model ID can be invoked in this region.
+inregion=""
+matches=$(awk -F'\t' -v m="$FALLBACK_MATCH" 'index($2, m)' <<<"$FOUNDATION_MODELS")
+if [[ -n $matches ]]; then
+  printf '  foundation models (model ID | name | inference types | lifecycle):\n'
+  printf '%s\n' "$matches" | sed "s/$TAB/  |  /g; s/^/    /"
+  inregion=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $4 == "ACTIVE" { print $1; exit }' <<<"$matches")
+else
+  printf '  foundation models: none listed in %s\n' "$REGION"
+fi
+printf '  routes from %s:\n' "$REGION"
+printf '    in-region  %s\n' "${inregion:-not offered}"
+
+# Profiles listed here are the ones usable from this region: geo profiles stay
+# in one geography, global profiles may route to any commercial region.
+geo="" geo_dest="" global="" global_dest=""
+while IFS=$TAB read -r pid _ arns; do
+  [[ -z $pid ]] && continue
+  dest=$(tr ' ' '\n' <<<"$arns" | awk -F: '{ print ($4 == "" ? "any region" : $4) }' | sort -u | paste -sd ' ' -)
+  if [[ $pid == global.* ]]; then
+    printf '    global     %s -> %s\n' "$pid" "$dest"
+    if [[ -z $global ]]; then global=$pid global_dest=$dest; fi
+  else
+    printf '    geo        %s -> %s\n' "$pid" "$dest"
+    # Prefer the geo profile that also routes to this region.
+    if [[ -z $geo || (" $dest " == *" $REGION "* && " $geo_dest " != *" $REGION "*) ]]; then
+      geo=$pid geo_dest=$dest
+    fi
+  fi
+done < <(awk -F'\t' -v m="$FALLBACK_MATCH" 'index($2, m)' <<<"$PROFILES")
+
+# Tokens-per-minute quotas. Bedrock names them by routing:
+# "On-demand ..." (in-region), "Cross-region ..." (geo), "Global cross-region ..." (global).
+rows=$(awk -F'\t' -v m="$FALLBACK_MATCH" 'index($1, m) && tolower($1) ~ /token/' <<<"$BEDROCK_QUOTAS")
+if [[ -n $rows ]]; then
+  printf '  token quotas:\n'
+  while IFS=$TAB read -r qname qvalue; do
+    printf '    %s: %s\n' "$qname" "$qvalue"
+  done <<<"$rows"
+else
+  printf '  token quotas: none found\n'
+fi
+
+case $FALLBACK_ROUTING in
+  in-region) target=$inregion target_dest=$REGION quota_prefix="On-demand" ;;
+  geo) target=$geo target_dest=$geo_dest quota_prefix="Cross-region" ;;
+  global) target=$global target_dest=$global_dest quota_prefix="Global cross-region" ;;
+esac
+tpm=$(awk -F'\t' -v p="$quota_prefix" 'index($1, p) == 1 && tolower($1) ~ /tokens per minute/ { print $2; exit }' <<<"$rows")
+if [[ -n $target && -n $tpm && ${tpm%%.*} == 0 ]]; then
+  summary "WAIT  fallback: the $FALLBACK_ROUTING tokens-per-minute quota is 0; request an increase"
+fi
+
+if [[ -z $target ]]; then
+  stop "fallback: no $FALLBACK_ROUTING route to \"$FALLBACK_MATCH\" from $REGION"
+else
+  printf '  test call (%s routing): %s\n' "$FALLBACK_ROUTING" "$target"
+  if out=$(awsr bedrock-runtime converse --model-id "$target" \
+    --messages '[{"role":"user","content":[{"text":"Reply with OK."}]}]' \
+    --inference-config '{"maxTokens":1}' \
+    --query '[stopReason,usage.inputTokens,usage.outputTokens]' --output text 2>&1); then
+    printf '    converse: OK (stop reason, input tokens, output tokens: %s)\n' "${out//$TAB/, }"
+    summary "OK    fallback: $target answers; requests may be processed in: $target_dest"
+  else
+    printf '    converse: FAILED\n'
+    printf '%s\n' "$out" | sed '/^[[:space:]]*$/d; s/^/      /'
+    stop "fallback: $target did not answer from $REGION"
+  fi
+fi
 
 # --- summary -----------------------------------------------------------------
 
