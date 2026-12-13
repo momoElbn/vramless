@@ -49,7 +49,7 @@ vramless/
 │   ├── argocd/
 │   ├── dev/                     # docker-compose for a local CPU backend
 │   └── observability/           # compose + dashboards
-├── models/catalog.yaml
+├── models/       # catalog.yaml, embedded in the CLI by models.go
 ├── bench/   (harness, scenarios, results/*.json)
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
@@ -105,6 +105,14 @@ stacks:
     session_gap: 30m
 ```
 
+Rules:
+- Keys missing from a stack take the defaults above. A missing or empty file means one `dev` stack with the defaults. Unknown keys are errors.
+- Durations use Go units (`15m`, `12h`). A bare number is an error, so it can't be read as nanoseconds.
+- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved.
+- Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
+- `cold_policy: fallback` needs a `fallback` other than `off`.
+- The file is written atomically with mode 0600, in a directory with mode 0700.
+
 ### Model catalog `models/catalog.yaml`
 
 ```yaml
@@ -149,7 +157,17 @@ gpu_profiles:
   cpu:            { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }
 ```
 
-Validation rules: revision and image digest are pinned; every `gpu_profile` exists; every `fallback` exists; `status: stable` requires a matching file in `evals/results/`.
+Validation rules:
+- A set `revision` is the full 40-character commit SHA, and a set `vllm_image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
+- Every `gpu_profile` exists.
+- Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
+- `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
+
+Other rules:
+- Values shown as `<…>` are left out of the file until the phase that pins or measures them.
+- A model is **enabled** (deployable) once `hf_repo`, `revision` and `vllm_image` are all set. `vramless models list` shows the others as not enabled.
+- Defaults: `status: candidate`, `max_concurrency: 1`. Unknown keys are errors.
+- The CLI embeds the catalog (`models/models.go`). Installed binaries have no `evals/`, so the stable-evidence rule runs in CI (`go test ./models`).
 
 ### Gateway HTTP API
 
@@ -236,8 +254,8 @@ These steps can't be done by an agent and some take days, so do them first:
 - `vramless models list` (table: id, status, profile, enabled, fallback).
 
 **Done when**
-- [ ] Unit tests: valid catalog loads; each validation rule has a failing fixture; config round-trips; env overrides work.
-- [ ] `vramless models list` prints the catalog.
+- [x] Unit tests: valid catalog loads; each validation rule has a failing fixture; config round-trips; env overrides work.
+- [x] `vramless models list` prints the catalog.
 
 **Cost cap:** $0.
 

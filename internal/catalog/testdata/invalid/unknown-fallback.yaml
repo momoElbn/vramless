@@ -1,0 +1,31 @@
+# Invalid: unknown-fallback. Otherwise identical to valid.yaml.
+models:
+  - id: big
+    status: stable
+    hf_repo: Example/Big-FP8
+    revision: 0123456789abcdef0123456789abcdef01234567
+    served_name: vramless/big
+    gpu_profile: gpu-96g
+    vllm_image: vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab
+    vllm_args: [--enable-prefix-caching, --max-model-len, auto]
+    max_concurrency: 16
+    fallback: opus
+  - id: small # not pinned yet: valid, but not enabled
+    gpu_profile: cpu
+    fallback: "off"
+
+fallbacks:
+  sonnet:
+    bedrock_model_id: example.model-1
+    routing: geo
+    endpoint: converse
+    profiles: { geo: ca.example.model-1, global: global.example.model-1 }
+    context: 1000000
+    max_output: 128000
+    price_in_per_1m: 1.25
+    price_out_per_1m: 2.5
+    price_date: 2026-12-13
+
+gpu_profiles:
+  gpu-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }
+  cpu: { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }
