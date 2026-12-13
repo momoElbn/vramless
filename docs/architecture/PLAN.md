@@ -213,7 +213,8 @@ These steps can't be done by an agent and some take days, so do them first:
   - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and c7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
-  - for the fallback (Claude Opus 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo). The model card says Bedrock serves Opus 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that.
+  - for the fallback (Claude Opus 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo). The model card says Bedrock serves Opus 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
+  - the Bedrock routes that keep requests in the region's geography (`ca-*` for ca-central-1): text models invocable in-region, and inference profiles whose every destination region is in that geography (read from the profile, not guessed from its prefix).
 
 **Done when**
 - [x] CI is green on the skeleton; `make build` produces both binaries.

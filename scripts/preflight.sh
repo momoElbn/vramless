@@ -12,6 +12,9 @@
 #      the region offers one, the geo and global inference profiles with the
 #      regions they route to, the tokens-per-minute quotas, and a one-token
 #      Converse call through the configured routing (geo by default);
+#   5. the routes that keep requests inside the region's geography (ca-* for
+#      ca-central-1): text models invocable in-region, and inference profiles
+#      whose every destination region is in that geography;
 # then a summary of the conditions PLAN.md says to stop on. Exits 1 if any
 # check failed or a stop condition was hit.
 #
@@ -173,7 +176,7 @@ section "4. Bedrock fallback (models whose name contains \"$FALLBACK_MATCH\")"
 FOUNDATION_MODELS="" PROFILES="" BEDROCK_QUOTAS=""
 # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
 if ! FOUNDATION_MODELS=$(awsr bedrock list-foundation-models \
-  --query 'modelSummaries[].[modelId,modelName,join(`","`,inferenceTypesSupported || `[]`),modelLifecycle.status]' \
+  --query 'modelSummaries[].[modelId,modelName,join(`","`,inferenceTypesSupported || `[]`),modelLifecycle.status,join(`","`,outputModalities || `[]`)]' \
   --output text 2>&1); then
   fail "bedrock list-foundation-models failed" "$FOUNDATION_MODELS"
   FOUNDATION_MODELS=""
@@ -196,7 +199,7 @@ inregion=""
 matches=$(awk -F'\t' -v m="$FALLBACK_MATCH" 'index($2, m)' <<<"$FOUNDATION_MODELS")
 if [[ -n $matches ]]; then
   printf '  foundation models (model ID | name | inference types | lifecycle):\n'
-  printf '%s\n' "$matches" | sed "s/$TAB/  |  /g; s/^/    /"
+  printf '%s\n' "$matches" | cut -f1-4 | sed "s/$TAB/  |  /g; s/^/    /"
   inregion=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $4 == "ACTIVE" { print $1; exit }' <<<"$matches")
 else
   printf '  foundation models: none listed in %s\n' "$REGION"
@@ -260,6 +263,36 @@ else
     stop "fallback: $target did not answer from $REGION"
   fi
 fi
+
+# --- 5. routes that stay in the geography -----------------------------------
+
+# Destination regions are read from each profile, as AWS advises, not guessed
+# from the profile's prefix.
+geo_prefix="${REGION%%-*}-"
+section "5. Bedrock routes that keep requests in ${geo_prefix}* regions"
+local_models=$(awk -F'\t' '$3 ~ /ON_DEMAND/ && $5 ~ /TEXT/ { print $1 "  |  " $2 "  |  " $4 }' <<<"$FOUNDATION_MODELS")
+if [[ -n $local_models ]]; then
+  printf '  text models invocable in-region in %s (model ID | name | lifecycle):\n' "$REGION"
+  printf '%s\n' "$local_models" | sed 's/^/    /'
+else
+  printf '  text models invocable in-region in %s: none\n' "$REGION"
+fi
+local_profiles=""
+while IFS=$TAB read -r pid pname arns; do
+  [[ -z $pid ]] && continue
+  dest=$(tr ' ' '\n' <<<"$arns" | awk -F: '{ print ($4 == "" ? "any-region" : $4) }' | sort -u | paste -sd ' ' -)
+  all_local=yes
+  for r in $dest; do [[ $r == "$geo_prefix"* ]] || all_local=no; done
+  if [[ -n $dest && $all_local == yes ]]; then
+    local_profiles+="    $pid  |  $pname -> $dest$NL"
+  fi
+done <<<"$PROFILES"
+if [[ -n $local_profiles ]]; then
+  printf '  inference profiles that route only to %s* regions:\n%s' "$geo_prefix" "$local_profiles"
+else
+  printf '  inference profiles that route only to %s* regions: none\n' "$geo_prefix"
+fi
+summary "INFO  routes that stay in ${geo_prefix}*: $(grep -c . <<<"$local_models") in-region text models, $(printf '%s' "$local_profiles" | grep -c .) inference profiles (section 5)"
 
 # --- summary -----------------------------------------------------------------
 
