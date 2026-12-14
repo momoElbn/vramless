@@ -1,0 +1,104 @@
+// Package meter records what the gateway serves and what the GPU costs
+// (PLAN.md, Phase 4): one row per completion request, and one row per
+// stretch of time an instance ran. It also turns those rows into a cost
+// report for `vramless cost`.
+//
+// A Store is where the rows live. The SQLite store, at ~/.vramless/usage.db,
+// is the solo-mode store; team mode adds a DynamoDB one behind the same
+// interface.
+package meter
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// BackendNone is the backend of a request that no backend answered: a
+// refused model, an unready GPU with the error policy, a bad request.
+const BackendNone = "none"
+
+// Backend names in rows. They match the X-Vramless-Backend header.
+const (
+	BackendGPU     = "gpu"
+	BackendBedrock = "bedrock"
+)
+
+// Request is one completion request, written when it ends.
+type Request struct {
+	// TS is when the gateway received the request.
+	TS    time.Time
+	Stack string
+	// Model is the model the request asked for; empty when the body had
+	// none.
+	Model string
+	// Backend is BackendGPU, BackendBedrock or BackendNone.
+	Backend string
+	// PromptTokens and CompletionTokens are what the backend reported. They
+	// are zero when it reported none: a request that failed, or a stream
+	// the client cut off before the backend's final usage event.
+	PromptTokens     int
+	CompletionTokens int
+	// TTFT is the time from TS to the first generated token of a streamed
+	// answer, or to the first byte of a non-streamed one. Zero when no
+	// answer started.
+	TTFT time.Duration
+	// Duration is the time from TS to the end of the request.
+	Duration time.Duration
+	// Status is how the request ended, as an HTTP status: the status line
+	// the client got, except that a stream that broke after it started is
+	// 502 (or 503 when the wait for the GPU timed out) and a request the
+	// client abandoned is 499.
+	Status int
+	// SessionID is the coding session the request belongs to.
+	SessionID string
+	// ColdWait is the time the request waited for the GPU.
+	ColdWait time.Duration
+}
+
+// Uptime is one stretch of time an instance ran. Phase 8 starts writing
+// them.
+type Uptime struct {
+	Stack      string
+	InstanceID string
+	Type       string // the instance type, such as g7e.2xlarge
+	AZ         string
+	Start      time.Time
+	// End is zero while the instance still runs.
+	End time.Time
+	// SpotPrice is the hourly price in USD the instance ran at; zero when
+	// it isn't known.
+	SpotPrice float64
+}
+
+// Filter selects rows. Zero fields select everything.
+type Filter struct {
+	// Stack limits rows to one stack.
+	Stack string
+	// Since and Until bound a request's TS to [Since, Until), and select
+	// the uptime rows that overlap that span.
+	Since, Until time.Time
+}
+
+// Store keeps usage rows. It is safe for concurrent use.
+type Store interface {
+	// Record adds a request row.
+	Record(ctx context.Context, r Request) error
+	// Requests returns the matching request rows, oldest first.
+	Requests(ctx context.Context, f Filter) ([]Request, error)
+	// AddUptime adds an uptime row.
+	AddUptime(ctx context.Context, u Uptime) error
+	// Uptimes returns the matching uptime rows, earliest start first.
+	Uptimes(ctx context.Context, f Filter) ([]Uptime, error)
+	Close() error
+}
+
+// DefaultPath returns ~/.vramless/usage.db.
+func DefaultPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".vramless", "usage.db"), nil
+}

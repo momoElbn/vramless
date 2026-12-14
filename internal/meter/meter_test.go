@@ -1,0 +1,211 @@
+package meter
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func openTemp(t *testing.T) (*SQLite, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "state", "usage.db")
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, path
+}
+
+var t0 = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+
+func TestRecordAndReadRequests(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := t.Context()
+	want := []Request{
+		{TS: t0, Stack: "dev", Model: "m", Backend: BackendGPU, PromptTokens: 100, CompletionTokens: 20,
+			TTFT: 150 * time.Millisecond, Duration: 2 * time.Second, Status: 200, SessionID: "s-1", ColdWait: 3 * time.Second},
+		// A failed request has no first token: TTFT comes back as zero.
+		{TS: t0.Add(time.Minute), Stack: "dev", Model: "", Backend: BackendNone, Duration: 4 * time.Millisecond,
+			Status: 400, SessionID: "s-1"},
+	}
+	// Written out of order: they come back by time.
+	for _, i := range []int{1, 0} {
+		if err := s.Record(ctx, want[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Requests(ctx, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestRequestFilter(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := t.Context()
+	for i, stack := range []string{"dev", "prod", "dev", "dev"} {
+		r := Request{TS: t0.Add(time.Duration(i) * time.Hour), Stack: stack, Model: "m", Backend: BackendGPU, Status: 200, SessionID: "s"}
+		if err := s.Record(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name string
+		f    Filter
+		want int
+	}{
+		{"all", Filter{}, 4},
+		{"stack", Filter{Stack: "dev"}, 3},
+		{"since is inclusive", Filter{Since: t0.Add(2 * time.Hour)}, 2},
+		{"until is exclusive", Filter{Until: t0.Add(2 * time.Hour)}, 2},
+		{"stack and span", Filter{Stack: "dev", Since: t0.Add(time.Hour), Until: t0.Add(3 * time.Hour)}, 1},
+	}
+	for _, c := range cases {
+		got, err := s.Requests(ctx, c.f)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(got) != c.want {
+			t.Errorf("%s: %d rows, want %d", c.name, len(got), c.want)
+		}
+	}
+}
+
+func TestUptime(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := t.Context()
+	rows := []Uptime{
+		{Stack: "dev", InstanceID: "i-old", Type: "g7e.2xlarge", AZ: "ca-central-1a", Start: t0, End: t0.Add(time.Hour), SpotPrice: 1.5},
+		{Stack: "dev", InstanceID: "i-running", Type: "g7e.2xlarge", AZ: "ca-central-1a", Start: t0.Add(5 * time.Hour)}, // End and price unknown
+		{Stack: "prod", InstanceID: "i-other", Type: "c7i.xlarge", AZ: "ca-central-1b", Start: t0.Add(5 * time.Hour), End: t0.Add(6 * time.Hour)},
+	}
+	for _, u := range rows {
+		if err := s.AddUptime(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Uptimes(ctx, Filter{Stack: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != rows[0] || got[1] != rows[1] {
+		t.Fatalf("got %+v, want %+v", got, rows[:2])
+	}
+
+	// A row overlaps the span if it ran at any time inside it.
+	span, err := s.Uptimes(ctx, Filter{Stack: "dev", Since: t0.Add(2 * time.Hour), Until: t0.Add(4 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(span) != 0 {
+		t.Errorf("rows outside the span: %+v", span)
+	}
+	span, err = s.Uptimes(ctx, Filter{Stack: "dev", Since: t0.Add(30 * time.Minute), Until: t0.Add(6 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(span) != 2 {
+		t.Errorf("got %d rows overlapping the span, want 2: %+v", len(span), span)
+	}
+
+	if err := s.AddUptime(ctx, Uptime{Stack: "dev", Start: t0}); err == nil {
+		t.Error("an uptime row without an instance ID was accepted")
+	}
+}
+
+func TestOpenCreatesPrivateFile(t *testing.T) {
+	_, path := openTemp(t)
+	for _, p := range []string{path, filepath.Dir(path)} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := fi.Mode().Perm(); mode&0o077 != 0 {
+			t.Errorf("%s has mode %v: group and others can read it", p, mode)
+		}
+	}
+}
+
+func TestReopenKeepsRowsAndRefusesNewerSchema(t *testing.T) {
+	s, path := openTemp(t)
+	if err := s.Record(t.Context(), Request{TS: t0, Stack: "dev", Backend: BackendGPU, Status: 200}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s2.Requests(t.Context(), Filter{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("after reopening: %v, %v", got, err)
+	}
+	if err := s2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A database from a future version is not touched.
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenSQLite(path); err == nil {
+		t.Error("a database with a newer schema was opened")
+	}
+}
+
+// Two stores on one file, as when `vramless cost` reads while the gateway
+// writes.
+func TestConcurrentStores(t *testing.T) {
+	s, path := openTemp(t)
+	reader, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() {
+		for i := range 200 {
+			if err := s.Record(ctx, Request{TS: t0.Add(time.Duration(i) * time.Second), Stack: "dev", Backend: BackendGPU, Status: 200}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for range 50 {
+		if _, err := reader.Requests(ctx, Filter{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, err := reader.Requests(ctx, Filter{})
+	if err != nil || len(got) != 200 {
+		t.Fatalf("got %d rows, %v", len(got), err)
+	}
+}

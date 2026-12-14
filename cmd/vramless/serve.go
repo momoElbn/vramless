@@ -19,7 +19,10 @@ import (
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/router"
+	"github.com/momoElbn/vramless/internal/telemetry"
+	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 )
 
@@ -50,7 +53,13 @@ OpenAI-compatible base URL such as http://127.0.0.1:8000/v1 for a local
 vLLM, which it treats as always ready: there is no GPU to wake (Phase 8)
 and no Bedrock fallback (Phase 10) yet. --backend-cert-sha256 pins the
 backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
-instead of checking it against CAs.`,
+instead of checking it against CAs.
+
+Every completion request is recorded in ~/.vramless/usage.db (see
+"vramless cost"). Logs are JSON lines on stderr. GET /metrics serves
+Prometheus metrics, without the key. Set telemetry.otlp_endpoint in the
+config (an OTLP/HTTP base URL, such as http://127.0.0.1:4318) to export one
+trace span per request.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			key := os.Getenv(envAPIKey)
@@ -78,7 +87,27 @@ instead of checking it against CAs.`,
 			if err != nil {
 				return err
 			}
-			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+			logger := telemetry.NewLogger(cmd.ErrOrStderr(), slog.LevelInfo)
+			dbPath, err := meter.DefaultPath()
+			if err != nil {
+				return err
+			}
+			usage, err := meter.OpenSQLite(dbPath)
+			if err != nil {
+				return fmt.Errorf("usage database: %w", err)
+			}
+			defer usage.Close()
+			tracer, stopTracing, err := telemetry.NewTracer(cmd.Context(), stack.Telemetry.OTLPEndpoint, version.Get().Version, logger)
+			if err != nil {
+				return err
+			}
+			defer func() {
+				ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+				defer cancel()
+				if err := stopTracing(ctx); err != nil {
+					logger.Warn("flush traces", slog.String("error", err.Error()))
+				}
+			}()
 			rt, err := router.New(router.Config{
 				GPU: b,
 				// No fallback until the Bedrock backend works (Phase 10):
@@ -101,6 +130,10 @@ instead of checking it against CAs.`,
 				Models:     []string{servedName(model)},
 				Logger:     logger,
 				SessionGap: time.Duration(stack.SessionGap),
+				Stack:      stackName,
+				Meter:      usage,
+				Metrics:    telemetry.NewMetrics(),
+				Tracer:     tracer,
 			})
 			if err != nil {
 				return err
@@ -113,7 +146,9 @@ instead of checking it against CAs.`,
 				slog.String("url", "http://"+ln.Addr().String()+"/v1"),
 				slog.String("stack", stackName),
 				slog.String("backend", backendURL),
-				slog.Bool("cert_pinned", certSHA256 != ""))
+				slog.Bool("cert_pinned", certSHA256 != ""),
+				slog.String("usage_db", dbPath),
+				slog.Bool("tracing", stack.Telemetry.OTLPEndpoint != ""))
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

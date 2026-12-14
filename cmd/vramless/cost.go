@@ -1,0 +1,206 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/meter"
+)
+
+// defaultSince is how far back `vramless cost` looks without --since.
+const defaultSince = "7d"
+
+func newCostCmd(load catalogLoader, now func() time.Time) *cobra.Command {
+	var since, by string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "cost",
+		Short: "Show what the current stack's requests and GPU time cost",
+		Long: `Show what the current stack (VRAMLESS_STACK, "dev" by default) cost over the
+last --since (7d by default; Go durations such as 36h also work).
+
+Bedrock cost is the tokens the fallback answered, at the prices in the model
+catalog. A price the catalog doesn't have yet leaves the cost "unknown"
+instead of showing zero. Cached tokens aren't metered separately: every
+prompt token is charged at the input price.
+
+GPU cost is the instances' running time from the usage database, at the Spot
+price recorded with each one. It is shown for the whole span, not per group:
+the database doesn't say which request an instance ran for. Hours without a
+price are listed apart and leave the total unknown.
+
+--by groups requests by session, day (UTC) or model. --json prints the report
+for scripts.
+
+Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			span, err := parseSince(since)
+			if err != nil {
+				return err
+			}
+			grouping, err := meter.ParseBy(by)
+			if err != nil {
+				return err
+			}
+			path, err := config.DefaultPath()
+			if err != nil {
+				return err
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				return err
+			}
+			stackName, stack, err := cfg.Current(os.Getenv)
+			if err != nil {
+				return err
+			}
+			prices, err := fallbackPrices(load, stack.Fallback)
+			if err != nil {
+				return err
+			}
+
+			until := now()
+			filter := meter.Filter{Stack: stackName, Since: until.Add(-span), Until: until}
+			reqs, ups, err := readUsage(cmd, filter)
+			if err != nil {
+				return err
+			}
+			rep := meter.Summarize(stackName, filter.Since, until, grouping, prices, reqs, ups)
+			if asJSON {
+				enc := json.NewEncoder(cmd.OutOrStdout())
+				enc.SetIndent("", "  ")
+				return enc.Encode(rep)
+			}
+			return writeCost(cmd.OutOrStdout(), rep)
+		},
+	}
+	cmd.Flags().StringVar(&since, "since", defaultSince, "how far back to look: 7d, 36h, 90m")
+	cmd.Flags().StringVar(&by, "by", "", "group requests by session, day or model")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as JSON")
+	return cmd
+}
+
+// readUsage returns the usage rows that match f. A database that doesn't
+// exist yet has none, and is not created by looking.
+func readUsage(cmd *cobra.Command, f meter.Filter) ([]meter.Request, []meter.Uptime, error) {
+	path, err := meter.DefaultPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	store, err := meter.OpenSQLite(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer store.Close()
+	reqs, err := store.Requests(cmd.Context(), f)
+	if err != nil {
+		return nil, nil, err
+	}
+	ups, err := store.Uptimes(cmd.Context(), f)
+	if err != nil {
+		return nil, nil, err
+	}
+	return reqs, ups, nil
+}
+
+// parseSince reads --since: a count of days ("7d") or a Go duration.
+func parseSince(s string) (time.Duration, error) {
+	var d time.Duration
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("--since %q: use a number of days such as 7d, or a duration such as 36h", s)
+		}
+		d = time.Duration(n) * 24 * time.Hour
+	} else {
+		var err error
+		if d, err = time.ParseDuration(s); err != nil || d <= 0 {
+			return 0, fmt.Errorf("--since %q: use a number of days such as 7d, or a duration such as 36h", s)
+		}
+	}
+	return d, nil
+}
+
+// fallbackPrices returns the catalog's prices for the stack's fallback. A
+// stack with no fallback has no prices, and nothing to charge them to.
+func fallbackPrices(load catalogLoader, name string) (meter.Prices, error) {
+	if name == "" || name == config.FallbackOff {
+		return meter.Prices{}, nil
+	}
+	c, err := load()
+	if err != nil {
+		return meter.Prices{}, err
+	}
+	fb, ok := c.Fallbacks[name]
+	if !ok {
+		return meter.Prices{}, fmt.Errorf("the stack's fallback %q is not in the catalog", name)
+	}
+	return meter.Prices{Fallback: name, InPer1M: fb.PriceInPer1M, OutPer1M: fb.PriceOutPer1M}, nil
+}
+
+func writeCost(w io.Writer, rep meter.Report) error {
+	fmt.Fprintf(w, "Stack %s, %s to %s (UTC)\n\n", rep.Stack, rep.Since.Format("2006-01-02 15:04"), rep.Until.Format("2006-01-02 15:04"))
+
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
+	row := func(key string, t meter.Totals) {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.BedrockRequests,
+			t.PromptTokens, t.CompletionTokens, money(t.BedrockCostUSD))
+	}
+	label := "GROUP"
+	if rep.By != meter.ByNone {
+		label = strings.ToUpper(string(rep.By))
+	}
+	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tBEDROCK\tPROMPT TOK\tCOMPLETION TOK\tBEDROCK COST\t\n", label)
+	for _, g := range rep.Groups {
+		row(g.Key, g.Totals)
+	}
+	row("total", rep.Total)
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(w)
+	switch {
+	case rep.Prices.Fallback == "":
+		fmt.Fprintln(w, "Bedrock: the stack has no fallback.")
+	case !rep.Prices.Known():
+		fmt.Fprintf(w, "Bedrock: the catalog has no price for %s yet, so token costs are unknown.\n", rep.Prices.Fallback)
+	default:
+		fmt.Fprintf(w, "Bedrock: %s at %s in and %s out per 1M tokens.\n", rep.Prices.Fallback,
+			money(&rep.Prices.InPer1M), money(&rep.Prices.OutPer1M))
+	}
+	if rep.GPU.Hours == 0 {
+		fmt.Fprintln(w, "GPU: no instance time recorded.")
+	} else {
+		fmt.Fprintf(w, "GPU: %.2f h, %s", rep.GPU.Hours, money(&rep.GPU.CostUSD))
+		if rep.GPU.UnpricedHours > 0 {
+			fmt.Fprintf(w, " (%.2f h have no Spot price and aren't in it)", rep.GPU.UnpricedHours)
+		}
+		fmt.Fprintln(w)
+	}
+	_, err := fmt.Fprintf(w, "Total: %s\n", money(rep.TotalCostUSD))
+	return err
+}
+
+// money formats a dollar amount; nil is an amount that can't be known.
+func money(v *float64) string {
+	if v == nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("$%.4f", *v)
+}

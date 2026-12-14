@@ -17,8 +17,8 @@ const maxSessionLen = 64
 // sessions names the coding session a request belongs to, for the
 // X-Vramless-Session header: the client's own X-Vramless-Session when it
 // sends a valid one, and otherwise the gateway's current session, which
-// starts anew after SessionGap without requests. Phase 4 records it with
-// each request's usage.
+// starts anew after SessionGap without requests. The usage row of
+// each request keeps it.
 type sessions struct {
 	gap time.Duration
 	now func() time.Time

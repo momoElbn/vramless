@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -89,13 +90,13 @@ func runServe(t *testing.T, ctx context.Context, listen listenFunc, args ...stri
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetArgs(args)
+	cmd.SetArgs(append([]string{}, args...)) // never nil: cobra would read os.Args
 	err := cmd.ExecuteContext(ctx)
 	return out.String(), err
 }
 
 func TestServeForwardsToBackend(t *testing.T) {
-	isolate(t)
+	home := isolate(t)
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -147,6 +148,10 @@ func TestServeForwardsToBackend(t *testing.T) {
 	if n := calls.Load(); n != 2 {
 		t.Errorf("the backend got %d requests, want 2: requests without the key must not reach it", n)
 	}
+	// Prometheus scrapes without the key.
+	if m := fetch(t, "", http.MethodGet, "http://"+addr+"/metrics", ""); !strings.Contains(m, `vramless_requests_total{backend="gpu",model="vramless/qwen4-35b",status="200"} 1`) {
+		t.Errorf("GET /metrics lacks the request count:\n%s", m)
+	}
 
 	cancel()
 	select {
@@ -157,10 +162,26 @@ func TestServeForwardsToBackend(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve didn't stop after its context ended")
 	}
-	for _, want := range []string{"gateway listening", "stack=dev", "gateway stopping", "status=200"} {
+	// Logs are JSON lines.
+	for _, want := range []string{`"msg":"gateway listening"`, `"stack":"dev"`, `"msg":"gateway stopping"`, `"status":200`} {
 		if !strings.Contains(log, want) {
-			t.Errorf("serve log lacks %q:\n%s", want, log)
+			t.Errorf("serve log lacks %s:\n%s", want, log)
 		}
+	}
+
+	// The two answered requests are in the usage database; the two refused
+	// for their key are not.
+	store, err := meter.OpenSQLite(filepath.Join(home, ".vramless", "usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	rows, err := store.Requests(t.Context(), meter.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Stack != "dev" || rows[0].Backend != "gpu" || rows[0].Status != http.StatusOK {
+		t.Errorf("usage rows = %+v, want 2 answered requests on the GPU", rows)
 	}
 	if strings.Contains(log, "test-key") {
 		t.Errorf("the API key is in the log:\n%s", log)
@@ -184,6 +205,7 @@ func TestServeErrors(t *testing.T) {
 		{"pin over http", "", []string{"--backend-url", "http://127.0.0.1:1/v1", "--backend-cert-sha256", strings.Repeat("a", 64)}, never, "https://"},
 		{"bad pin", "", []string{"--backend-url", "https://127.0.0.1:1/v1", "--backend-cert-sha256", "abc"}, never, "hex"},
 		{"bad config", "stacks: {dev: {bogus: 1}}\n", []string{"--backend-url", "http://127.0.0.1:1/v1"}, never, "bogus"},
+		{"bad OTLP endpoint", "stacks: {dev: {telemetry: {otlp_endpoint: \"localhost:4318\"}}}\n", []string{"--backend-url", "http://127.0.0.1:1/v1"}, never, "otlp_endpoint"},
 		{"model not in catalog", "stacks: {dev: {model: nope}}\n", []string{"--backend-url", "http://127.0.0.1:1/v1"}, never, `"nope" is not in the catalog`},
 		{
 			"listen fails", "", []string{"--backend-url", "http://127.0.0.1:1/v1"},

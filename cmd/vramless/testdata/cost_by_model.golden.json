@@ -1,0 +1,44 @@
+{
+  "stack": "dev",
+  "since": "2026-12-09T12:00:00Z",
+  "until": "2026-12-16T12:00:00Z",
+  "by": "model",
+  "prices": {
+    "fallback": "sonnet",
+    "price_in_per_1m": 1,
+    "price_out_per_1m": 2
+  },
+  "groups": [
+    {
+      "key": "vramless/qwen4-35b",
+      "first": "2026-12-14T09:00:00Z",
+      "last": "2026-12-15T15:00:00Z",
+      "requests": 4,
+      "failed": 1,
+      "gpu_requests": 2,
+      "bedrock_requests": 1,
+      "prompt_tokens": 1007000,
+      "completion_tokens": 501000,
+      "bedrock_prompt_tokens": 1000000,
+      "bedrock_completion_tokens": 500000,
+      "bedrock_cost_usd": 2
+    }
+  ],
+  "total": {
+    "requests": 4,
+    "failed": 1,
+    "gpu_requests": 2,
+    "bedrock_requests": 1,
+    "prompt_tokens": 1007000,
+    "completion_tokens": 501000,
+    "bedrock_prompt_tokens": 1000000,
+    "bedrock_completion_tokens": 500000,
+    "bedrock_cost_usd": 2
+  },
+  "gpu": {
+    "hours": 2,
+    "cost_usd": 2.5,
+    "unpriced_hours": 0
+  },
+  "total_cost_usd": 4.5
+}
