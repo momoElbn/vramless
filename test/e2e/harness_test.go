@@ -232,6 +232,57 @@ func connection(t *testing.T, configPath string) (baseURL, key string) {
 	return p.Options.BaseURL, apiKey // the value the test set in VRAMLESS_API_KEY
 }
 
+// checkContext checks the token limits in the config file against the backend.
+// opencode sizes its requests by them, so a server with less context than the
+// file says refuses them, whatever the small requests below manage. A backend
+// that reports no max_model_len (llama.cpp, Ollama) is taken at its word.
+func checkContext(t *testing.T, configPath, backendURL, model string) {
+	t.Helper()
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Provider map[string]struct {
+			Models map[string]struct {
+				Limit struct {
+					Context int `json:"context"`
+					Output  int `json:"output"`
+				} `json:"limit"`
+			} `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("%s: %v", configPath, err)
+	}
+	limit := cfg.Provider["vramless"].Models[model].Limit
+	if limit.Output <= 0 || limit.Context <= limit.Output {
+		t.Fatalf("limit = %+v, want an output limit below a context limit", limit)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	resp, err := get(ctx, backendURL+"/models", os.Getenv("E2E_BACKEND_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list struct {
+		Data []struct {
+			ID          string `json:"id"`
+			MaxModelLen int    `json:"max_model_len"`
+		} `json:"data"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&list) != nil {
+		return
+	}
+	for _, m := range list.Data {
+		if m.ID == model && m.MaxModelLen > 0 && m.MaxModelLen < limit.Context {
+			t.Errorf("the backend serves %d tokens of context, the config tells opencode %d", m.MaxModelLen, limit.Context)
+		}
+	}
+}
+
 // toolName and the schema below are what an agent such as opencode sends.
 const toolName = "read_file"
 
@@ -453,6 +504,7 @@ func scenario(t *testing.T, backendURL, model, toolChoice string) {
 	if want := "http://127.0.0.1:" + m.port + "/v1"; baseURL != want {
 		t.Fatalf("the opencode config says %s, the gateway listens on %s", baseURL, want)
 	}
+	checkContext(t, configPath, backendURL, model)
 
 	t.Run("wrong key is refused", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

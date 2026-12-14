@@ -13,6 +13,8 @@ import (
 // Validate enforces the rules in PLAN.md, Contracts: Model catalog:
 //
 //   - a set revision is a commit SHA and a set image is pinned by digest;
+//   - a model's context and max_output are set together, with max_output
+//     below context;
 //   - every gpu_profile exists;
 //   - every fallback exists;
 //   - status stable needs a pinned revision and a results file
@@ -85,6 +87,10 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	}
 	if m.MaxConcurrency < 1 {
 		add("max_concurrency must be at least 1")
+	}
+	// An answer that may take the whole context leaves no room for a prompt.
+	if (m.Context != 0 || m.MaxOutput != 0) && (m.MaxOutput <= 0 || m.MaxOutput >= m.Context) {
+		add("context %d and max_output %d: set both, with max_output positive and below context", m.Context, m.MaxOutput)
 	}
 
 	if m.GPUProfile == "" {

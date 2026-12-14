@@ -141,7 +141,9 @@ models:
   - id: dev-tiny
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     gpu_profile: cpu
-    vllm_args: [--enable-auto-tool-choice, --tool-call-parser, hermes]
+    vllm_args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes]
+    context: 32768                         # what clients are told; the server is started with it
+    max_output: 4096                       # the most one answer may take from the context
 
 fallbacks:
   sonnet: { bedrock_model_id: anthropic.claude-sonnet-5-5, routing: geo, endpoint: converse,
@@ -162,6 +164,7 @@ gpu_profiles:
 
 Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `vllm_image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
+- A model's `context` and `max_output` are set together, with `max_output` below `context`.
 - Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
@@ -245,16 +248,19 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 ### opencode provider block
 
-`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`.
+`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). A model without them gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
 
-Checked in Phase 5 against the published schema, https://opencode.ai/config.json (opencode 2.x): `provider` with `npm`, `options` and `models` is valid but marked deprecated. Its replacement, `providers` (`package`, `settings`), exists, but nothing says which `package` value means "OpenAI-compatible", so the block stays on the legacy shape until that is documented and can be tried against a real opencode. `vramless opencode configure` writes it only for opencode 2.x (`internal/opencode.SupportedMajor`); for another major version, or a file with comments, it prints the block instead of editing the file. Re-check the schema when opencode removes `provider`.
+opencode 2.x resolves `{env:VRAMLESS_API_KEY}` in its background service, which keeps the environment it was started with. A service started without the key sends none (401): run `opencode --standalone`, or `opencode service restart` from a shell that has it. Phase 8's `up` has to tell the user this.
+
+Checked in Phase 5 against the published schema, https://opencode.ai/config.json (opencode 2.x): `provider` with `npm`, `options` and `models` is valid but marked deprecated. Its replacement, `providers` (`package`, `settings`), exists, but nothing says which `package` value means "OpenAI-compatible", so the block stays on the legacy shape until that is documented. A real opencode (2.3.2) loads the legacy shape and completes a tool-using task through it (docs/live-checks.md). `vramless opencode configure` writes it only for opencode 2.x (`internal/opencode.SupportedMajor`); for another major version, or a file with comments, it prints the block instead of editing the file. Re-check the schema when opencode removes `provider`.
 
 ```json
 { "provider": { "vramless": {
     "name": "Vramless (your AWS)",
     "npm": "@ai-sdk/openai-compatible",
     "options": { "baseURL": "http://127.0.0.1:4141/v1", "apiKey": "{env:VRAMLESS_API_KEY}" },
-    "models": { "vramless/qwen4-35b": { "name": "Qwen4 35B-A3B (Vramless)" } } } } }
+    "models": { "vramless/qwen4-35b": { "name": "qwen4-35b (Vramless)",
+      "limit": { "context": "<catalog context>", "output": "<catalog max_output>" } } } } } }
 ```
 
 ---
@@ -410,7 +416,7 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Done when**
 - [x] Unit tests for merge, idempotency and backup (fixtures for an empty config, a config with existing providers, and a config that already has vramless).
-- [ ] `make e2e-local` passes in CI (Linux runner) or is skipped there with a reason recorded in the PR.
+- [x] `make e2e-local` passes in CI (Linux runner) or is skipped there with a reason recorded in the PR.
 - [x] Gateway overhead measured with the mock backend and committed to `bench/results/gateway-overhead-<date>.json`.
 
 **🟠 Live check (laptop only):** opencode, configured only by `vramless opencode configure`, completes "read README.md and add a line" through the gateway.
@@ -519,10 +525,11 @@ These steps can't be done by an agent and some take days, so do them first:
   - GPU AMI parameter; Docker with `--gpus all`;
   - the vLLM image pinned by digest (`vllm/vllm-openai:qwen4` or a nightly ≥ 0.36);
   - catalog args including `--load-format runai_streamer` reading the S3 prefix with the instance role.
+- Measure the context `qwen4-35b` serves and set its `context` and `max_output` in the catalog, so opencode is told its limits.
 - Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw.
 - Spot price lookup (`DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost.
 - `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp).
-- `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
+- `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog (also as `context`, with a `max_output`) and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
 
 **Done when**
 - [ ] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.

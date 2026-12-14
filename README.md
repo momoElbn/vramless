@@ -50,22 +50,26 @@ docker compose -f deploy/dev/docker-compose.yml up -d    # vLLM on the CPU, serv
 export VRAMLESS_API_KEY=$(openssl rand -hex 32)
 bin/vramless serve --backend-url http://127.0.0.1:8000/v1 &
 bin/vramless opencode configure                          # adds the "vramless" provider to opencode's config
-opencode                                                 # started from this shell, so it sees VRAMLESS_API_KEY
+opencode --standalone                                    # its own server, so it sees this shell's VRAMLESS_API_KEY
 ```
 
-`vramless opencode configure` edits opencode's global config (`~/.config/opencode/opencode.json`; `--project` edits the `opencode.json` in the current directory instead). It copies an existing file to `<file>.vramless-backup-<time>` first, keeps your other settings, and does nothing when run twice. The file holds `{env:VRAMLESS_API_KEY}`, never the key. It supports opencode 2.x and stops with the block to paste for another major version, or for a `.jsonc` file with comments (rewriting it would drop them). The first start downloads the model weights into a Docker volume.
+Plain `opencode` talks to a background service that keeps the environment it was started with. If that service was started without the key, the gateway answers 401 (`missing API key`): use `--standalone` as above, or run `opencode service restart` from the shell that has the key.
+
+`dev-tiny` proves the connection, not the agent: a 1.5B model tends to write a tool call out as text instead of making it. For real work, serve a larger tool-capable model under the same name (see below).
+
+`vramless opencode configure` edits opencode's global config (`~/.config/opencode/opencode.json`; `--project` edits the `opencode.json` in the current directory instead). It copies an existing file to `<file>.vramless-backup-<time>` first, keeps your other settings, and does nothing when run twice. The file holds `{env:VRAMLESS_API_KEY}`, never the key, and the model's token limits from the catalog. It supports opencode 2.x and stops with the block to paste for another major version, or for a `.jsonc` file with comments (rewriting it would drop them). The first start downloads the model weights into a Docker volume.
 
 `make e2e-local` does the same without opencode: it starts the compose file, configures a throwaway home directory, starts the gateway, sends a chat request that includes a tool definition (streamed and not) and checks that a well-formed tool call comes back. `go test ./test/e2e` runs the same checks against a fake backend, without Docker, as part of `make test`.
 
 **If vLLM CPU doesn't run on your machine**, the gateway only needs an OpenAI-compatible URL ending in `/v1`. Use [llama.cpp's server](https://github.com/ggml-org/llama.cpp) or [Ollama](https://ollama.com), and give the model the name the gateway forwards, `dev-tiny` (the gateway sends the client's `model` as written):
 
 ```sh
-llama-server -m <model.gguf> --alias dev-tiny --jinja --port 8000      # llama.cpp
-ollama cp qwen2.5-coder:1.5b dev-tiny                                   # Ollama (serves http://127.0.0.1:11434/v1)
-E2E_BACKEND_URL=http://127.0.0.1:8000/v1 make e2e-local                 # starts nothing, tests your server
+llama-server -m <model.gguf> --alias dev-tiny --jinja -c 32768 --port 8000   # llama.cpp
+ollama cp <model> dev-tiny                                                    # Ollama (serves http://127.0.0.1:11434/v1)
+E2E_BACKEND_URL=http://127.0.0.1:8000/v1 make e2e-local                       # starts nothing, tests your server
 ```
 
-The model must support tool calls. `make e2e-local` asks for one with `tool_choice: required`; set `E2E_TOOL_CHOICE=auto` to leave the choice to the model.
+Give the server at least 32768 tokens of context, which is what opencode is told `dev-tiny` has. Ollama's default can be much smaller: set `OLLAMA_CONTEXT_LENGTH=32768` for `ollama serve`, or `num_ctx` in the model's Modelfile. The model must support tool calls. `make e2e-local` asks for one with `tool_choice: required`; set `E2E_TOOL_CHOICE=auto` to leave the choice to the model.
 
 ## License
 

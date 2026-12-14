@@ -95,6 +95,45 @@ func TestMergeEmpty(t *testing.T) {
 	}
 }
 
+func TestBlockTokenLimits(t *testing.T) {
+	limit := func(p Provider) any {
+		t.Helper()
+		out, _, err := Merge(nil, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		models, _ := vramlessBlock(t, decode(t, out))["models"].(map[string]any)
+		m, _ := models[p.Model].(map[string]any)
+		return m["limit"]
+	}
+
+	p := testProvider
+	p.Context, p.Output = 32768, 4096
+	got, _ := limit(p).(map[string]any)
+	if got["context"] != float64(32768) || got["output"] != float64(4096) {
+		t.Errorf("limit = %v, want context 32768 and output 4096", got)
+	}
+	// opencode wants both or neither.
+	for name, p := range map[string]Provider{"unknown": testProvider, "context only": {Model: "m", Context: 1}, "output only": {Model: "m", Output: 1}} {
+		if got := limit(p); got != nil {
+			t.Errorf("%s: limit = %v, want none", name, got)
+		}
+	}
+}
+
+// A file written before the catalog knew the model's limits gets them.
+func TestMergeAddsLimitsToAnOlderBlock(t *testing.T) {
+	p := testProvider
+	p.Context, p.Output = 32768, 4096
+	out, changed, err := Merge(fixture(t, "has_vramless.json"), p)
+	if err != nil || !changed {
+		t.Fatalf("Merge = changed %v, err %v", changed, err)
+	}
+	if _, changed, err := Merge(out, p); err != nil || changed {
+		t.Errorf("second Merge = changed %v, err %v", changed, err)
+	}
+}
+
 func TestMergeKeepsExistingProvidersAndKeys(t *testing.T) {
 	out, changed, err := Merge(fixture(t, "existing_providers.json"), testProvider)
 	if err != nil || !changed {

@@ -39,11 +39,22 @@ type Provider struct {
 	BaseURL     string // the gateway's OpenAI base URL, ending in /v1
 	Model       string // the name opencode sends: the catalog served_name or id
 	DisplayName string // how opencode lists the model
+
+	// The model's token limits, from the catalog; zero when unknown. Without
+	// them opencode asks for 32000 output tokens, which a server with a small
+	// context refuses, and it can't tell when a session is filling up.
+	Context int
+	Output  int
 }
 
 // Block returns the value of "provider"."vramless". It holds a reference to
 // the key (`{env:VRAMLESS_API_KEY}`), never the key.
 func (p Provider) Block() map[string]any {
+	model := map[string]any{"name": p.DisplayName}
+	// opencode's schema wants both or neither.
+	if p.Context > 0 && p.Output > 0 {
+		model["limit"] = map[string]any{"context": p.Context, "output": p.Output}
+	}
 	return map[string]any{
 		"name": "Vramless (your AWS)",
 		"npm":  "@ai-sdk/openai-compatible",
@@ -51,9 +62,7 @@ func (p Provider) Block() map[string]any {
 			"baseURL": p.BaseURL,
 			"apiKey":  "{env:" + EnvAPIKey + "}",
 		},
-		"models": map[string]any{
-			p.Model: map[string]any{"name": p.DisplayName},
-		},
+		"models": map[string]any{p.Model: model},
 	}
 }
 

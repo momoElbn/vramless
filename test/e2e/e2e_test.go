@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -63,6 +64,28 @@ func waitForBackend(t *testing.T, url string) {
 			t.Fatalf("the backend at %s did not answer within %v (last error: %v)", url, wait, err)
 		}
 		time.Sleep(3 * time.Second)
+	}
+}
+
+// TestCheckContext covers the backends checkContext meets: one with enough
+// context, and one that doesn't say.
+func TestCheckContext(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "opencode.json")
+	const file = `{"provider":{"vramless":{"models":{"dev-tiny":{"limit":{"context":32768,"output":4096}}}}}}`
+	if err := os.WriteFile(config, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"enough":   `{"data":[{"id":"dev-tiny","max_model_len":32768}]}`,
+		"unstated": `{"data":[{"id":"dev-tiny"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, body)
+			}))
+			defer backend.Close()
+			checkContext(t, config, backend.URL+"/v1", "dev-tiny")
+		})
 	}
 }
 

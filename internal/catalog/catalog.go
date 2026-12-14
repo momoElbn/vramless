@@ -61,6 +61,12 @@ type Model struct {
 	VLLMArgs       []string `yaml:"vllm_args,omitempty"`
 	MaxConcurrency int      `yaml:"max_concurrency"`
 	Fallback       string   `yaml:"fallback,omitempty"`
+
+	// The token limits clients are told about: the context the server is
+	// started with, and the most one answer may take from it. Set together;
+	// zero until the context is pinned or measured.
+	Context   int `yaml:"context,omitempty"`
+	MaxOutput int `yaml:"max_output,omitempty"`
 }
 
 // Enabled reports whether the model can be deployed: its weights and image

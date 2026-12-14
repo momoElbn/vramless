@@ -28,8 +28,10 @@ services:
       - --enable-auto-tool-choice
       - --tool-call-parser
       - hermes
+      # The catalog's context for dev-tiny, which opencode is told about
+      # (go test ./models checks they match).
       - --max-model-len
-      - "8192"
+      - "32768"
       - --host
       - 0.0.0.0
       - --port

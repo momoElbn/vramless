@@ -130,8 +130,13 @@ func TestOpencodeConfigureUsesTheStackConfig(t *testing.T) {
 		t.Errorf("baseURL = %v (a wildcard address should become 127.0.0.1)", got)
 	}
 	// dev-tiny has no served_name: it is listed by its ID.
-	if _, ok := p["models"].(map[string]any)["dev-tiny"]; !ok {
-		t.Errorf("models = %v", p["models"])
+	m, ok := p["models"].(map[string]any)["dev-tiny"].(map[string]any)
+	if !ok {
+		t.Fatalf("models = %v", p["models"])
+	}
+	// Its limits come from the catalog.
+	if limit, _ := m["limit"].(map[string]any); limit["context"] != float64(32768) || limit["output"] != float64(4096) {
+		t.Errorf("limit = %v, want the catalog's", m["limit"])
 	}
 }
 

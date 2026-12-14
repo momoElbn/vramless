@@ -4,7 +4,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
+	"strconv"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/momoElbn/vramless/internal/catalog"
 )
@@ -39,6 +43,48 @@ func TestCatalogContents(t *testing.T) {
 	// The fallback must keep requests in Canada (VRAMLESS.md, D8).
 	if f.Routing != catalog.RoutingGeo || f.Profiles[catalog.RoutingGeo] != "ca.anthropic.claude-sonnet-5-5" {
 		t.Errorf("fallback sonnet routes through %s %q, want geo through the Canada profile", f.Routing, f.Profiles[f.Routing])
+	}
+}
+
+// TestDevTinyContextMatchesTheLocalBackend keeps the three places that size
+// dev-tiny in step. opencode is told the catalog's context, so the server it
+// reaches, deployed or local, has to be started with that much.
+func TestDevTinyContextMatchesTheLocalBackend(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var tiny catalog.Model
+	for _, m := range c.Models {
+		if m.ID == "dev-tiny" {
+			tiny = m
+		}
+	}
+	if tiny.Context == 0 {
+		t.Fatal("dev-tiny has no context: opencode would ask for more than the server has")
+	}
+	want := strconv.Itoa(tiny.Context)
+
+	data, err := os.ReadFile("../deploy/dev/docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compose struct {
+		Services map[string]struct {
+			Command []string `yaml:"command"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &compose); err != nil {
+		t.Fatalf("docker-compose.yml: %v", err)
+	}
+	for name, args := range map[string][]string{
+		"the catalog's vllm_args": tiny.VLLMArgs,
+		"docker-compose.yml":      compose.Services["vllm"].Command,
+	} {
+		i := slices.Index(args, "--max-model-len")
+		if i < 0 || i+1 >= len(args) || args[i+1] != want {
+			t.Errorf("%s: want --max-model-len %s, got %q", name, want, args)
+		}
 	}
 }
 

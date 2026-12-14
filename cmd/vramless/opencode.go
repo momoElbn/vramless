@@ -52,7 +52,8 @@ func newOpencodeConfigureCmd(load catalogLoader, env opencodeEnv) *cobra.Command
 		Use:   "configure",
 		Short: "Add the Vramless provider to opencode's config",
 		Long: `Add a "vramless" provider to opencode's config file, pointing at the gateway
-of the current stack (VRAMLESS_STACK, "dev" by default) and listing its model.
+of the current stack (VRAMLESS_STACK, "dev" by default) and listing its model,
+with the model's token limits when the catalog has them.
 
 The file is opencode's global config, $XDG_CONFIG_HOME/opencode/opencode.json
 (~/.config/opencode/opencode.json by default), or with --project the
@@ -61,8 +62,10 @@ opencode.json in the current directory. An existing file is copied to
 command again changes nothing. A .jsonc file with comments is left alone,
 because rewriting it would drop them: the block is printed for you to add.
 
-The file holds a reference to the key, {env:VRAMLESS_API_KEY}, never the key:
-start opencode from a shell where VRAMLESS_API_KEY is exported.
+The file holds a reference to the key, {env:VRAMLESS_API_KEY}, never the key.
+opencode reads the variable in its background service, which keeps the
+environment it was started with. In a shell where VRAMLESS_API_KEY is exported,
+run "opencode --standalone", or first run "opencode service restart".
 
 Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another version the command stops and prints the block.
 This command is temporary: "vramless up" will do it in Phase 8.`,
@@ -90,6 +93,8 @@ This command is temporary: "vramless up" will do it in Phase 8.`,
 				BaseURL:     gatewayBaseURL(stack.Gateway.Listen),
 				Model:       servedName(model),
 				DisplayName: model.ID + " (Vramless)",
+				Context:     model.Context,
+				Output:      model.MaxOutput,
 			}
 
 			v, err := opencode.DetectVersion(cmd.Context(), env.look, env.run)
