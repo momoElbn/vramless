@@ -499,7 +499,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - **Optional `chaos.tf`** (variable `enable_chaos`): an FIS experiment template with `aws:ec2:send-spot-instance-interruptions` targeting the stack tag.
 
 **Done when**
-- [ ] `terraform fmt -check`, `terraform validate`, tflint and checkov pass in CI (skips justified inline).
+- [x] `terraform fmt -check`, `terraform validate`, tflint and checkov pass in CI (skips justified inline).
 - [x] `terraform plan` against a mock provider config, or a plan-only test, shows no NAT gateway, no load balancer and no EIP (test asserts on the plan JSON).
 
 **🟠 Live check:** `terraform apply` with `desired=0` in ca-central-1, check the resources in the console, then `destroy`. Cost about $0.
