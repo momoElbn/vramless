@@ -30,7 +30,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load), newServeCmd(models.Load, new(net.ListenConfig).Listen),
-		newCostCmd(models.Load, time.Now))
+		newCostCmd(models.Load, time.Now), newOpencodeCmd(models.Load, realOpencodeEnv()))
 	return root
 }
 

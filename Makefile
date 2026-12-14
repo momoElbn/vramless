@@ -24,7 +24,7 @@ define arch_copy
 { printf '<!-- Copy of %s at the repository root. Edit that file, then run `make docs`. -->\n\n' "$(1)"; cat "$(1)"; }
 endef
 
-.PHONY: build lint test cloud-leaks docs docs-check
+.PHONY: build lint test e2e-local bench-overhead cloud-leaks docs docs-check
 
 ## build: build bin/vramless and bin/vramless-agent (static, no CGO)
 build:
@@ -39,6 +39,14 @@ lint: docs-check $(GOLANGCI_LINT)
 ## test: unit tests with the race detector
 test:
 	go test -race ./...
+
+## e2e-local: gateway + opencode config against a local CPU model (starts deploy/dev/docker-compose.yml; E2E_BACKEND_URL uses your own server)
+e2e-local:
+	scripts/e2e-local.sh
+
+## bench-overhead: measure what the gateway adds, with the mock backend (writes bench/results/gateway-overhead-<date>.json)
+bench-overhead:
+	go run ./bench/overhead -out bench/results/gateway-overhead-$$(date +%F).json
 
 ## cloud-leaks: list AWS resources tagged vramless:managed=true (read-only)
 cloud-leaks:

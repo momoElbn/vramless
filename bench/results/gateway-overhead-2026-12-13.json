@@ -1,0 +1,154 @@
+{
+  "benchmark": "gateway-overhead",
+  "date": "2026-12-13",
+  "commit": "bfcee84210a0-dirty",
+  "go_version": "go1.27.5",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "num_cpu": 8,
+  "backend": {
+    "kind": "internal/backend/mock behind a local HTTP server",
+    "latency_ms": 0,
+    "token_rate": "back to back",
+    "tokens_per_answer": 6,
+    "streamed_as": "one SSE event per token, a finish event, a usage event, then [DONE]"
+  },
+  "gateway": "vramless serve (the real binary, built from cmd/vramless): key check, router, SSE relay, SQLite usage row, JSON request log, Prometheus metrics; no fallback, no tracing",
+  "method": "Each case alternates rounds of requests straight to the mock and through the gateway. overhead = gateway minus direct at each percentile. Times are microseconds. stream cases also report time to the first SSE event (ttft). Everything runs on one machine over loopback.",
+  "requests_per_target_per_case": 4000,
+  "warmup_per_target_per_case": 400,
+  "cases": [
+    {
+      "name": "non-streamed, sequential",
+      "stream": false,
+      "concurrency": 1,
+      "direct": {
+        "p50_us": 39,
+        "p95_us": 51,
+        "p99_us": 108,
+        "mean_us": 40
+      },
+      "gateway": {
+        "p50_us": 119,
+        "p95_us": 202,
+        "p99_us": 284,
+        "mean_us": 128
+      },
+      "overhead": {
+        "p50_us": 80,
+        "p95_us": 151,
+        "p99_us": 176,
+        "mean_us": 88
+      }
+    },
+    {
+      "name": "streamed, sequential",
+      "stream": true,
+      "concurrency": 1,
+      "direct": {
+        "p50_us": 62,
+        "p95_us": 76,
+        "p99_us": 137,
+        "mean_us": 63
+      },
+      "gateway": {
+        "p50_us": 156,
+        "p95_us": 225,
+        "p99_us": 322,
+        "mean_us": 166
+      },
+      "overhead": {
+        "p50_us": 94,
+        "p95_us": 149,
+        "p99_us": 185,
+        "mean_us": 103
+      },
+      "ttft": {
+        "direct": {
+          "p50_us": 41,
+          "p95_us": 52,
+          "p99_us": 89,
+          "mean_us": 41
+        },
+        "gateway": {
+          "p50_us": 97,
+          "p95_us": 140,
+          "p99_us": 223,
+          "mean_us": 101
+        },
+        "overhead": {
+          "p50_us": 56,
+          "p95_us": 88,
+          "p99_us": 134,
+          "mean_us": 60
+        }
+      }
+    },
+    {
+      "name": "non-streamed, 8 in parallel",
+      "stream": false,
+      "concurrency": 8,
+      "direct": {
+        "p50_us": 80,
+        "p95_us": 178,
+        "p99_us": 319,
+        "mean_us": 91
+      },
+      "gateway": {
+        "p50_us": 497,
+        "p95_us": 1011,
+        "p99_us": 1752,
+        "mean_us": 554
+      },
+      "overhead": {
+        "p50_us": 417,
+        "p95_us": 833,
+        "p99_us": 1433,
+        "mean_us": 463
+      }
+    },
+    {
+      "name": "streamed, 8 in parallel",
+      "stream": true,
+      "concurrency": 8,
+      "direct": {
+        "p50_us": 156,
+        "p95_us": 429,
+        "p99_us": 756,
+        "mean_us": 192
+      },
+      "gateway": {
+        "p50_us": 704,
+        "p95_us": 1457,
+        "p99_us": 2026,
+        "mean_us": 778
+      },
+      "overhead": {
+        "p50_us": 548,
+        "p95_us": 1028,
+        "p99_us": 1270,
+        "mean_us": 586
+      },
+      "ttft": {
+        "direct": {
+          "p50_us": 104,
+          "p95_us": 321,
+          "p99_us": 600,
+          "mean_us": 136
+        },
+        "gateway": {
+          "p50_us": 381,
+          "p95_us": 871,
+          "p99_us": 1288,
+          "mean_us": 435
+        },
+        "overhead": {
+          "p50_us": 277,
+          "p95_us": 550,
+          "p99_us": 688,
+          "mean_us": 299
+        }
+      }
+    }
+  ]
+}

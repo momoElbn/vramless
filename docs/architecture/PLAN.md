@@ -53,6 +53,7 @@ vramless/
 │   └── observability/           # compose + dashboards
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
 ├── bench/   (harness, scenarios, results/*.json)
+├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
 ├── docs/    (architecture/, live-checks.md, spend.md, user docs)
@@ -79,6 +80,7 @@ vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway i
 vramless status                     # backend state, instance, uptime today, fallbacks, $ today
 vramless wake | sleep
 vramless models list|pull|use
+vramless opencode configure [--project]   # temporary (Phase 5); folded into `up` in Phase 8
 vramless cost [--since 7d] [--by session|day|model] [--json]
 vramless logs [--follow]
 vramless bench <scenario>
@@ -245,7 +247,9 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 ### opencode provider block
 
-`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. Check the shape against the installed opencode version in Phase 5.
+`vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`.
+
+Checked in Phase 5 against the published schema, https://opencode.ai/config.json (opencode 2.x): `provider` with `npm`, `options` and `models` is valid but marked deprecated. Its replacement, `providers` (`package`, `settings`), exists, but nothing says which `package` value means "OpenAI-compatible", so the block stays on the legacy shape until that is documented and can be tried against a real opencode. `vramless opencode configure` writes it only for opencode 2.x (`internal/opencode.SupportedMajor`); for another major version, or a file with comments, it prints the block instead of editing the file. Re-check the schema when opencode removes `provider`.
 
 ```json
 { "provider": { "vramless": {
@@ -407,9 +411,9 @@ These steps can't be done by an agent and some take days, so do them first:
 - `make e2e-local`: starts compose and the gateway, sends a chat request that includes a tool definition, and checks for a well-formed tool call.
 
 **Done when**
-- [ ] Unit tests for merge, idempotency and backup (fixtures for an empty config, a config with existing providers, and a config that already has vramless).
+- [x] Unit tests for merge, idempotency and backup (fixtures for an empty config, a config with existing providers, and a config that already has vramless).
 - [ ] `make e2e-local` passes in CI (Linux runner) or is skipped there with a reason recorded in the PR.
-- [ ] Gateway overhead measured with the mock backend and committed to `bench/results/gateway-overhead-<date>.json`.
+- [x] Gateway overhead measured with the mock backend and committed to `bench/results/gateway-overhead-<date>.json`.
 
 **🟠 Live check (laptop only):** opencode, configured only by `vramless opencode configure`, completes "read README.md and add a line" through the gateway.
 
