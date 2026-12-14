@@ -1,0 +1,24 @@
+output "asg_name" {
+  description = "Auto Scaling group: set its desired capacity to 1 to wake the instance."
+  value       = aws_autoscaling_group.gpu.name
+}
+
+output "security_group_id" {
+  description = "Security group whose port 443 rule holds the owner's address."
+  value       = aws_security_group.gpu.id
+}
+
+output "bucket" {
+  description = "Models bucket."
+  value       = local.bucket
+}
+
+output "log_group" {
+  description = "CloudWatch log group of the instance."
+  value       = aws_cloudwatch_log_group.gpu.name
+}
+
+output "region" {
+  description = "Region of the stack."
+  value       = var.region
+}

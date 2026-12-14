@@ -1,0 +1,16 @@
+[Unit]
+Description=vLLM for Vramless
+After=docker.service vramless-agent.service
+Requires=docker.service
+
+[Service]
+EnvironmentFile=/etc/vramless/boot.env
+ExecStart=/usr/local/bin/vramless-vllm
+ExecStop=-/usr/bin/docker stop --time 60 vllm
+Restart=on-failure
+RestartSec=10
+# The first boot pulls a large image and waits for the weights.
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

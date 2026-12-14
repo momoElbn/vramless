@@ -1,0 +1,26 @@
+# Inputs for the Phase 6 live check: apply with nothing running, look, destroy.
+# Copy to live-check.tfvars (ignored by git) and set client_cidr. Desired
+# capacity stays 0, so the image, model and agent are never fetched.
+#
+#   cp live-check.tfvars.example live-check.tfvars
+#   terraform init
+#   terraform apply "-var-file=live-check.tfvars"
+#   terraform destroy "-var-file=live-check.tfvars"
+#
+# Keep the quotes: Windows PowerShell splits the unquoted form at the dot.
+
+stack            = "dev"
+region           = "ca-central-1"
+vramless_version = "phase-06"
+client_cidr      = "203.0.113.7/32" # your address: curl https://checkip.amazonaws.com
+
+# The catalog's cpu profile and dev-tiny.
+gpu_profile    = "cpu"
+instance_types = ["c7i.xlarge", "c6i.xlarge"]
+root_gb        = 40
+
+model_repo     = "Qwen/Qwen2.5-Coder-1.5B-Instruct"
+model_revision = "2e1fd397ee46e1388853d2af2c993145b0f1098a"
+served_name    = "dev-tiny"
+vllm_image     = "vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710"
+vllm_args      = []

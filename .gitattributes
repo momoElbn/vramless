@@ -1,0 +1,3 @@
+# These files are copied onto the instance, where a carriage return breaks
+# bash and systemd.
+deploy/terraform/** text eol=lf

@@ -2,3 +2,11 @@
 /dist/
 .DS_Store
 coverage.out
+
+# Terraform working files. State can hold sensitive values; the provider lock
+# (.terraform.lock.hcl) is committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars

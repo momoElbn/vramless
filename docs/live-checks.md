@@ -156,3 +156,36 @@ Never mark a live check done without running it. Spend for each run goes in [spe
     {"time":"2026-12-14T04:20:14.72107357Z","level":"INFO","msg":"request","method":"POST","path":"/v1/chat/completions","status":200,"model":"dev-tiny","stream":true,"backend":"gpu","cold_wait_ms":0,"session":"s-f2c78bb9d83c74a5","prompt_tokens":9028,"completion_tokens":84,"outcome_status":200}
 
 </details>
+
+## Phase 6: `terraform apply` with nothing running, then `destroy` (2026-12-14)
+
+- Result: **pass** for `apply` and `destroy` (26 resources destroyed). Looking at the resources in the console is not confirmed yet.
+- `scripts/cloud-leaks.sh` still listed 5 resources afterwards. EC2 reports that none of them exists, so they are stale entries in the Resource Groups Tagging API, which the script reads.
+- Run by: momoElbn (Claude Code ran the read-only EC2 checks and repeated the leak check)
+- Setup: Windows PowerShell, Terraform 1.15.1, the module at commit `c1a087c`, the inputs in `live-check.tfvars.example` with the runner's own `/32`.
+- Files: none
+
+<details><summary>Output</summary>
+
+    Destroy complete! Resources: 26 destroyed.
+
+    $ scripts/cloud-leaks.sh ca-central-1   (account ID removed; the same when repeated)
+    ca-central-1:
+      arn:aws:ec2:ca-central-1:<account>:security-group-rule/sgr-0817085c13be162bd
+      arn:aws:ec2:ca-central-1:<account>:security-group/sg-07150c2f468ce846b
+      arn:aws:ec2:ca-central-1:<account>:security-group-rule/sgr-06fddc8dcd774eaf6
+      arn:aws:ec2:ca-central-1:<account>:subnet/subnet-0d4ff5f5e1324cf92
+      arn:aws:ec2:ca-central-1:<account>:vpc-endpoint/vpce-01083e83c16751164
+    5 resource(s) tagged vramless:managed=true still exist.
+
+    $ aws ec2 describe-... for each of the 5
+    InvalidGroup.NotFound                 sg-07150c2f468ce846b
+    InvalidSecurityGroupRuleId.NotFound   sgr-0817085c13be162bd
+    InvalidSecurityGroupRuleId.NotFound   sgr-06fddc8dcd774eaf6
+    InvalidSubnetID.NotFound              subnet-0d4ff5f5e1324cf92
+    InvalidVpcEndpointId.NotFound         vpce-01083e83c16751164
+
+    $ aws ec2 describe-vpcs --filters Name=tag:vramless:managed,Values=true
+    (no VPCs)
+
+</details>

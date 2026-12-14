@@ -1,0 +1,19 @@
+[Unit]
+Description=Vramless agent: TLS proxy, idle timer and Spot watcher
+After=network-online.target
+Wants=network-online.target
+# An agent that keeps crashing can't turn the instance off.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=vramless-scale-down.service
+
+[Service]
+EnvironmentFile=/etc/vramless/agent.env
+ExecStart=/usr/local/bin/vramless-agent
+Restart=always
+RestartSec=5
+RuntimeDirectory=vramless
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

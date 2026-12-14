@@ -1,0 +1,211 @@
+# The CLI sets these from the config and the model catalog. Several end up in a
+# shell script or an env file on the instance, so they are validated strictly.
+
+variable "stack" {
+  description = "Stack name, as in ~/.vramless/config.yaml."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,19}$", var.stack))
+    error_message = "stack must be 1 to 20 lowercase letters, digits or hyphens, starting with a letter."
+  }
+}
+
+variable "region" {
+  description = "AWS region of the stack."
+  type        = string
+  default     = "ca-central-1"
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.region))
+    error_message = "region must be an AWS region name."
+  }
+}
+
+variable "vramless_version" {
+  description = "Version of the CLI applying the stack; the vramless:version tag."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._+-]{1,128}$", var.vramless_version))
+    error_message = "vramless_version must be 1 to 128 letters, digits or ._+- characters."
+  }
+}
+
+variable "client_cidr" {
+  description = "The one address allowed to reach port 443: your public IPv4 as a /32."
+  type        = string
+
+  validation {
+    condition     = can(cidrnetmask(var.client_cidr)) && endswith(var.client_cidr, "/32") && var.client_cidr != "0.0.0.0/32"
+    error_message = "client_cidr must be a single IPv4 address as a /32, such as 203.0.113.7/32."
+  }
+}
+
+# --- the GPU profile, from the catalog ----------------------------------------
+
+variable "gpu_profile" {
+  description = "Catalog gpu_profile name. \"cpu\" has no GPU; every other profile does."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]*$", var.gpu_profile))
+    error_message = "gpu_profile must be a catalog profile name."
+  }
+}
+
+variable "instance_types" {
+  description = "The profile's instance types, most preferred first."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.instance_types) > 0 && alltrue([for t in var.instance_types : can(regex("^[a-z][a-z0-9-]*\\.[a-z0-9-]+$", t))])
+    error_message = "instance_types must list at least one EC2 instance type."
+  }
+}
+
+variable "root_gb" {
+  description = "The profile's encrypted root volume size in GiB."
+  type        = number
+
+  validation {
+    condition     = var.root_gb >= 8 && floor(var.root_gb) == var.root_gb
+    error_message = "root_gb must be a whole number of at least 8."
+  }
+}
+
+variable "ami_ssm_parameters" {
+  description = "Public SSM parameters that hold the latest AMI ID. Both are Amazon Linux 2023 with root device /dev/xvda."
+  type        = object({ cpu = string, gpu = string })
+  default = {
+    cpu = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+    gpu = "/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-amazon-linux-2023/latest/ami-id"
+  }
+}
+
+# --- what runs on the instance -------------------------------------------------
+
+variable "model_repo" {
+  description = "The model's Hugging Face repository (hf_repo)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$", var.model_repo))
+    error_message = "model_repo must be owner/name."
+  }
+}
+
+variable "model_revision" {
+  description = "The model's pinned commit SHA."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.model_revision))
+    error_message = "model_revision must be the full 40-character commit SHA."
+  }
+}
+
+variable "served_name" {
+  description = "The model name the agent reports in /healthz."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._/-]*$", var.served_name))
+    error_message = "served_name must be letters, digits or ._/- characters."
+  }
+}
+
+variable "vllm_image" {
+  description = "vLLM container image, pinned by digest."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._/:-]+@sha256:[0-9a-f]{64}$", var.vllm_image))
+    error_message = "vllm_image must be pinned as name@sha256:<64 hex digits>."
+  }
+}
+
+variable "vllm_args" {
+  description = "Arguments of `vllm serve`: the catalog's vllm_args, after --model and --served-model-name. --host and --port are added on the instance."
+  type        = list(string)
+
+  validation {
+    condition     = alltrue([for a in var.vllm_args : can(regex("^[^\\r\\n]+$", a))])
+    error_message = "vllm_args must not be empty strings or contain line breaks."
+  }
+}
+
+variable "agent_source" {
+  description = "Where the instance downloads vramless-agent: an s3:// or https:// URL. Empty means agent/<vramless_version>/vramless-agent in the models bucket."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.agent_source == "" || can(regex("^(s3|https)://[A-Za-z0-9._~/%?&=+-]+$", var.agent_source))
+    error_message = "agent_source must be an s3:// or https:// URL."
+  }
+}
+
+variable "agent_sha256" {
+  description = "SHA-256 of the agent binary. When set, the instance refuses any other."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.agent_sha256 == "" || can(regex("^[0-9a-f]{64}$", var.agent_sha256))
+    error_message = "agent_sha256 must be 64 lowercase hex digits."
+  }
+}
+
+variable "idle_timeout" {
+  description = "The agent turns the instance off after this long without a request."
+  type        = string
+  default     = "15m"
+
+  validation {
+    condition     = can(regex("^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$", var.idle_timeout))
+    error_message = "idle_timeout must be a duration with units, such as 15m."
+  }
+}
+
+variable "max_uptime" {
+  description = "The agent turns the instance off after this long, busy or not."
+  type        = string
+  default     = "12h"
+
+  validation {
+    condition     = can(regex("^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$", var.max_uptime))
+    error_message = "max_uptime must be a duration with units, such as 12h."
+  }
+}
+
+# --- storage, alerts and chaos -------------------------------------------------
+
+variable "create_bucket" {
+  description = "Create the models bucket. False when it already exists, because another stack or an earlier one made it."
+  type        = bool
+  default     = true
+}
+
+variable "budget_usd" {
+  description = "Monthly AWS Budget for the stack's tag, in USD. Null creates no budget."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.budget_usd == null ? true : var.budget_usd > 0
+    error_message = "budget_usd must be positive."
+  }
+}
+
+variable "budget_email" {
+  description = "Address alerted at 50, 80 and 100 % of the budget."
+  type        = string
+  default     = ""
+}
+
+variable "enable_chaos" {
+  description = "Create the FIS experiment that interrupts the stack's Spot instance."
+  type        = bool
+  default     = false
+}
