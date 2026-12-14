@@ -103,3 +103,56 @@ Never mark a live check done without running it. Spend for each run goes in [spe
       fallback: us.anthropic.claude-opus-5-5 did not answer from ca-central-1
 
 </details>
+
+## Phase 5: opencode reads and edits a file through the gateway (2026-12-13)
+
+- Result: **pass**. opencode 2.3.2, with its provider written by `vramless opencode configure`, completed "read README.md and add a line" through the gateway.
+- Run by: momoElbn (Claude Code ran the commands at their request). Laptop only: no AWS resources.
+- Setup, on a Windows 11 desktop, commit `e5b3149`:
+  - `vramless opencode configure` and opencode ran natively, on a scratch copy of the existing opencode config, with `--standalone`.
+  - `vramless serve` ran in a Linux container, because it can't open its usage database on native Windows.
+  - The backend was Ollama serving `qwen38-agent:v2` under the name `dev-tiny`, reached through a loopback port forwarder. It was not the compose file's 1.5B model, which writes tool calls out as text.
+- `make e2e-local` (the compose file's vLLM, `TestLocalBackend`) also passed, in a Linux container on the same machine.
+- Files: none
+
+<details><summary>Output</summary>
+
+    $ opencode run --standalone -m vramless/dev-tiny "read README.md and add a line"
+
+    > build · dev-tiny
+    → Read README.md
+    > build · dev-tiny
+    ← Edit README.md
+    Index: README.md
+    ===================================================================
+    --- README.md
+    +++ README.md
+    @@ -1,3 +1,4 @@
+     # Demo project
+
+     A tiny project used to check that the agent can read and edit a file.
+    +This line was added by the agent.
+
+    > build · dev-tiny
+    → Read README.md
+    > build · dev-tiny
+    Done. I read `README.md` and added a new line at the end:
+
+    ```
+    # Demo project
+
+    A tiny project used to check that the agent can read and edit a file.
+    This line was added by the agent.
+    ```
+
+    $ diff README.orig.md README.md
+    3a4
+    > This line was added by the agent.
+
+    $ gateway log, chat requests (timings removed)
+    {"time":"2026-12-14T04:20:08.143035772Z","level":"INFO","msg":"request","method":"POST","path":"/v1/chat/completions","status":200,"model":"dev-tiny","stream":true,"backend":"gpu","cold_wait_ms":0,"session":"s-f2c78bb9d83c74a5","prompt_tokens":8668,"completion_tokens":49,"outcome_status":200}
+    {"time":"2026-12-14T04:20:11.091655569Z","level":"INFO","msg":"request","method":"POST","path":"/v1/chat/completions","status":200,"model":"dev-tiny","stream":true,"backend":"gpu","cold_wait_ms":0,"session":"s-f2c78bb9d83c74a5","prompt_tokens":8770,"completion_tokens":115,"outcome_status":200}
+    {"time":"2026-12-14T04:20:12.580574665Z","level":"INFO","msg":"request","method":"POST","path":"/v1/chat/completions","status":200,"model":"dev-tiny","stream":true,"backend":"gpu","cold_wait_ms":0,"session":"s-f2c78bb9d83c74a5","prompt_tokens":8907,"completion_tokens":57,"outcome_status":200}
+    {"time":"2026-12-14T04:20:14.72107357Z","level":"INFO","msg":"request","method":"POST","path":"/v1/chat/completions","status":200,"model":"dev-tiny","stream":true,"backend":"gpu","cold_wait_ms":0,"session":"s-f2c78bb9d83c74a5","prompt_tokens":9028,"completion_tokens":84,"outcome_status":200}
+
+</details>
