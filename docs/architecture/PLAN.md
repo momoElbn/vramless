@@ -15,7 +15,7 @@ This is the build plan for coding agents. **One phase = one pull request.** Work
 2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently. After editing PLAN.md or VRAMLESS.md, run `make docs` to refresh their copies in `docs/architecture/` (`make lint` checks them).
 3. **Merge gate:** every item under *Done when* is checked, `make lint test` passes, and CI is green. A phase is mergeable without AWS unless it says otherwise.
 4. **Live checks** (marked 🟠) need a real AWS account. They can run right after the merge, or later if the GPU quota isn't granted yet. Record each result in `docs/live-checks.md`: phase, date, result, link to any result file. Never mark a live check done without running it.
-5. **Cloud hygiene:** every live check ends with `vramless down` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record the spend in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
+5. **Cloud hygiene:** every live check ends with `vramless down --remove` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record the spend in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
 6. **Numbers:** never write a performance or cost number in docs, README or code comments unless it comes from a committed file in `bench/results/` or `evals/results/`.
 7. **PR description:** what changed, how it was tested, the *Done when* checklist ticked, and live-check status.
 
@@ -42,6 +42,7 @@ vramless/
 │   ├── awsx/       # AWS SDK v2 helpers: SG /32 updater, SSM, quotas, offerings
 │   ├── agent/      # TLS proxy, idle timer, IMDS Spot watcher, HF→S3 mirror, /healthz
 │   ├── telemetry/  # slog, Prometheus, OpenTelemetry
+│   ├── ui/         # prompts, step output, headline
 │   └── version/    # build version of both binaries (also the vramless:version tag)
 ├── deploy/
 │   ├── terraform/solo/          # embedded in the CLI (go:embed)
@@ -57,6 +58,7 @@ vramless/
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
 ├── docs/    (architecture/, live-checks.md, spend.md, user docs)
+├── site/    (product page; full docs from Phase 21)
 ├── .github/workflows/
 ├── PLAN.md
 └── VRAMLESS.md
@@ -72,24 +74,51 @@ All phases build against these. Change them only by editing this section in the 
 
 ### CLI
 
+There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
+
 ```
-vramless init                       # creds, region, quotas, Bedrock access → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes]
-vramless down [--stack dev] [--purge]
+vramless init                       # guided setup and checks → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes] [--no-code]
+vramless down [--stack dev] [--remove] [--purge]
+vramless status
+```
+
+- **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback and the idle timeout. Running it again changes an answer or repeats the checks.
+- **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
+- **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too. `down` alone never deletes anything.
+- **`status`**: GPU state, instance, idle time left, uptime and $ today, fallbacks, and anything broken with the command that fixes it.
+
+Everything else is hidden from `--help` and listed by `vramless help --all`:
+
+```
 vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service)
-vramless status                     # backend state, instance, uptime today, fallbacks, $ today
-vramless wake | sleep
-vramless models list|pull|use
-vramless opencode configure [--project]   # temporary (Phase 5); folded into `up` in Phase 8
+vramless opencode configure [--project]   # only the config step of `up`; the local end-to-end uses it
 vramless cost [--since 7d] [--by session|day|model] [--json]
 vramless logs [--follow]
+vramless models list
 vramless bench <scenario>
 vramless image build                # pre-baked AMI
 vramless team create|join|leave|key create|key revoke|usage   # team mode: shared GPU on an ASG, no Kubernetes
 vramless cluster install|doctor                               # cluster mode: existing EKS
 ```
 
-Any command that creates billable resources prints what will be billed while running and while idle, then asks for confirmation (`--yes` skips the prompt).
+### CLI output
+
+- Every prompt has a flag with the same meaning, and `--yes` takes the defaults. Without a terminal the CLI never prompts: it fails and names the flag.
+- A long step says what it is doing and how it ended. Every failure says what is wrong and gives the next command or console link.
+- Output reads without colour, and `NO_COLOR` is honoured. The API key is never printed.
+- Anything billable, the preflight's one-token Bedrock call included, says so and asks first (`--yes` skips the prompt). A command that creates resources prints what is billed while running and while idle.
+- Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` starts with the headline. It is one accent colour, and never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
+
+```
+██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
+██║   ██║██╔══██╗██╔══██╗████╗ ████║██║     ██╔════╝██╔════╝██╔════╝
+██║   ██║██████╔╝███████║██╔████╔██║██║     █████╗  ███████╗███████╗
+╚██╗ ██╔╝██╔══██╗██╔══██║██║╚██╔╝██║██║     ██╔══╝  ╚════██║╚════██║
+ ╚████╔╝ ██║  ██║██║  ██║██║ ╚═╝ ██║███████╗███████╗███████║███████║
+  ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚══════╝╚══════╝
+  Big models, your cloud, zero idle cost.                     <version>
+```
 
 ### Config `~/.vramless/config.yaml`
 
@@ -252,7 +281,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 `vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). A model without them gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
 
-opencode 2.x resolves `{env:VRAMLESS_API_KEY}` in its background service, which keeps the environment it was started with. A service started without the key sends none (401): run `opencode --standalone`, or `opencode service restart` from a shell that has it. Phase 8's `up` has to tell the user this.
+opencode 2.x resolves `{env:VRAMLESS_API_KEY}` in its background service, which keeps the environment it was started with. A service started without the key sends none (401): run `opencode --standalone`, or `opencode service restart` from a shell that has it. `vramless up` avoids this for the user: it reads the key from SSM and starts `opencode --standalone` with `VRAMLESS_API_KEY` set in that process only, never in a file.
 
 Checked in Phase 5 against the published schema, https://opencode.ai/config.json (opencode 2.x): `provider` with `npm`, `options` and `models` is valid but marked deprecated. Its replacement, `providers` (`package`, `settings`), exists, but nothing says which `package` value means "OpenAI-compatible", so the block stays on the legacy shape until that is documented. A real opencode (2.3.2) loads the legacy shape and completes a tool-using task through it (docs/live-checks.md). `vramless opencode configure` writes it only for opencode 2.x (`internal/opencode.SupportedMajor`); for another major version, or a file with comments, it prints the block instead of editing the file. Re-check the schema when opencode removes `provider`.
 
@@ -486,7 +515,7 @@ These steps can't be done by an agent and some take days, so do them first:
 
 ### Phase 8 — `vramless up / down / status` on a CPU instance
 
-**Goal:** one command creates the stack, wakes it, serves `dev-tiny` from AWS, and scales it back to zero.
+**Goal:** `vramless up` creates the stack, wakes it and opens opencode on `dev-tiny` in AWS; `vramless down`, or idleness, takes it back to zero.
 
 **Changes**
 - `internal/tf`: install pinned Terraform with hc-install into `~/.vramless/bin` if it's missing; run it through terraform-exec; keep state in `~/.vramless/stacks/<stack>/`.
@@ -496,23 +525,49 @@ These steps can't be done by an agent and some take days, so do them first:
   - SG /32 updater (IP from `https://checkip.amazonaws.com`; checked every 60 s; revoke the old rule);
   - discovery of the instance IP through the ASG.
 - `internal/wake/asg`: the `StateSource` for solo mode: `SetDesiredCapacity(1)` and polling the agent's `/healthz` every 2 s.
-- **Commands:**
-  - `vramless up`: preflight → cost notice → apply → upload the agent → configure opencode → install the gateway as a user service (launchd on macOS, systemd user unit on Linux);
-  - `down [--purge]`, `status`, `wake`, `sleep`, `logs`.
-- `vramless models pull <id>`: pre-mirrors weights to S3 using a short-lived CPU instance from the same ASG template.
+- **Commands** (Contracts: CLI):
+  - `vramless up`: preflight → cost notice → apply → upload the agent → mirror the weights to S3 if they aren't there (a short-lived CPU instance from the same ASG template) → configure opencode → install and start the gateway as a user service (launchd on macOS, systemd user unit on Linux) → wake the GPU → open opencode. Run again, it skips what already exists;
+  - `down [--remove] [--purge]`, `status`, and the hidden `logs`.
+- A user service can't inherit the shell's environment, so `serve` reads the key from SSM when `VRAMLESS_API_KEY` is unset.
+- `up` opens opencode on the Vramless model without changing the user's default model unasked. opencode 2.3.2 takes `--model` only for `opencode run`, so find the supported way.
 
 **Done when**
 - [ ] Unit tests for the SG updater (IP change → authorize new + revoke old), the ASG state source (fake AWS), and the user service files (golden files).
+- [ ] Unit tests: `serve` takes the key from a fake SSM when the variable is unset; `up` puts it in opencode's environment and nowhere else (fake exec).
 - [ ] `vramless up --dry-run` prints the plan and the cost notice without applying.
 
 **🟠 Live checks** (CPU profile, `dev-tiny`, ca-central-1):
-- [ ] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps, and opencode completes the Phase 5 task through AWS.
+- [ ] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps and opens opencode, and a streamed reply and a forced tool call (`tool_choice: required`) come back through AWS. `dev-tiny` writes tool calls out as text, so real agent tasks wait for Phase 9.
 - [ ] Wake from zero: the first request after idle causes exactly one scale-up and gets an answer (cold policy `wait`).
 - [ ] Scale to zero with the **laptop closed**: the ASG is back at 0 after `idle_timeout` (ASG activity history).
 - [ ] Switching networks (phone hotspot) updates the SG rule within 2 minutes.
-- [ ] `vramless down` followed by `make cloud-leaks` shows nothing except the bucket.
+- [ ] `vramless down` leaves the ASG at 0 with the stack in place, and the next `up` reuses it.
+- [ ] `vramless down --remove` followed by `make cloud-leaks` shows nothing except the bucket.
 
 **Cost cap:** $5.
+
+---
+
+### Phase 8B — Guided setup
+
+**Goal:** a new user gets from install to a coding session without reading docs.
+
+Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-setup`.
+
+**Changes**
+- `internal/ui`: prompts, step output and the headline, following Contracts: CLI output. Prompts use `github.com/charmbracelet/huh` (pure Go; the standard library has no arrow-key prompts).
+- `vramless init`: the checks, then model, fallback and idle timeout, then the config file. If the GPU quota request is still pending, it says so and offers `dev-tiny` on a CPU meanwhile.
+- One list of checks in `internal/awsx` (Phase 8's preflight; `scripts/preflight.sh` is the reference), used by `init`, `up` and `status`.
+- Bare `vramless`, the four-command `--help`, `help --all`, and the output rules applied to `up`, `down` and `status`.
+
+**Done when**
+- [ ] Each check has a passing and a failing unit test with fake AWS, and each failure names its fix.
+- [ ] Golden files for bare `vramless`, the headline's plain fallback, `--help` (four commands) and the config a flags-only `init` writes.
+- [ ] `init` without a terminal and without a needed flag fails and names the flag.
+
+**🟠 Live check:** someone who isn't the author goes from install to a reply inside opencode using only what the CLI prints.
+
+**Cost cap:** $2.
 
 ---
 
@@ -597,10 +652,12 @@ These steps can't be done by an agent and some take days, so do them first:
   - `release.yml` on tags;
   - README quickstart;
   - tag `v0.1.0`.
+- **Product page:** one static page in `site/`, published by a GitHub Pages workflow, with the CLI's wordmark: what Vramless is and isn't, the overview diagram, install and quickstart, privacy, the repository link. No cost or speed figures (the check that ties numbers to result files comes in Phase 13). Turning on Pages and pointing vramless.com at it is the person's step.
 
 **Done when**
 - [ ] Golden-file tests for cost attribution (overlapping sessions, idle tail, fallback-only session).
 - [ ] The release workflow builds all artefacts on a dry-run tag.
+- [ ] A test fails when the page's quickstart commands differ from the README's.
 
 **🟠 Live checks**
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
@@ -673,6 +730,7 @@ These steps can't be done by an agent and some take days, so do them first:
   - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;
   - Spot $/h, and **$ per 1M output tokens** = $/h ÷ output tokens per hour × 1M.
 - Result schema: `bench/results/<scenario>-<date>.json` (git SHA, versions, model, revision, instance, AZ, Spot price, args, raw samples, summary).
+- `vramless bench <scenario>` (hidden) runs a scenario.
 - `scripts/gen-benchmarks-doc` builds `docs/benchmarks.md` from the result files. A CI check fails if a number in docs has no source file.
 
 **Done when**
@@ -832,7 +890,7 @@ These steps can't be done by an agent and some take days, so do them first:
 **Goal:** people can find, trust and try Vramless.
 
 **Changes**
-- Docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team guide, FAQ.
+- Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team guide, FAQ.
 - README with a GIF of a real session.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
 
@@ -851,6 +909,7 @@ These steps can't be done by an agent and some take days, so do them first:
 | 0–5, 7, 15, 16, 21 | $0 |
 | 6 Terraform | $1 |
 | 8 CPU end-to-end | $5 |
+| 8B Guided setup | $2 |
 | 9 GPU | $25 |
 | 10 Fallback + chaos | $15 |
 | 11 Cost + release | $10 |
@@ -861,6 +920,6 @@ These steps can't be done by an agent and some take days, so do them first:
 | 18 Observability | $5 |
 | 19 Evals | $20 |
 | 20 Canary | $15 |
-| **Total** | **≈ $181** |
+| **Total** | **≈ $183** |
 
 AWS credits can cover these. A Budget alert is the backstop.

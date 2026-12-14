@@ -12,13 +12,13 @@ Good open coding models such as Qwen, GLM, Kimi, DeepSeek and Amazon's Ergo now 
 
 **Vramless lets you run those models on a GPU in your own AWS account, and only pay while you use it.**
 
-You install one command-line tool and run `vramless up`. It does three things:
+You install one command-line tool. `vramless init` checks your AWS account, says how to fix anything missing and asks a few questions, once. After that, `vramless up` starts each coding session. It does three things:
 
 1. It creates a small, private setup in your AWS account: a network, a storage bucket for the model, and a GPU machine that stays **switched off** until you need it.
 2. It starts a small local server on your laptop that speaks the same API as OpenAI.
-3. It writes opencode's config so that opencode uses that local server.
+3. It writes opencode's config so that opencode uses that local server, and opens opencode.
 
-When you start coding, opencode sends a request. Vramless turns the GPU machine on, loads the model and streams the answer back. The machine is a "Spot" machine, which is AWS's spare capacity sold at a discount. When you stop for 15 minutes, the machine turns itself off. You pay for the minutes the GPU ran, plus a few cents a month to keep the model stored. `vramless cost` shows what each coding session cost.
+`vramless up` also turns the GPU machine on. It loads the model and streams the answers back. The machine is a "Spot" machine, which is AWS's spare capacity sold at a discount. When you stop for 15 minutes, the machine turns itself off; `vramless down` turns it off at once. You pay for the minutes the GPU ran, plus a few cents a month to keep the model stored. `vramless status` shows whether it is running and what today has cost, and `vramless cost` breaks the cost down by coding session.
 
 Two things can interrupt this. The GPU takes a few minutes to start, and AWS can take a Spot machine back with two minutes' notice. In both cases Vramless can send your requests to **Amazon Bedrock** (AWS's hosted models, billed to the same account) until the GPU is back, so opencode keeps working.
 
@@ -36,7 +36,7 @@ There are three modes:
 
 | User | Situation | What they run |
 |---|---|---|
-| Solo developer | Laptop without a big GPU, an AWS account (often with credits), wants privacy | `vramless up`, then opencode works with Qwen4 35B-A3B on a Spot GPU |
+| Solo developer | Laptop without a big GPU, an AWS account (often with credits), wants privacy | `vramless init` once, then `vramless up`: opencode opens on Qwen4 35B-A3B on a Spot GPU |
 | Student / researcher | Has AWS credits that expire | The same, spending credits instead of paying a hosted API |
 | Small team (2–5 people) | Wants a private shared model without running Kubernetes | `vramless team create`, then each member runs `vramless team join` |
 | Larger team on EKS | Already pays for a cluster; needs several GPUs | `vramless cluster install` into the existing cluster |
@@ -140,6 +140,7 @@ The diagrams have the visual version: networking, components and flow.
 | D13 | Licence is Apache-2.0 | Permissive, with a patent grant | MIT, AGPL |
 | D14 | ca-central-1, Qwen4 35B-A3B FP8 on g7e.2xlarge, full 1M context with an NVFP4 KV cache | It is the user's region; one 96 GB GPU holds the weights and 1M-token sessions | g6e.xlarge (not in the region, and 48 GB leaves no room for long context), g6e.12xlarge (not in the region, 4× the GPUs) |
 | D15 | g7e.2xlarge is the smallest instance for FP8 in ca-central-1 | The only single GPUs offered there are 24 GB (L4, A10G) and 96 GB (RTX PRO 6000). FP8 needs about 50 GB for a 1M session. The 4× L4 g6.12xlarge would fit, but costs more ($5.11/h on-demand, Spot at the same price today) than g7e.2xlarge ($5.08/h on-demand, $2.02/h Spot) | g6.12xlarge, g5.12xlarge |
+| D16 | Four everyday commands (`init`, `up`, `down`, `status`), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode | New users shouldn't need to read docs or set variables, and `down` alone never deletes anything | A command per action (`wake`, `sleep`, `code`, `doctor`, `opencode configure`), a full-screen terminal UI, exporting the key by hand, keeping the key in a file |
 
 ---
 
@@ -150,7 +151,7 @@ The diagrams have the visual version: networking, components and flow.
 - There is no SSH and no open port except 443, which only your /32 can reach. IMDSv2 is required.
 - The API key is stored in SSM as a SecureString. opencode's config reads it from an environment variable and never stores it.
 - IAM roles are scoped to resources tagged `vramless:stack=<stack>`.
-- `vramless down` deletes everything it created. `--purge` also deletes the weights bucket.
+- `vramless down --remove` deletes everything it created except the weights bucket, and `--purge` deletes that too. `vramless down` alone only turns the GPU off.
 
 ---
 
@@ -176,7 +177,7 @@ Every money cap in PLAN.md is a stop-and-check limit. No dollar figure appears i
 |---|---|
 | GPU Spot quota is denied or slow | Request it before coding starts. All work up to the GPU PR runs without a GPU. Also ask for on-demand G quota. |
 | Little Spot capacity for g7e in ca-central-1 | Allow several instance sizes, use all AZs, fall back to Bedrock, and document an alternative region |
-| Cold starts are too long for interactive use | Fallback while the GPU warms up, a pre-baked AMI, weights streamed from S3, and `vramless wake` |
+| Cold starts are too long for interactive use | Fallback while the GPU warms up, a pre-baked AMI, weights streamed from S3, and `vramless up` starting the GPU before the first request |
 | Qwen4 needs a nightly vLLM | Pin the image digest and record it in the catalog |
 | opencode's config schema changes | Detect the opencode version, merge instead of overwriting, and keep a backup |
 | Tool-call parsing differs between models | The parser is pinned per catalog entry, and a conformance suite gates promotion |
