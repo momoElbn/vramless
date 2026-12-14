@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -28,7 +29,8 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load), newServeCmd(models.Load, new(net.ListenConfig).Listen))
+	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load), newServeCmd(models.Load, new(net.ListenConfig).Listen),
+		newCostCmd(models.Load, time.Now))
 	return root
 }
 

@@ -1,0 +1,29 @@
+{
+  "stack": "dev",
+  "since": "2026-12-14T09:00:00Z",
+  "until": "2026-12-16T01:00:00Z",
+  "by": "",
+  "prices": {
+    "fallback": "test-fallback",
+    "price_in_per_1m": 1,
+    "price_out_per_1m": 2
+  },
+  "groups": [],
+  "total": {
+    "requests": 7,
+    "failed": 2,
+    "gpu_requests": 3,
+    "bedrock_requests": 2,
+    "prompt_tokens": 1257100,
+    "completion_tokens": 601010,
+    "bedrock_prompt_tokens": 1250000,
+    "bedrock_completion_tokens": 600000,
+    "bedrock_cost_usd": 2.45
+  },
+  "gpu": {
+    "hours": 27,
+    "cost_usd": 33.75,
+    "unpriced_hours": 0
+  },
+  "total_cost_usd": 36.2
+}

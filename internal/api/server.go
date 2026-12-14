@@ -16,8 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/router"
+	"github.com/momoElbn/vramless/internal/telemetry"
 )
 
 // Response headers (PLAN.md, Contracts: Gateway HTTP API).
@@ -59,6 +63,16 @@ type Config struct {
 	// SessionGap starts a new session after this long without requests.
 	// Zero means DefaultSessionGap.
 	SessionGap time.Duration
+	// Stack is the stack's name, recorded with each request.
+	Stack string
+	// Meter keeps a usage row for each completion request. Nil means none
+	// are kept.
+	Meter Recorder
+	// Metrics counts requests and serves GET /metrics. Nil means no
+	// metrics and no /metrics.
+	Metrics *telemetry.Metrics
+	// Tracer starts one span per completion request. Nil means no spans.
+	Tracer trace.Tracer
 }
 
 // Server is the gateway's HTTP handler.
@@ -70,6 +84,11 @@ type Server struct {
 	log      *slog.Logger
 	maxBytes int64
 	mux      *http.ServeMux
+
+	stack   string
+	meter   Recorder
+	metrics *telemetry.Metrics
+	tracer  trace.Tracer
 }
 
 // New returns a Server.
@@ -88,6 +107,13 @@ func New(cfg Config) (*Server, error) {
 		log:      cfg.Logger,
 		maxBytes: cfg.MaxRequestBytes,
 		mux:      http.NewServeMux(),
+		stack:    cfg.Stack,
+		meter:    cfg.Meter,
+		metrics:  cfg.Metrics,
+		tracer:   cfg.Tracer,
+	}
+	if s.tracer == nil {
+		s.tracer = telemetry.NoopTracer()
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -98,6 +124,11 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("/v1/chat/completions", allow(http.MethodPost, s.completion(backend.PathChatCompletions)))
 	s.mux.Handle("/v1/completions", allow(http.MethodPost, s.completion(backend.PathCompletions)))
 	s.mux.Handle("/v1/models", allow(http.MethodGet, s.listModels))
+	if s.metrics != nil {
+		// Not under /v1: Prometheus doesn't send the key, and the series
+		// hold counts, never prompts or keys.
+		s.mux.Handle("/metrics", allow(http.MethodGet, s.metrics.Handler().ServeHTTP))
+	}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, codeNotFound, fmt.Sprintf("no endpoint %s %s", r.Method, r.URL.Path))
 	})
@@ -134,7 +165,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // completion handles POST /v1/chat/completions and /v1/completions.
 func (s *Server) completion(path string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(HeaderSession, s.sessions.id(r))
+		ctx, span := s.tracer.Start(r.Context(), "vramless.completion", trace.WithSpanKind(trace.SpanKindServer),
+			trace.WithAttributes(attribute.String("http.request.method", r.Method), attribute.String("url.path", r.URL.Path)))
+		r = r.WithContext(ctx)
+		c := newCall(time.Now(), span)
+		if rec, ok := w.(*recorder); ok {
+			rec.call = c
+		}
+		defer s.finish(w, r, c)
+
+		c.session = s.sessions.id(r)
+		w.Header().Set(HeaderSession, c.session)
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxBytes))
 		if err != nil {
 			var tooBig *http.MaxBytesError
@@ -151,6 +192,7 @@ func (s *Server) completion(path string) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 			return
 		}
+		c.model, c.label, c.stream = req.Model, req.Model, req.Stream
 		annotate(w, slog.String("model", req.Model), slog.Bool("stream", req.Stream))
 
 		// While a streamed request waits for the GPU, a comment every 15 s
@@ -171,12 +213,17 @@ func (s *Server) completion(path string) http.HandlerFunc {
 		ans, err := s.router.Open(r.Context(), req, keepalive)
 		if err != nil {
 			if r.Context().Err() != nil {
+				c.status = statusClientGone
 				annotate(w, slog.String("outcome", "client went away"))
 				return
+			}
+			if errors.Is(err, router.ErrUnknownModel) {
+				c.label = modelUnknown
 			}
 			annotate(w, logError(err))
 			if committed {
 				status, code := routerErrorStatus(err)
+				c.status = status
 				_, _ = w.Write(streamErrorEvent(status, code, err.Error())) // best effort
 				_ = http.NewResponseController(w).Flush()
 				return
@@ -185,6 +232,7 @@ func (s *Server) completion(path string) http.HandlerFunc {
 			return
 		}
 		defer ans.Stream.Close()
+		c.backend, c.coldWait, c.fallback = ans.Backend, ans.ColdWait, ans.FallbackReason
 
 		attrs := []slog.Attr{slog.String("backend", ans.Backend), slog.Int64("cold_wait_ms", ans.ColdWait.Milliseconds())}
 		if ans.FallbackReason != "" {
@@ -197,7 +245,7 @@ func (s *Server) completion(path string) http.HandlerFunc {
 		}
 		w.Header().Set(prefix+HeaderBackend, ans.Backend)
 		w.Header().Set(prefix+HeaderColdWait, strconv.FormatInt(ans.ColdWait.Milliseconds(), 10))
-		relay(w, r, ans.First, ans.Stream, committed)
+		relay(w, r, ans.First, ans.Stream, committed, c)
 	}
 }
 
@@ -237,6 +285,7 @@ type recorder struct {
 	http.ResponseWriter
 	status int
 	attrs  []slog.Attr
+	call   *call // set by a completion handler
 }
 
 func (r *recorder) WriteHeader(code int) {

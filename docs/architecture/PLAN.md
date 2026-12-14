@@ -113,6 +113,7 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved.
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
+- `telemetry.otlp_endpoint` is the base URL of an OTLP/HTTP collector, such as `http://127.0.0.1:4318`; spans go to `<base>/v1/traces`. Empty (the default) turns tracing off.
 - The file is written atomically with mode 0600, in a directory with mode 0700.
 
 ### Model catalog `models/catalog.yaml`
@@ -179,7 +180,7 @@ Other rules:
 - Response headers: `X-Vramless-Backend: gpu|bedrock` and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
-- `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`).
+- `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`). Outside `/v1`, they need no key: Prometheus doesn't send one, and the series hold counts, never prompts or keys. The `/metrics` series are `vramless_requests_total{model,backend,status}` (`model` is `unknown` for a model the stack doesn't serve), `vramless_tokens_total{backend,type}`, `vramless_ttft_seconds{backend}` and `vramless_tokens_per_second{backend}` (histograms, streamed requests), `vramless_fallback_total{reason}` and `vramless_cold_wait_seconds` (histogram, requests that waited), plus the Go and process collectors.
 - A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
 - The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
 - `GET /v1/models` lists the stack's model by its catalog `served_name` (its `id` when it has none).
@@ -221,6 +222,15 @@ type StateSource interface {
 - The router sends a request to the GPU only when the state is READY. COLD, WARMING and DRAINING follow the cold policy; only COLD triggers a `Wake`, at most once until the state leaves COLD. A `fallback` policy without a fallback backend answers like `error`.
 - Retry on the fallback happens only before the first part of the answer reached the client, and only for failures the fallback can fix: no connection, a broken or empty answer, HTTP 5xx or 429. Other 4xx (including the agent refusing the gateway's key) are answered as they are.
 - Overflow: with a fallback, a request that finds `max_concurrency` requests in flight on the GPU goes to the fallback. Without one, the GPU takes it (vLLM queues it).
+
+### Usage meter (`internal/meter`)
+
+SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA user_version`. Times are Unix milliseconds. The gateway writes one `requests` row when each completion request ends, after the answer was sent; a failure to write it is logged and never fails the request. Requests refused for their key, and other endpoints, leave no row.
+
+- `requests`: `ts` (when the request arrived), `stack`, `model` (as the client wrote it), `backend` (`gpu`, `bedrock`, or `none` when no backend answered), `prompt_tokens` and `completion_tokens` (what the backend reported in its `usage`; 0 when it reported none, such as a client that cut the stream before the final usage event), `ttft_ms` (to the first generated token of a streamed answer, to the first byte of a non-streamed one; NULL when no answer started), `duration_ms`, `status`, `session_id`, `cold_wait_ms`.
+- `status` is how the request ended: the status line, except 499 for a client that left and 502 (or 503 for `wait_timeout`) for an answer that broke after the status line went out.
+- `uptime`: `stack`, `instance_id`, `type`, `az`, `start`, `end` (NULL while running), `spot_price` (USD per hour, NULL when unknown). `stack` is not in the first draft of the table: one database serves every stack, and a cost report is per stack. Written from Phase 8.
+- `vramless cost --json` prints a `meter.Report`; its fields are pinned by golden files in `cmd/vramless/testdata/` and `internal/meter/testdata/`. A price the catalog lacks gives a `null` cost, never 0. GPU cost covers the whole span, not each group; Phase 11 attributes it to sessions.
 
 ### Agent API (on the instance, behind TLS)
 
@@ -376,11 +386,11 @@ These steps can't be done by an agent and some take days, so do them first:
   - OTel tracing with an OTLP exporter, off by default, one span per request.
 
 **Done when**
-- [ ] Tests:
+- [x] Tests:
   - usage rows are written for streamed and non-streamed requests and for errors;
   - session grouping;
   - `vramless cost --json` output is stable (golden file).
-- [ ] `/metrics` exposes the listed series (test scrapes them).
+- [x] `/metrics` exposes the listed series (test scrapes them).
 
 **Cost cap:** $0.
 

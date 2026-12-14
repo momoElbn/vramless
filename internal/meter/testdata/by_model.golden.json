@@ -1,0 +1,72 @@
+{
+  "stack": "dev",
+  "since": "2026-12-14T09:00:00Z",
+  "until": "2026-12-16T01:00:00Z",
+  "by": "model",
+  "prices": {
+    "fallback": "test-fallback",
+    "price_in_per_1m": 1,
+    "price_out_per_1m": 2
+  },
+  "groups": [
+    {
+      "key": "(none)",
+      "first": "2026-12-15T01:01:00Z",
+      "last": "2026-12-15T01:01:00Z",
+      "requests": 1,
+      "failed": 1,
+      "gpu_requests": 0,
+      "bedrock_requests": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "bedrock_prompt_tokens": 0,
+      "bedrock_completion_tokens": 0,
+      "bedrock_cost_usd": 0
+    },
+    {
+      "key": "dev-tiny",
+      "first": "2026-12-15T00:05:00Z",
+      "last": "2026-12-15T00:05:00Z",
+      "requests": 1,
+      "failed": 0,
+      "gpu_requests": 1,
+      "bedrock_requests": 0,
+      "prompt_tokens": 100,
+      "completion_tokens": 10,
+      "bedrock_prompt_tokens": 0,
+      "bedrock_completion_tokens": 0,
+      "bedrock_cost_usd": 0
+    },
+    {
+      "key": "qwen4-35b",
+      "first": "2026-12-14T09:00:00Z",
+      "last": "2026-12-15T01:00:00Z",
+      "requests": 5,
+      "failed": 1,
+      "gpu_requests": 2,
+      "bedrock_requests": 2,
+      "prompt_tokens": 1257000,
+      "completion_tokens": 601000,
+      "bedrock_prompt_tokens": 1250000,
+      "bedrock_completion_tokens": 600000,
+      "bedrock_cost_usd": 2.45
+    }
+  ],
+  "total": {
+    "requests": 7,
+    "failed": 2,
+    "gpu_requests": 3,
+    "bedrock_requests": 2,
+    "prompt_tokens": 1257100,
+    "completion_tokens": 601010,
+    "bedrock_prompt_tokens": 1250000,
+    "bedrock_completion_tokens": 600000,
+    "bedrock_cost_usd": 2.45
+  },
+  "gpu": {
+    "hours": 27,
+    "cost_usd": 33.75,
+    "unpriced_hours": 0
+  },
+  "total_cost_usd": 36.2
+}
