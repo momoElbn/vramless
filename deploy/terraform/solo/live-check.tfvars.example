@@ -4,8 +4,10 @@
 #
 #   cp live-check.tfvars.example live-check.tfvars
 #   terraform init
-#   terraform apply -var-file=live-check.tfvars
-#   terraform destroy -var-file=live-check.tfvars
+#   terraform apply "-var-file=live-check.tfvars"
+#   terraform destroy "-var-file=live-check.tfvars"
+#
+# Keep the quotes: Windows PowerShell splits the unquoted form at the dot.
 
 stack            = "dev"
 region           = "ca-central-1"
