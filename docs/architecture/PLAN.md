@@ -275,7 +275,28 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 - Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`.
 - SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256` (the agent's certificate: SHA-256 of its DER encoding in lowercase hex; `--backend-cert-sha256` also accepts upper case and colons).
-- Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack`.
+- Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack` where the service supports it (Auto Scaling, SSM, EC2); S3 objects and log streams are scoped by ARN.
+- Per stack, `vramless-<stack>-gpu` names the security group, launch template, Auto Scaling group, instance role and profile, and log group.
+- The agent binary is at `agent/<version>/vramless-agent` in the bucket, which the instance can read and not write; mirrored weights are under `models/<repo>/<revision>/`.
+
+### Terraform module (`deploy/terraform/solo`)
+
+A root module: the CLI applies it with its own state, one per stack. It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
+
+- **Inputs, required:** `stack`, `vramless_version` (the tag), `client_cidr` (a `/32`), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `vllm_image` (pinned by digest), `vllm_args`.
+- **Inputs, with defaults:** `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`.
+- **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`.
+- `vllm_args` is everything after `vllm serve` except `--host` and `--port`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `vllm_args`.
+- The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
+- Terraform creates the `cert-sha256` parameter (value `unset` until the agent writes it). The CLI, not Terraform, creates `api-key`, with the stack's tags, so the key never enters the state; `--remove` deletes it.
+- Applying again never changes the group's desired capacity.
+
+### On the instance
+
+User data installs Docker if the AMI lacks it, downloads the agent to `/usr/local/bin/vramless-agent`, and writes two systemd units. If it fails, or the agent keeps crashing (5 starts in 300 s), the instance sets its own group to 0.
+
+- `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`.
+- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`).
 
 ### opencode provider block
 
@@ -479,7 +500,7 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Done when**
 - [ ] `terraform fmt -check`, `terraform validate`, tflint and checkov pass in CI (skips justified inline).
-- [ ] `terraform plan` against a mock provider config, or a plan-only test, shows no NAT gateway, no load balancer and no EIP (test asserts on the plan JSON).
+- [x] `terraform plan` against a mock provider config, or a plan-only test, shows no NAT gateway, no load balancer and no EIP (test asserts on the plan JSON).
 
 **🟠 Live check:** `terraform apply` with `desired=0` in ca-central-1, check the resources in the console, then `destroy`. Cost about $0.
 

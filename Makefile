@@ -15,6 +15,13 @@ LDFLAGS := $(if $(VERSION),-X $(MODULE)/internal/version.Version=$(VERSION))
 GOLANGCI_LINT_VERSION := v2.16.0
 GOLANGCI_LINT := $(BIN)/tools/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 
+# Terraform tools for tf-lint and tf-test. CI pins their versions (ci.yml).
+TERRAFORM ?= terraform
+TFLINT    ?= tflint
+CHECKOV   ?= checkov
+TF_SOLO   := deploy/terraform/solo
+TFLINT_CONFIG := $(CURDIR)/deploy/terraform/.tflint.hcl
+
 # Regions checked by cloud-leaks. "all" checks every enabled region.
 REGIONS ?= ca-central-1
 
@@ -24,7 +31,7 @@ define arch_copy
 { printf '<!-- Copy of %s at the repository root. Edit that file, then run `make docs`. -->\n\n' "$(1)"; cat "$(1)"; }
 endef
 
-.PHONY: build lint test e2e-local bench-overhead cloud-leaks docs docs-check
+.PHONY: build lint test tf-lint tf-test e2e-local bench-overhead cloud-leaks docs docs-check
 
 ## build: build bin/vramless and bin/vramless-agent (static, no CGO)
 build:
@@ -39,6 +46,20 @@ lint: docs-check $(GOLANGCI_LINT)
 ## test: unit tests with the race detector
 test:
 	go test -race ./...
+
+## tf-lint: terraform fmt and validate, tflint, checkov and shellcheck on the Terraform module
+tf-lint:
+	$(TERRAFORM) fmt -check -recursive -diff deploy/terraform
+	$(TERRAFORM) -chdir=$(TF_SOLO) init -backend=false -input=false -lockfile=readonly
+	$(TERRAFORM) -chdir=$(TF_SOLO) validate
+	$(TFLINT) --init --config=$(TFLINT_CONFIG)
+	$(TFLINT) --chdir=$(TF_SOLO) --config=$(TFLINT_CONFIG)
+	$(CHECKOV) --directory $(TF_SOLO) --framework terraform --compact --quiet
+	shellcheck $(TF_SOLO)/files/*.sh
+
+## tf-test: plan the Terraform module against a fake AWS and check the plan (no account needed)
+tf-test:
+	VRAMLESS_TF_TEST=1 VRAMLESS_TERRAFORM=$(TERRAFORM) go test -count=1 ./test/terraform/
 
 ## e2e-local: gateway + opencode config against a local CPU model (starts deploy/dev/docker-compose.yml; E2E_BACKEND_URL uses your own server)
 e2e-local:

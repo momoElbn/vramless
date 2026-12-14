@@ -1,0 +1,39 @@
+#!/bin/bash
+# Vramless instance boot, rendered by deploy/terraform/solo. Its output is in
+# /var/log/cloud-init-output.log.
+set -Eeuo pipefail
+
+export AWS_DEFAULT_REGION='${region}'
+
+# Without the agent nothing turns the instance off, so a failed boot does it.
+on_error() {
+  echo "vramless: boot failed at line $1; setting the group to 0" >&2
+  aws autoscaling set-desired-capacity --auto-scaling-group-name '${asg_name}' --desired-capacity 0
+}
+trap 'on_error $LINENO' ERR
+
+command -v docker >/dev/null || dnf install -y docker # the GPU AMI has it already
+systemctl enable --now docker
+
+agent=/usr/local/bin/vramless-agent
+source_url='${agent_source}'
+case $source_url in
+  s3://*) aws s3 cp --only-show-errors "$source_url" "$agent" ;;
+  *) curl --fail --silent --show-error --location --proto '=https' --retry 5 --output "$agent" "$source_url" ;;
+esac
+%{ if agent_sha256 != "" ~}
+echo "${agent_sha256}  $agent" | sha256sum --check --strict -
+%{ endif ~}
+chmod 0755 "$agent"
+
+install -d -m 0755 /etc/vramless
+%{ for path, content in files ~}
+echo '${content}' | base64 --decode >'${path}'
+%{ endfor ~}
+chmod 0755 /usr/local/bin/vramless-vllm
+
+systemctl daemon-reload
+systemctl enable --now vramless-agent.service
+# Waits for the agent's weights-ready file, so don't block on it.
+systemctl enable vramless-vllm.service
+systemctl start --no-block vramless-vllm.service

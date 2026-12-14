@@ -1,0 +1,7 @@
+[Unit]
+Description=Turn the Vramless instance off: its agent can't run
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/vramless/boot.env
+ExecStart=/usr/bin/env aws autoscaling set-desired-capacity --region ${VRAMLESS_REGION} --auto-scaling-group-name ${VRAMLESS_ASG} --desired-capacity 0

@@ -33,6 +33,8 @@ Needs Go (the version in `go.mod`), `make` and `shellcheck`. The scripts also ne
 make build        # bin/vramless and bin/vramless-agent
 make lint         # golangci-lint (installed into bin/tools on first run), shellcheck, docs copies
 make test         # go test -race ./...
+make tf-lint      # terraform fmt and validate, tflint, checkov (needs Terraform, tflint and checkov)
+make tf-test      # plans the Terraform module against a fake AWS; no account needed
 make cloud-leaks  # lists AWS resources tagged vramless:managed=true (read-only)
 make e2e-local    # gateway + opencode config against a local CPU model (Docker; see below)
 make bench-overhead  # what the gateway adds, measured with the mock backend
