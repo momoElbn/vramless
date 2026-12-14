@@ -191,6 +191,7 @@ func TestClientDisconnectBeforeAnswer(t *testing.T) {
 			errc <- err
 			return
 		}
+		authorize(req)
 		resp, err := http.DefaultClient.Do(req)
 		if err == nil {
 			_ = resp.Body.Close()
@@ -416,6 +417,7 @@ func TestNonStreamedBreakCutsConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	authorize(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

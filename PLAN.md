@@ -172,9 +172,11 @@ Other rules:
 ### Gateway HTTP API
 
 - `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
-- `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (from Phase 3).
-- Response headers: `X-Vramless-Backend: gpu|bedrock`, `X-Vramless-Cold-Wait-Ms`, `X-Vramless-Session`.
-- Errors use the OpenAI error JSON. A 503 includes `Retry-After`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
+- `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (code `invalid_api_key`, with `WWW-Authenticate: Bearer`) before anything else, `GET /v1/models` included (from Phase 3).
+- A request names the stack's model by its `served_name` or its catalog `id`. Any other model gets 404 (code `model_not_found`).
+- Response headers: `X-Vramless-Backend: gpu|bedrock` and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
+- Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
+- A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
 - `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`).
 - A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
 - The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
@@ -202,6 +204,21 @@ type Stream interface {
 
 - `Chat` returns `*backend.HTTPError` (status, Retry-After, body) when the backend answers with an error status before any of the answer, and `backend.ErrNotImplemented` from the Bedrock stub until Phase 10. Cancelling `ctx` stops the upstream request.
 - `vllm` takes the OpenAI base URL ending in `/v1` (`--backend-url`), sends `VRAMLESS_API_KEY` as the bearer key (never over plain HTTP to another host), and checks health with `GET <base>/models`. With a pinned certificate, `VerifyPeerCertificate` accepts only that certificate (`VerifyConnection` checks it again, so a resumed session can't skip it) and no CA chain is checked.
+
+### Backend state and routing (`internal/wake`, `internal/router`)
+
+```go
+type State int // Cold, Warming, Ready, Draining
+type StateSource interface {
+    State() State
+    Wake(ctx context.Context) error      // asks for the GPU to start; returns once asked, not once ready
+    Subscribe() (<-chan State, func())   // every new state in order (oldest dropped past 16 unread); func ends it
+}
+```
+
+- The router sends a request to the GPU only when the state is READY. COLD, WARMING and DRAINING follow the cold policy; only COLD triggers a `Wake`, at most once until the state leaves COLD. A `fallback` policy without a fallback backend answers like `error`.
+- Retry on the fallback happens only before the first part of the answer reached the client, and only for failures the fallback can fix: no connection, a broken or empty answer, HTTP 5xx or 429. Other 4xx (including the agent refusing the gateway's key) are answered as they are.
+- Overflow: with a fallback, a request that finds `max_concurrency` requests in flight on the GPU goes to the fallback. Without one, the GPU takes it (vLLM queues it).
 
 ### Agent API (on the instance, behind TLS)
 
@@ -331,10 +348,11 @@ These steps can't be done by an agent and some take days, so do them first:
   - if a stream breaks **before** the first token it retries on the fallback; **after** the first token it sends an error event and closes;
   - sends overflow to the fallback when `inflight >= max_concurrency` (if enabled).
 - Response headers from the contract.
+- `vramless serve` refuses to start without `VRAMLESS_API_KEY`. Until Phase 8 it treats `--backend-url` as always READY (`wake.Static`), and until Phase 10 it has no fallback backend, because the Bedrock stub would turn every overflow or retry into a 501.
 
 **Done when**
-- [ ] One test per branch of the flow view, listed in `docs/flow-tests.md`: missing or wrong key (401), warm path, cold+wait, cold+error, cold+fallback, draining, break before first token, break after first token, overload, and one wake for N concurrent cold requests.
-- [ ] Race detector is clean under 100 concurrent cold requests.
+- [x] One test per branch of the flow view, listed in `docs/flow-tests.md`: missing or wrong key (401), warm path, cold+wait, cold+error, cold+fallback, draining, break before first token, break after first token, overload, and one wake for N concurrent cold requests.
+- [x] Race detector is clean under 100 concurrent cold requests.
 
 **Cost cap:** $0.
 

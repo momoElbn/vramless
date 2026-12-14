@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,15 +21,18 @@ import (
 	"github.com/momoElbn/vramless/models"
 )
 
-// isolate points the config at an empty home directory and clears the
-// environment variables serve reads.
+// testKey is the API key isolate sets.
+const testKey = "test-key"
+
+// isolate points the config at an empty home directory, clears the
+// environment variables serve reads and sets the API key to testKey.
 func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("VRAMLESS_STACK", "")
 	t.Setenv("VRAMLESS_REGION", "")
-	t.Setenv(envAPIKey, "")
+	t.Setenv(envAPIKey, testKey)
 	return home
 }
 
@@ -54,14 +59,18 @@ func localListen(addrs chan<- string) listenFunc {
 	}
 }
 
-// fetch makes a request and returns the response body, read and closed.
-func fetch(t *testing.T, method, url, body string) string {
+// fetch makes a request with the given API key (none when empty) and
+// returns the response body, read and closed.
+func fetch(t *testing.T, key, method, url, body string) string {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
@@ -87,8 +96,9 @@ func runServe(t *testing.T, ctx context.Context, listen listenFunc, args ...stri
 
 func TestServeForwardsToBackend(t *testing.T) {
 	isolate(t)
-	t.Setenv(envAPIKey, "test-key")
+	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
 		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
 			t.Errorf("backend got Authorization %q", got)
 		}
@@ -118,12 +128,24 @@ func TestServeForwardsToBackend(t *testing.T) {
 	}
 	base := "http://" + addr + "/v1"
 
-	if body := fetch(t, http.MethodGet, base+"/models", ""); !strings.Contains(body, `"id":"vramless/qwen4-35b"`) {
+	if body := fetch(t, testKey, http.MethodGet, base+"/models", ""); !strings.Contains(body, `"id":"vramless/qwen4-35b"`) {
 		t.Errorf("GET /v1/models = %s, want the default stack's model", body)
 	}
-	body := fetch(t, http.MethodPost, base+"/chat/completions", `{"model":"vramless/qwen4-35b","stream":true}`)
-	if body != "data: {\"choices\":[]}\n\ndata: [DONE]\n\n" {
-		t.Errorf("stream = %q", body)
+	// The served name and the catalog ID both reach the backend.
+	for _, model := range []string{"vramless/qwen4-35b", "qwen4-35b"} {
+		body := fetch(t, testKey, http.MethodPost, base+"/chat/completions", `{"model":"`+model+`","stream":true}`)
+		if body != "data: {\"choices\":[]}\n\ndata: [DONE]\n\n" {
+			t.Errorf("%s: stream = %q", model, body)
+		}
+	}
+	// Without the key, or with another one, nothing reaches the backend.
+	for _, key := range []string{"", "wrong"} {
+		if body := fetch(t, key, http.MethodPost, base+"/chat/completions", `{"model":"qwen4-35b"}`); !strings.Contains(body, "invalid_api_key") {
+			t.Errorf("key %q: %s, want a 401 error", key, body)
+		}
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("the backend got %d requests, want 2: requests without the key must not reach it", n)
 	}
 
 	cancel()
@@ -186,6 +208,19 @@ func TestServeErrors(t *testing.T) {
 	}
 }
 
+func TestServeNeedsAPIKey(t *testing.T) {
+	isolate(t)
+	t.Setenv(envAPIKey, "")
+	never := func(context.Context, string, string) (net.Listener, error) {
+		t.Error("listen called")
+		return nil, errors.New("unexpected")
+	}
+	_, err := runServe(t, context.Background(), never, "--backend-url", "http://127.0.0.1:1/v1")
+	if err == nil || !strings.Contains(err.Error(), "VRAMLESS_API_KEY") {
+		t.Errorf("serve without a key = %v", err)
+	}
+}
+
 func TestServeUnknownStack(t *testing.T) {
 	isolate(t)
 	t.Setenv("VRAMLESS_STACK", "prod")
@@ -195,20 +230,27 @@ func TestServeUnknownStack(t *testing.T) {
 	}
 }
 
-func TestServedName(t *testing.T) {
+func TestFindModel(t *testing.T) {
 	c := &catalog.Catalog{Models: []catalog.Model{
 		{ID: "big", ServedName: "vramless/big"},
 		{ID: "small"},
 	}}
 	load := func() (*catalog.Catalog, error) { return c, nil }
-	for id, want := range map[string]string{"big": "vramless/big", "small": "small"} {
-		if got, err := servedName(load, id); err != nil || got != want {
-			t.Errorf("servedName(%q) = %q, %v; want %q", id, got, err, want)
+	for id, want := range map[string][]string{"big": {"vramless/big", "big"}, "small": {"small"}} {
+		m, err := findModel(load, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := modelNames(m); !slices.Equal(got, want) || servedName(m) != want[0] {
+			t.Errorf("%s: names %q, served %q; want %q", id, got, servedName(m), want)
 		}
 	}
+	if _, err := findModel(load, "nope"); err == nil {
+		t.Error("findModel found a model that isn't there")
+	}
 	boom := errors.New("bad catalog")
-	if _, err := servedName(func() (*catalog.Catalog, error) { return nil, boom }, "big"); !errors.Is(err, boom) {
-		t.Errorf("servedName with a broken catalog = %v", err)
+	if _, err := findModel(func() (*catalog.Catalog, error) { return nil, boom }, "big"); !errors.Is(err, boom) {
+		t.Errorf("findModel with a broken catalog = %v", err)
 	}
 }
 

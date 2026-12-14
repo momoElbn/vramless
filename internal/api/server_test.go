@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/momoElbn/vramless/internal/auth"
 	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/bedrock"
 	"github.com/momoElbn/vramless/internal/backend/mock"
@@ -40,9 +41,17 @@ func decodeError(t *testing.T, r reply, status int) apiError {
 	return e.Error
 }
 
-func TestNewNeedsBackend(t *testing.T) {
-	if _, err := New(Config{}); err == nil {
-		t.Error("New without a backend succeeded")
+func TestNewNeedsRouterAndAuth(t *testing.T) {
+	key, err := auth.NewSolo(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := testRouter(t, mock.New(mock.Config{}))
+	if _, err := New(Config{Auth: key}); err == nil {
+		t.Error("New without a router succeeded")
+	}
+	if _, err := New(Config{Router: rt}); err == nil {
+		t.Error("New without an authenticator succeeded")
 	}
 }
 
@@ -232,11 +241,15 @@ func TestLogLeavesOutBackendErrorBody(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	s, err := New(Config{Backend: mock.New(mock.Config{})})
+	key, err := auth.NewSolo(testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.maxBytes != DefaultMaxRequestBytes || s.log == nil {
+	s, err := New(Config{Router: testRouter(t, mock.New(mock.Config{})), Auth: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.maxBytes != DefaultMaxRequestBytes || s.log == nil || s.sessions.gap != DefaultSessionGap {
 		t.Errorf("defaults not applied: maxBytes %d, log %v", s.maxBytes, s.log)
 	}
 }

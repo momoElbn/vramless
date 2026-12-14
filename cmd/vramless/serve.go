@@ -15,12 +15,16 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/api"
+	"github.com/momoElbn/vramless/internal/auth"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
+	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/router"
+	"github.com/momoElbn/vramless/internal/wake"
 )
 
-// envAPIKey holds the key sent to the backend. It is never written to a
-// file or log.
+// envAPIKey holds the stack's API key: clients must send it, and the
+// gateway sends it to the backend. It is never written to a file or log.
 const envAPIKey = "VRAMLESS_API_KEY" //nolint:gosec // G101: the variable's name, not a credential
 
 // shutdownGrace is how long in-flight requests get to finish on Ctrl-C.
@@ -38,13 +42,22 @@ func newServeCmd(load catalogLoader, listen listenFunc) *cobra.Command {
 		Long: `Run the OpenAI-compatible gateway in the foreground, on the current stack's
 gateway.listen address (127.0.0.1:4141 by default). Ctrl-C stops it.
 
-For now the gateway forwards every request to --backend-url, any
+VRAMLESS_API_KEY must be set. Every /v1/* request must send it as
+"Authorization: Bearer <key>", and the gateway sends it to the backend.
+
+For now the gateway forwards requests to --backend-url, any
 OpenAI-compatible base URL such as http://127.0.0.1:8000/v1 for a local
-vLLM. If VRAMLESS_API_KEY is set, it is sent to the backend as a bearer
-key. --backend-cert-sha256 pins the backend's TLS certificate (the SHA-256
-of its DER encoding, in hex) instead of checking it against CAs.`,
+vLLM, which it treats as always ready: there is no GPU to wake (Phase 8)
+and no Bedrock fallback (Phase 10) yet. --backend-cert-sha256 pins the
+backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
+instead of checking it against CAs.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			key := os.Getenv(envAPIKey)
+			clientAuth, err := auth.NewSolo(key)
+			if err != nil {
+				return fmt.Errorf("gateway: %w; without it any program or web page could use the gateway", err)
+			}
 			path, err := config.DefaultPath()
 			if err != nil {
 				return err
@@ -57,16 +70,38 @@ of its DER encoding, in hex) instead of checking it against CAs.`,
 			if err != nil {
 				return err
 			}
-			model, err := servedName(load, stack.Model)
+			model, err := findModel(load, stack.Model)
 			if err != nil {
 				return fmt.Errorf("stack %q: %w", stackName, err)
 			}
-			b, err := vllm.New(vllm.Config{BaseURL: backendURL, APIKey: os.Getenv(envAPIKey), CertSHA256: certSHA256})
+			b, err := vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256})
 			if err != nil {
 				return err
 			}
 			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			h, err := api.New(api.Config{Backend: b, Models: []string{model}, Logger: logger})
+			rt, err := router.New(router.Config{
+				GPU: b,
+				// No fallback until the Bedrock backend works (Phase 10):
+				// the stub would turn every overflow and retry into a 501.
+				Fallback:       nil,
+				States:         wake.Static(wake.Ready), // the backend is started by hand
+				Models:         modelNames(model),
+				ColdPolicy:     stack.ColdPolicy,
+				WaitTimeout:    time.Duration(stack.WaitTimeout),
+				MaxConcurrency: model.MaxConcurrency,
+				Logger:         logger,
+			})
+			if err != nil {
+				return err
+			}
+			defer rt.Close()
+			h, err := api.New(api.Config{
+				Router:     rt,
+				Auth:       clientAuth,
+				Models:     []string{servedName(model)},
+				Logger:     logger,
+				SessionGap: time.Duration(stack.SessionGap),
+			})
 			if err != nil {
 				return err
 			}
@@ -91,22 +126,36 @@ of its DER encoding, in hex) instead of checking it against CAs.`,
 	return cmd
 }
 
-// servedName returns the name the gateway lists for a catalog model: its
-// served_name, or its ID when it has none.
-func servedName(load catalogLoader, id string) (string, error) {
+// findModel returns the catalog model with the given ID.
+func findModel(load catalogLoader, id string) (catalog.Model, error) {
 	c, err := load()
 	if err != nil {
-		return "", err
+		return catalog.Model{}, err
 	}
 	for _, m := range c.Models {
 		if m.ID == id {
-			if m.ServedName != "" {
-				return m.ServedName, nil
-			}
-			return m.ID, nil
+			return m, nil
 		}
 	}
-	return "", fmt.Errorf("model %q is not in the catalog (vramless models list)", id)
+	return catalog.Model{}, fmt.Errorf("model %q is not in the catalog (vramless models list)", id)
+}
+
+// servedName returns the name the gateway lists for a catalog model: its
+// served_name, or its ID when it has none.
+func servedName(m catalog.Model) string {
+	if m.ServedName != "" {
+		return m.ServedName
+	}
+	return m.ID
+}
+
+// modelNames are the names a request may use for the model: its served
+// name first, then its catalog ID.
+func modelNames(m catalog.Model) []string {
+	if name := servedName(m); name != m.ID {
+		return []string{name, m.ID}
+	}
+	return []string{m.ID}
 }
 
 // serveHTTP serves h on ln until ctx ends, then gives in-flight requests
