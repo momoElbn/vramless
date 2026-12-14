@@ -1,19 +1,42 @@
 // Package api is the gateway's OpenAI-compatible HTTP API (PLAN.md,
 // Contracts: Gateway HTTP API): POST /v1/chat/completions, POST
-// /v1/completions and GET /v1/models.
+// /v1/completions and GET /v1/models. Every /v1/* request needs the
+// client's key; completions go where the router sends them.
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/momoElbn/vramless/internal/backend"
+	"github.com/momoElbn/vramless/internal/router"
 )
+
+// Response headers (PLAN.md, Contracts: Gateway HTTP API).
+const (
+	HeaderBackend  = "X-Vramless-Backend"
+	HeaderColdWait = "X-Vramless-Cold-Wait-Ms"
+	HeaderSession  = "X-Vramless-Session"
+)
+
+// Router opens the answer to a completion request; *router.Router in the
+// gateway.
+type Router interface {
+	Open(ctx context.Context, req *backend.Request, keepalive func()) (*router.Answer, error)
+}
+
+// Authenticator checks the client's key; *auth.Solo in solo mode.
+type Authenticator interface {
+	Check(r *http.Request) error
+}
 
 // DefaultMaxRequestBytes bounds a request body when Config.MaxRequestBytes
 // is zero. It leaves room for a full 1M-token prompt with tool definitions.
@@ -21,8 +44,11 @@ const DefaultMaxRequestBytes = 64 << 20
 
 // Config is what the server needs.
 type Config struct {
-	// Backend answers completion requests.
-	Backend backend.Backend
+	// Router picks the backend for each completion request. Required.
+	Router Router
+	// Auth checks every /v1/* request. Required: the gateway never runs
+	// open.
+	Auth Authenticator
 	// Models are the model IDs that GET /v1/models lists.
 	Models []string
 	// Logger gets one line per request. Nil means slog.Default().
@@ -30,11 +56,16 @@ type Config struct {
 	// MaxRequestBytes bounds a request body. Zero means
 	// DefaultMaxRequestBytes.
 	MaxRequestBytes int64
+	// SessionGap starts a new session after this long without requests.
+	// Zero means DefaultSessionGap.
+	SessionGap time.Duration
 }
 
 // Server is the gateway's HTTP handler.
 type Server struct {
-	backend  backend.Backend
+	router   Router
+	auth     Authenticator
+	sessions *sessions
 	models   []string
 	log      *slog.Logger
 	maxBytes int64
@@ -43,11 +74,16 @@ type Server struct {
 
 // New returns a Server.
 func New(cfg Config) (*Server, error) {
-	if cfg.Backend == nil {
-		return nil, errors.New("api: no backend")
+	if cfg.Router == nil {
+		return nil, errors.New("api: no router")
+	}
+	if cfg.Auth == nil {
+		return nil, errors.New("api: no authenticator")
 	}
 	s := &Server{
-		backend:  cfg.Backend,
+		router:   cfg.Router,
+		auth:     cfg.Auth,
+		sessions: newSessions(cfg.SessionGap),
 		models:   append([]string(nil), cfg.Models...),
 		log:      cfg.Logger,
 		maxBytes: cfg.MaxRequestBytes,
@@ -82,12 +118,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}, rec.attrs...)
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 	}()
+	if r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/v1/") {
+		if err := s.auth.Check(r); err != nil {
+			// Before anything else: a request without the key reaches no
+			// backend and learns nothing about the gateway.
+			annotate(rec, slog.String("error", err.Error()))
+			rec.Header().Set("WWW-Authenticate", `Bearer realm="vramless"`)
+			writeError(rec, http.StatusUnauthorized, codeInvalidKey, err.Error())
+			return
+		}
+	}
 	s.mux.ServeHTTP(rec, r)
 }
 
 // completion handles POST /v1/chat/completions and /v1/completions.
 func (s *Server) completion(path string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(HeaderSession, s.sessions.id(r))
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxBytes))
 		if err != nil {
 			var tooBig *http.MaxBytesError
@@ -106,18 +153,51 @@ func (s *Server) completion(path string) http.HandlerFunc {
 		}
 		annotate(w, slog.String("model", req.Model), slog.Bool("stream", req.Stream))
 
-		st, err := s.backend.Chat(r.Context(), req)
+		// While a streamed request waits for the GPU, a comment every 15 s
+		// keeps the connection open. The first one sends the status line,
+		// so the headers known only later become trailers.
+		committed := false
+		keepalive := func() {
+			if !committed {
+				committed = true
+				h := w.Header()
+				h.Set("Content-Type", backend.ContentTypeEventStream)
+				h.Set("Cache-Control", "no-cache")
+				w.WriteHeader(http.StatusOK)
+			}
+			_, _ = io.WriteString(w, ": waiting for the GPU\n\n") // a failed write ends the request's context
+			_ = http.NewResponseController(w).Flush()
+		}
+		ans, err := s.router.Open(r.Context(), req, keepalive)
 		if err != nil {
 			if r.Context().Err() != nil {
 				annotate(w, slog.String("outcome", "client went away"))
 				return
 			}
 			annotate(w, logError(err))
-			writeBackendError(w, err)
+			if committed {
+				status, code := routerErrorStatus(err)
+				_, _ = w.Write(streamErrorEvent(status, code, err.Error())) // best effort
+				_ = http.NewResponseController(w).Flush()
+				return
+			}
+			writeRouterError(w, err)
 			return
 		}
-		defer st.Close()
-		relay(w, r, st)
+		defer ans.Stream.Close()
+
+		attrs := []slog.Attr{slog.String("backend", ans.Backend), slog.Int64("cold_wait_ms", ans.ColdWait.Milliseconds())}
+		if ans.FallbackReason != "" {
+			attrs = append(attrs, slog.String("fallback_reason", ans.FallbackReason))
+		}
+		annotate(w, attrs...)
+		prefix := ""
+		if committed {
+			prefix = http.TrailerPrefix
+		}
+		w.Header().Set(prefix+HeaderBackend, ans.Backend)
+		w.Header().Set(prefix+HeaderColdWait, strconv.FormatInt(ans.ColdWait.Milliseconds(), 10))
+		relay(w, r, ans.First, ans.Stream, committed)
 	}
 }
 

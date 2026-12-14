@@ -55,15 +55,35 @@ func TestFakeWakeErr(t *testing.T) {
 	}
 }
 
+func TestSubscriberGetsEveryChangeInOrder(t *testing.T) {
+	var b Broadcaster
+	ch, stop := b.Subscribe()
+	defer stop()
+	want := []State{Warming, Ready, Draining, Cold}
+	for _, s := range want {
+		b.Publish(s)
+	}
+	for _, w := range want {
+		if got := recv(t, ch); got != w {
+			t.Fatalf("got %v, want %v", got, w)
+		}
+	}
+}
+
 func TestSlowSubscriberGetsLatest(t *testing.T) {
 	var b Broadcaster
 	ch, stop := b.Subscribe()
 	defer stop()
-	b.Publish(Warming)
+	for range SubscribeBuffer + 5 {
+		b.Publish(Warming)
+	}
 	b.Publish(Ready)
-	b.Publish(Draining)
-	if got := recv(t, ch); got != Draining {
-		t.Fatalf("got %v, want the latest, DRAINING", got)
+	var last State
+	for range SubscribeBuffer {
+		last = recv(t, ch)
+	}
+	if last != Ready {
+		t.Fatalf("last state = %v, want the latest, READY", last)
 	}
 	select {
 	case s := <-ch:
@@ -94,4 +114,18 @@ func TestConcurrentPublish(t *testing.T) {
 		go func() { defer wg.Done(); _, stop := f.Subscribe(); stop() }()
 	}
 	wg.Wait()
+}
+
+func TestStatic(t *testing.T) {
+	s := Static(Ready)
+	ch, stop := s.Subscribe()
+	defer stop()
+	if s.State() != Ready || s.Wake(t.Context()) != nil || s.State() != Ready {
+		t.Fatal("Static changed or failed")
+	}
+	select {
+	case st := <-ch:
+		t.Fatalf("Static published %v", st)
+	default:
+	}
 }

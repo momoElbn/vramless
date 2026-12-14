@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/momoElbn/vramless/internal/backend"
+	"github.com/momoElbn/vramless/internal/router"
 )
 
 // retryAfter is the Retry-After sent with a 503 when the backend gave none.
@@ -24,6 +26,9 @@ const (
 	codeBackendAuth    = "backend_auth"
 	codeNotImplemented = "not_implemented"
 	codeStreamBroken   = "stream_broken"
+	codeInvalidKey     = "invalid_api_key"
+	codeModelNotFound  = "model_not_found"
+	codeGPUUnavailable = "gpu_unavailable"
 )
 
 // apiError is the OpenAI error object.
@@ -88,6 +93,41 @@ func writeErrorBody(w http.ResponseWriter, status int, retry string, body []byte
 	_, _ = w.Write(body) //nolint:gosec // G705: see above; the client may have gone, nothing else to do
 }
 
+// writeRouterError answers a request the router couldn't open an answer
+// for.
+func writeRouterError(w http.ResponseWriter, err error) {
+	var unavailable *router.UnavailableError
+	if errors.As(err, &unavailable) {
+		secs := int((unavailable.RetryAfter + time.Second - 1) / time.Second)
+		writeErrorBody(w, http.StatusServiceUnavailable, strconv.Itoa(max(secs, 1)),
+			append(errorJSON(http.StatusServiceUnavailable, codeGPUUnavailable, err.Error()), '\n'))
+		return
+	}
+	switch status, code := routerErrorStatus(err); code {
+	case codeModelNotFound, codeBackend:
+		writeError(w, status, code, err.Error())
+	default:
+		writeBackendError(w, err)
+	}
+}
+
+// routerErrorStatus returns the status and code for a router error; for a
+// backend's own error it returns 502 and "" (writeBackendError maps those).
+func routerErrorStatus(err error) (int, string) {
+	var unavailable *router.UnavailableError
+	var broken *router.BrokenError
+	switch {
+	case errors.As(err, &unavailable):
+		return http.StatusServiceUnavailable, codeGPUUnavailable
+	case errors.Is(err, router.ErrUnknownModel):
+		return http.StatusNotFound, codeModelNotFound
+	case errors.As(err, &broken):
+		return http.StatusBadGateway, codeBackend
+	default:
+		return http.StatusBadGateway, ""
+	}
+}
+
 // writeBackendError answers a request whose backend failed before sending
 // any of the answer.
 func writeBackendError(w http.ResponseWriter, err error) {
@@ -150,7 +190,10 @@ func isOpenAIError(body []byte) bool {
 
 // streamErrorEvent is the SSE event that ends a broken stream. [DONE] never
 // follows it.
-func streamErrorEvent(msg string) []byte {
-	ev := append([]byte("data: "), errorJSON(http.StatusBadGateway, codeStreamBroken, msg)...)
+func streamErrorEvent(status int, code, msg string) []byte {
+	if code == "" {
+		code = codeBackend
+	}
+	ev := append([]byte("data: "), errorJSON(status, code, msg)...)
 	return append(ev, "\n\n"...)
 }

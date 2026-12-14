@@ -11,14 +11,58 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/auth"
 	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
+	"github.com/momoElbn/vramless/internal/router"
+	"github.com/momoElbn/vramless/internal/wake"
 )
 
-// newGateway serves the API in front of b.
+// testKey is the client key every test gateway expects.
+const testKey = "test-key"
+
+// testModels are the model names test gateways serve.
+var testModels = []string{"m", "vramless/test"}
+
+// newGateway serves the API in front of b, on a GPU that is always ready.
 func newGateway(t *testing.T, b backend.Backend, edit ...func(*Config)) *httptest.Server {
 	t.Helper()
-	cfg := Config{Backend: b, Models: []string{"vramless/test"}, Logger: slog.New(slog.DiscardHandler)}
+	gw, _ := newRoutedGateway(t, router.Config{GPU: b, States: wake.Static(wake.Ready)}, edit...)
+	return gw
+}
+
+// testRouter returns a router in front of b, on a GPU that is always
+// ready.
+func testRouter(t *testing.T, b backend.Backend) *router.Router {
+	t.Helper()
+	rt, err := router.New(router.Config{GPU: b, States: wake.Static(wake.Ready), Models: testModels})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	return rt
+}
+
+// newRoutedGateway serves the API with a router built from rc. Unset
+// models and logger get the test defaults.
+func newRoutedGateway(t *testing.T, rc router.Config, edit ...func(*Config)) (*httptest.Server, *router.Router) {
+	t.Helper()
+	if rc.Models == nil {
+		rc.Models = testModels
+	}
+	if rc.Logger == nil {
+		rc.Logger = slog.New(slog.DiscardHandler)
+	}
+	rt, err := router.New(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	key, err := auth.NewSolo(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Router: rt, Auth: key, Models: []string{"vramless/test"}, Logger: slog.New(slog.DiscardHandler)}
 	for _, e := range edit {
 		e(&cfg)
 	}
@@ -28,7 +72,7 @@ func newGateway(t *testing.T, b backend.Backend, edit ...func(*Config)) *httptes
 	}
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, rt
 }
 
 // upstream is a fake OpenAI-compatible server for the vllm backend. Its
@@ -101,6 +145,7 @@ func send(t *testing.T, method, url, body string) reply {
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	authorize(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
@@ -112,6 +157,9 @@ func send(t *testing.T, method, url, body string) reply {
 	}
 	return reply{status: resp.StatusCode, header: resp.Header, body: string(b)}
 }
+
+// authorize adds the test key to req.
+func authorize(req *http.Request) { req.Header.Set("Authorization", "Bearer "+testKey) }
 
 func post(t *testing.T, url, body string) reply {
 	t.Helper()
@@ -135,6 +183,7 @@ func openStream(ctx context.Context, t *testing.T, url, body string) string {
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
+		authorize(req)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			got <- result{err: err}
