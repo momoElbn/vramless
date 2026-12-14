@@ -96,6 +96,9 @@ func TestInvalidFixtures(t *testing.T) {
 		"bad-status":          `model "big": status "beta"`,
 		"bad-instance-type":   `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
 		"fallback-named-off":  `fallback "off": use lowercase`,
+		// A model's token limits.
+		"context-without-max-output": `model "small": context 32768 and max_output 0: set both`,
+		"max-output-fills-context":   `model "small": context 4096 and max_output 4096: set both`,
 	}
 	files, err := filepath.Glob("testdata/invalid/*.yaml")
 	if err != nil {

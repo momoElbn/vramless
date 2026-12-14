@@ -1,0 +1,52 @@
+# A local CPU backend for development: vLLM serving the catalog's dev-tiny
+# model on 127.0.0.1:8000. `make e2e-local` starts it. It is not the
+# deployed stack: that image is pinned in models/catalog.yaml (Phase 8).
+#
+#   docker compose -f deploy/dev/docker-compose.yml up -d
+#   export VRAMLESS_API_KEY=$(openssl rand -hex 32)
+#   bin/vramless serve --backend-url http://127.0.0.1:8000/v1
+#
+# The image has amd64 and arm64 builds. If vLLM CPU doesn't run on your
+# machine, any OpenAI-compatible server works: see "Local end-to-end" in
+# README.md.
+
+name: vramless-dev
+
+services:
+  vllm:
+    # v0.35.0, pinned by the digest of its multi-arch manifest.
+    image: vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
+    # The image's entrypoint is `vllm serve`: the first argument is the model.
+    command:
+      - Qwen/Qwen2.5-Coder-1.5B-Instruct
+      - --revision
+      - 2e1fd397ee46e1388853d2af2c993145b0f1098a
+      # The gateway forwards the client's "model" as written, and the
+      # gateway names the stack's model by its catalog id.
+      - --served-model-name
+      - dev-tiny
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+      # The catalog's context for dev-tiny, which opencode is told about
+      # (go test ./models checks they match).
+      - --max-model-len
+      - "32768"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      # GiB of RAM for the KV cache, on top of the model's weights.
+      VLLM_CPU_KVCACHE_SPACE: "2"
+    ports:
+      - "127.0.0.1:8000:8000" # the gateway reaches it; nothing else on the network does
+    volumes:
+      - hf-cache:/root/.cache/huggingface # the weights download once
+    shm_size: 4gb
+    cap_add: [SYS_NICE]
+    security_opt: ["seccomp=unconfined"] # what vLLM's CPU docs ask for
+    restart: "no"
+
+volumes:
+  hf-cache:
