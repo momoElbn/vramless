@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-15",
+  "what": "Phase 9 live checks 1 to 3: the first GPU boots of qwen4-35b and an opencode session on this repository",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "qwen4-35b",
+  "hf_repo": "Qwen/Qwen4-35B-A3B-FP8",
+  "revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+  "vllm_image": "vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286",
+  "vramless_commits": {
+    "weights_copy": "6e9d0fe",
+    "boot_1": "80bb5df (the copy-instance fix)",
+    "boot_2_and_session": "806b666, with the measured context of ee0384b"
+  },
+  "weights_copy": {
+    "source": "the `Model weights copied` step of `vramless up`, as printed",
+    "instance_type": "m7i.xlarge",
+    "az": "ca-central-1b",
+    "duration_s": 805,
+    "note": "Qwen/Qwen4-35B-A3B-FP8 from Hugging Face into the models bucket, on the first up of the stack"
+  },
+  "boots": [
+    {
+      "source": "the gateway's `GPU state` log line when the GPU turned READY (boot_s: seconds after the instance's launch)",
+      "instance_id": "i-0929045a07ef2b8b1",
+      "instance_type": "g7e.4xlarge",
+      "az": "ca-central-1a",
+      "max_model_len": "auto",
+      "boot_s": {"agent": 106.7, "image": 201.5, "weights": 106.8, "ready": 550.8}
+    },
+    {
+      "source": "the gateway's `GPU state` log line when the GPU turned READY (boot_s: seconds after the instance's launch)",
+      "instance_id": "i-038b43cf7609195cf",
+      "instance_type": "g7e.4xlarge",
+      "az": "ca-central-1a",
+      "max_model_len": 1048576,
+      "boot_s": {"agent": 105.8, "image": 200.3, "weights": 105.9, "ready": 549.9}
+    }
+  ],
+  "opencode_session": {
+    "source": "opencode's own line under each answer (agent · model · duration · tokens per second), copied as shown. opencode computes these figures itself; what it counts in the tokens per second (output and thinking tokens, over which interval) isn't documented here. Not measured by a vramless benchmark: Phase 13 does that.",
+    "opencode_version": "2.5.1",
+    "instance_id": "i-038b43cf7609195cf",
+    "instance_type": "g7e.4xlarge",
+    "context_window": 1048576,
+    "context_used_at_end": 176467,
+    "answers": [
+      {"task": "What is this repo for, and how does a request get from opencode to the GPU?", "agent": "build", "duration_s": 10.0, "tokens_per_s": 232.1, "result": "accurate summary of VRAMLESS.md and the request flow; read files and ran commands through tool calls"},
+      {"task": "Write table-driven tests for thousands in cmd/vramless/up.go and run them.", "agent": "build", "duration_s": 133, "tokens_per_s": 241.3, "result": "tests added and passing, lint clean; found that thousands(-123456) gives \"-,123,456\""},
+      {"task": "Add a --json flag to vramless status that prints the same information as JSON, with a test.", "agent": "build", "variant": "high", "duration_s": 274, "tokens_per_s": 249.2, "result": "flag, tests and the PLAN.md contract line added; make lint and go test -race pass"},
+      {"task": "Split the polling loop of mirrorWeights in cmd/vramless/up.go into a helper without changing behaviour, and run go test ./cmd/vramless.", "agent": "build", "duration_s": 65, "tokens_per_s": 239.0, "result": "helper extracted, behaviour unchanged, tests and lint pass; its summary overstated the diff size"}
+    ],
+    "checked_afterwards": "go build ./..., go vet ./cmd/vramless, go test -race ./cmd/vramless and make lint all pass on the session's working copy"
+  }
+}

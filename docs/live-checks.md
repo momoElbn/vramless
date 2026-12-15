@@ -211,3 +211,24 @@ Findings, and what happened to them:
 - After the network switch, a request in flight hung until the client gave up, and the next one failed with 502 (`can't assign requested address`, from a pooled connection bound to the old address); the one after that worked. **Changed afterwards, with unit tests and not yet run on AWS:** the gateway drops its idle backend connections when it moves the security group rule and after any connection error to the instance, and its connections to the instance send keep-alive probes, so a dead one fails within about half a minute. A request that is in flight when the network goes still fails, and the client has to ask again.
 - The gateway service uses the SSO profile, so once the SSO session expires (overnight) it can't read the group or wake the GPU; its log shows 403s. `status` reports the expired session. Not changed.
 - The first copy of the weights printed nothing until each file was done, so a slow download looked stuck. **Changed afterwards, with unit tests and not yet seen on AWS:** the agent reports the bytes copied in `/healthz` (`mirror`), `up` shows a progress bar (a line per ten percent when the output isn't a terminal) and `status` prints the percentage.
+
+## Phase 9: Qwen4 35B-A3B on a GPU Spot instance (2026-12-15, checks 1 to 3)
+
+- Result: **pass** for checks 1 to 3, after two fixes found by the first attempts (below). Checks 4 (cold starts) and the finish are still to run; the budget model's check moved to Phase 9B.
+- Run by: momoElbn (Claude Code read the gateway log and ran read-only AWS checks during the session).
+- Setup: macOS, ca-central-1, `qwen4-35b` (revision `96ea0a85…`, image `vllm/vllm-openai:qwen4@sha256:63a160da…`), the branch `phase-09-qwen-gpu`, opencode 2.5.1. AWS chose `g7e.4xlarge` in ca-central-1a for both GPU boots.
+- Every figure below comes from [bench/results/phase9-live-2026-12-15.json](../bench/results/phase9-live-2026-12-15.json), which says where each was read, or from [bench/results/context-qwen4-35b-2026-12-15.json](../bench/results/context-qwen4-35b-2026-12-15.json).
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. `up --model qwen4-35b` copies the weights on a CPU instance, starts a g7e and ends with `Model ready` | pass | The copy took 805 s on `m7i.xlarge`. The g7e was ready 551 s after its launch: agent at 107 s, weights (already in S3) at 107 s, vLLM image at 202 s. |
+| 1. `GPU state` log line with `READY` and a `boot_s` breakdown | pass | The gateway logged it, with the instance, type and zone, for both boots. |
+| 2. The context is measured and written to the catalog | pass | vLLM's `--max-model-len auto` chose 1,048,576 tokens on the g7e. The catalog has `--max-model-len 1048576`, `context 1048576` and `max_output 32768` (commit ee0384b). |
+| 2. The next `up` applies it and the model is ready again | pass | Ready 550 s after the launch, in ca-central-1a. |
+| 3. opencode does real tasks with tool calls: a multi-file edit, writing tests and a refactor | pass | Four tasks on a copy of this repository: an explanation of the repo and its request flow, table-driven tests for `thousands`, a `status --json` flag with tests and the PLAN.md contract line, and a helper split out of `mirrorWeights`. Tool calls worked throughout (reads, searches, edits, `go test`, `make lint`). Afterwards `go build`, `go vet`, `go test -race ./cmd/vramless` and `make lint` passed on its copy. opencode showed 232 to 249 tokens per second for the four answers (its own figure); the session used 176,467 tokens of the 1M context. |
+
+Findings, and what happened to them:
+- After the weights copy, `up` set the group to 0 and then straight back to 1 to wake the GPU. AWS hadn't yet acted on the 0, so it kept the CPU instance; its agent answered, vLLM never started, and `up` waited on "pulling the vLLM image". **Fixed (80bb5df):** the copy waits until its instance is gone, and `up` replaces an instance of a type the group no longer uses. Tested with a fake that keeps instances for a few reads after a scale-in; the next run on AWS worked.
+- ca-central-1 offers g7e only in 1a, but the group spanned three zones, so launches failed in 1b and 1d with `InvalidFleetConfiguration`. **Fixed (806b666):** the group launches only in zones that offer every instance type of its profile. The next run on AWS launched in 1a at once.
+- One launch failed with `UnfulfillableCapacity` while the zones were wrong. With 1a the only zone for g7e, a Spot shortage there has no other zone to go to. Not changed; an on-demand fallback would cover it.
+- The model reported the size of its refactor's diff wrongly (+63/−57 lines; git shows +10). The code was right. Noted for the evals (Phase 16).
