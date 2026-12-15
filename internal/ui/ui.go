@@ -61,7 +61,7 @@ func (u *UI) Headline(version string) {
 		return
 	}
 	if !u.env.UTF8 || u.env.Width < bannerWidth {
-		fmt.Fprintf(u.out, "Vramless: %s %s\n", strings.ToLower(tagline[:1])+tagline[1:], version)
+		fmt.Fprintf(u.out, "Vramless: %s %s\n\n", strings.ToLower(tagline[:1])+tagline[1:], version)
 		return
 	}
 	for _, l := range banner {
@@ -71,6 +71,7 @@ func (u *UI) Headline(version string) {
 	line := "  " + tagline
 	gap := max(bannerWidth-len([]rune(line))-len([]rune(version)), 2)
 	fmt.Fprintln(u.out, u.Accent(line+strings.Repeat(" ", gap)+version))
+	fmt.Fprintln(u.out) // a blank line between the headline and what follows
 }
 
 // Linef writes one line.
