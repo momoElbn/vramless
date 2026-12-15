@@ -81,7 +81,7 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		fmt.Fprintln(out, "The gateway is stopped.")
 	}
 
-	clients, err := env.aws(ctx, r.stack.Region)
+	clients, err := env.awsClients(ctx, r.stack.Region)
 	if err != nil {
 		return err
 	}

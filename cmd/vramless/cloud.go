@@ -191,6 +191,16 @@ func (e cloudEnv) loadStack(flag string) (stackRef, error) {
 	return r, nil
 }
 
+// awsClients opens the AWS clients. A profile or config that can't be read is
+// a failure like any other: it names the next command.
+func (e cloudEnv) awsClients(ctx context.Context, region string) (*awsx.Clients, error) {
+	c, err := e.aws(ctx, region)
+	if err != nil {
+		return nil, fmt.Errorf("%w; AWS_PROFILE must name a profile of ~/.aws/config (`aws configure list-profiles` lists them), or run `aws configure sso` to make one", err)
+	}
+	return c, nil
+}
+
 // confirm asks a yes/no question before something billed or destructive.
 // --yes answers it; without a terminal nothing is asked and the flag is named.
 func (e cloudEnv) confirm(in io.Reader, out io.Writer, yes bool, question string) error {

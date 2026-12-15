@@ -285,7 +285,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return agentErr
 	}
 
-	clients, err := env.aws(ctx, d.stack.Region)
+	clients, err := env.awsClients(ctx, d.stack.Region)
 	if err != nil {
 		return err
 	}

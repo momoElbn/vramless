@@ -113,7 +113,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if !ok {
 		probeModel = deployable[0]
 	}
-	clients, err := env.aws(ctx, stack.Region)
+	clients, err := env.awsClients(ctx, stack.Region)
 	if err != nil {
 		return err
 	}

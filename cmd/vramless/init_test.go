@@ -13,6 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	quotatypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
 	"github.com/aws/smithy-go"
+
+	"github.com/momoElbn/vramless/internal/awsx"
 )
 
 func (h *harness) init(stdin string, args ...string) (string, error) {
@@ -259,4 +261,23 @@ func TestInitWarnsAboutOpencode(t *testing.T) {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	contains(t, out, "warn  opencode:", "install opencode 2.x")
+}
+
+func TestInitNamesTheFixWhenTheProfileCantBeLoaded(t *testing.T) {
+	h := newHarness(t)
+	h.env.aws = func(context.Context, string) (*awsx.Clients, error) {
+		return nil, errors.New("AWS configuration: failed to get shared config profile, nope")
+	}
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err == nil {
+		t.Fatalf("init succeeded:\n%s", out)
+	}
+	for _, want := range []string{"failed to get shared config profile", "AWS_PROFILE", "aws configure sso"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if h.configFile() != "" {
+		t.Error("init wrote the config")
+	}
 }
