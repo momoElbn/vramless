@@ -33,15 +33,13 @@ const DefaultStackName = "dev"
 // FallbackOff disables the fallback backend.
 const FallbackOff = "off"
 
-// Mode is how a stack runs: one person, a team sharing one GPU, or an
-// existing EKS cluster.
+// Mode is how a stack runs: one person, or a team sharing one GPU.
 type Mode string
 
 // Modes.
 const (
-	ModeSolo    Mode = "solo"
-	ModeTeam    Mode = "team"
-	ModeCluster Mode = "cluster"
+	ModeSolo Mode = "solo"
+	ModeTeam Mode = "team"
 )
 
 // ColdPolicy is what the gateway does with a request while the GPU is cold.
@@ -235,8 +233,8 @@ func (s Stack) Validate() error {
 	if !regionRE.MatchString(s.Region) {
 		errs = append(errs, fmt.Errorf("region %q is not an AWS region name", s.Region))
 	}
-	if !slices.Contains([]Mode{ModeSolo, ModeTeam, ModeCluster}, s.Mode) {
-		errs = append(errs, fmt.Errorf("mode %q: want solo, team or cluster", s.Mode))
+	if !slices.Contains([]Mode{ModeSolo, ModeTeam}, s.Mode) {
+		errs = append(errs, fmt.Errorf("mode %q: want solo or team", s.Mode))
 	}
 	if !nameRE.MatchString(s.Model) {
 		errs = append(errs, fmt.Errorf("model %q is not a catalog model ID", s.Model))

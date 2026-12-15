@@ -1,7 +1,7 @@
 // Package wake tracks whether the GPU backend can take requests (PLAN.md,
-// Phase 3; step ② of the flow view) and wakes it. Solo mode gets an
-// Auto Scaling group implementation in Phase 8 and cluster mode a
-// Kubernetes one in Phase 15; the fake here is for tests.
+// Phase 3; step ② of the flow view) and wakes it. The Auto Scaling group
+// implementation (Phase 8) serves solo and team mode; the fake here is for
+// tests.
 package wake
 
 import (
