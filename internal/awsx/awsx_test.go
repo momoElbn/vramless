@@ -39,9 +39,11 @@ func TestUpdaterFollowsTheAddress(t *testing.T) {
 	cloud := deployed(t)
 	ip := netip.MustParseAddr("203.0.113.7")
 	var ipErr error
+	changes := 0
 	u := &awsx.Updater{
 		EC2: cloud, Stack: "dev", Tags: awsx.Tags("dev", "v1"), Logger: quiet,
-		IP: func(context.Context) (netip.Addr, error) { return ip, ipErr },
+		IP:       func(context.Context) (netip.Addr, error) { return ip, ipErr },
+		OnChange: func() { changes++ },
 	}
 
 	if err := u.Sync(ctx); err != nil {
@@ -69,6 +71,9 @@ func TestUpdaterFollowsTheAddress(t *testing.T) {
 	if after := len(cloud.Calls()); after != before {
 		t.Errorf("an unchanged address made %v", cloud.Calls()[before:])
 	}
+	if changes != 1 {
+		t.Errorf("OnChange ran %d times for an address that was set once, want 1", changes)
+	}
 
 	// A new address: the new rule first, then the old one goes.
 	ip = netip.MustParseAddr("198.51.100.9")
@@ -87,10 +92,17 @@ func TestUpdaterFollowsTheAddress(t *testing.T) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
 
+	if changes != 2 {
+		t.Errorf("OnChange ran %d times after the address moved, want 2", changes)
+	}
+
 	// A failed lookup leaves the rule alone.
 	ipErr = errors.New("offline")
 	if err := u.Sync(ctx); err == nil {
 		t.Error("want the lookup's error")
+	}
+	if changes != 2 {
+		t.Errorf("OnChange ran for a failed lookup: %d", changes)
 	}
 	if got := cloud.CIDRs(); len(got) != 1 {
 		t.Errorf("rules = %v", got)

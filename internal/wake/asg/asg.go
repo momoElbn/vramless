@@ -105,6 +105,8 @@ type Source struct {
 	wokeAt time.Time
 	ip     string // the instance requests go to, when ready
 	pinned string
+
+	followers []*follower // the backends given out
 }
 
 var _ wake.StateSource = (*Source)(nil)

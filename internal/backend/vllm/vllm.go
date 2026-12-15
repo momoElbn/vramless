@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/momoElbn/vramless/internal/backend"
 )
@@ -83,6 +84,13 @@ func New(cfg Config) (*Backend, error) {
 	// No gzip: a compressed stream can hold events back in the
 	// decompressor, and answers are small next to their prompts.
 	transport.DisableCompression = true
+	// A connection that went dead without a word, such as one from a network
+	// this machine left, is found by probes in about half a minute, and the
+	// request on it fails, instead of waiting for minutes on a silent socket.
+	transport.DialContext = (&net.Dialer{
+		Timeout:         30 * time.Second,
+		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: keepAliveIdle, Interval: keepAliveInterval, Count: keepAliveProbes},
+	}).DialContext
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.CertSHA256 != "" {
 		if u.Scheme != "https" {
@@ -149,6 +157,17 @@ func PinnedTLS(pin [sha256.Size]byte) *tls.Config {
 		},
 	}
 }
+
+const (
+	keepAliveIdle     = 10 * time.Second
+	keepAliveInterval = 5 * time.Second
+	keepAliveProbes   = 3
+)
+
+// CloseIdleConnections drops the connections kept for reuse, so that the next
+// request makes a new one. A connection made on a network this machine has
+// left is dead, and the request that tried it would fail.
+func (b *Backend) CloseIdleConnections() { b.client.CloseIdleConnections() }
 
 // Chat posts req to the server.
 func (b *Backend) Chat(ctx context.Context, req *backend.Request) (backend.Stream, error) {

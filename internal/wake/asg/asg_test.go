@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ const key = "test-key"
 type fakeAgent struct {
 	srv *httptest.Server
 
+	conns atomic.Int32 // connections accepted
+
 	mu    sync.Mutex
 	state agent.State
 	down  bool
@@ -40,6 +43,11 @@ func newFakeAgent(t *testing.T) *fakeAgent {
 	t.Helper()
 	a := &fakeAgent{state: agent.Starting}
 	a.srv = httptest.NewUnstartedServer(http.HandlerFunc(a.serve))
+	a.srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			a.conns.Add(1)
+		}
+	}
 	a.srv.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
 	a.srv.StartTLS()
 	t.Cleanup(a.srv.Close)
@@ -292,6 +300,41 @@ func TestBackendSendsToTheReadyInstance(t *testing.T) {
 	part, err := st.Next()
 	if err != nil || string(part) != `{"ok":true}` {
 		t.Errorf("answer = %q, %v", part, err)
+	}
+}
+
+func TestBackendDropsItsConnectionsWhenTheNetworkChanges(t *testing.T) {
+	f := newFixture(t)
+	f.agent.set(agent.Ready, false)
+	if err := f.src.Wake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(t, wake.Ready)
+	b := f.src.Backend(key)
+	req := &backend.Request{Path: backend.PathChatCompletions, Model: "dev-tiny", Body: []byte(`{}`)}
+	chat := func() {
+		t.Helper()
+		st, err := b.Chat(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if _, err := st.Next(); err != nil {
+				break
+			}
+		}
+		_ = st.Close()
+	}
+	chat()
+	before := f.agent.conns.Load()
+	chat()
+	if got := f.agent.conns.Load(); got != before {
+		t.Fatalf("a second request made %d new connections, want it to reuse the first", got-before)
+	}
+	f.src.NetworkChanged()
+	chat()
+	if got := f.agent.conns.Load(); got != before+1 {
+		t.Errorf("after a network change %d new connections, want 1", got-before)
 	}
 }
 

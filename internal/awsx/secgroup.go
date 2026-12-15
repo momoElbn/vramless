@@ -170,6 +170,9 @@ type Updater struct {
 	Logger *slog.Logger
 	// Interval between checks; zero means UpdateInterval.
 	Interval time.Duration
+	// OnChange, when set, is called after the rule was moved to a new
+	// address: this machine is on another network.
+	OnChange func()
 
 	last netip.Addr
 }
@@ -195,6 +198,9 @@ func (u *Updater) Sync(ctx context.Context) error {
 	u.last = ip
 	if changed {
 		u.Logger.Info("security group updated", slog.String("group", group), slog.String("cidr", ip.String()+"/32"))
+		if u.OnChange != nil {
+			u.OnChange()
+		}
 	}
 	return nil
 }

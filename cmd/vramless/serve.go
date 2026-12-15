@@ -217,6 +217,9 @@ request.`,
 				updater := &awsx.Updater{
 					EC2: clients.EC2, Stack: stackName, IP: env.publicIP, Logger: logger,
 					Tags: awsx.Tags(stackName, releaseVersion()), Interval: env.timing.ip,
+					// The connections to the instance were made from the old
+					// network's address.
+					OnChange: gpu.NetworkChanged,
 				}
 				var wg sync.WaitGroup
 				defer wg.Wait()
