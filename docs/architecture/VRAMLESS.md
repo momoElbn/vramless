@@ -52,23 +52,24 @@ There are three modes:
 | Role | Model | Where it runs | Notes |
 |---|---|---|---|
 | **Default, self-hosted** | **Qwen4 35B-A3B, FP8** (`Qwen/Qwen4-35B-A3B-FP8`) | 1 GPU Spot instance, **g7e.2xlarge** (1× NVIDIA RTX PRO 6000 Blackwell, 96 GB) in **ca-central-1** | About 40 GB of weights leaves about 50 GB for the KV cache, which is plenty of context for coding agents. Needs vLLM ≥ 0.36 (nightly) or the `vllm/vllm-openai:qwen4` image, with the `qwen4` tool-call and reasoning parsers. |
-| Budget option (`--budget`) | Qwen4 35B-A3B, 4-bit (community quant; Qwen publishes only BF16 and FP8) | 1× L4 24 GB, **g6.2xlarge** (the 1-GPU size with enough host RAM) | Cheaper GPU, much shorter context and one session at a time (see the table below). Quality loss is measured by the evals. |
+| Budget option (`--budget`, Phase 9B) | Qwen4 35B-A3B, 4-bit (Unsloth's GGUF, `UD-Q4_K_XL`; Qwen publishes only BF16 and FP8) | 1× L4 24 GB, **g6.4xlarge** (16 vCPUs and 64 GiB of RAM for the experts the GPU can't hold), served by **llama.cpp** | The same model on a much cheaper GPU, with a long context. llama.cpp keeps the experts that don't fit on the GPU in RAM and computes them on the CPU, so the price is speed; Phase 9B measures it with the context, one session at a time at first. Quality loss is measured by the evals. |
 | **Fallback** | **Claude Sonnet 5.5** on Bedrock | Bedrock, same account, through the Canada inference profile (ca-central-1 and ca-west-1) | Used while the GPU is cold, being reclaimed or overloaded. Its requests stay in Canada; `--fallback off` turns it off. |
 | Large models (70B and up) | Ergo, Kimi, GLM, DeepSeek and similar | Bedrock only | These need several data-centre GPUs; self-hosting them is out of scope. |
 | Development | A tiny Qwen coder model on CPU | Laptop or a CPU Spot instance | Used for tests and plumbing only. |
 
-**Why FP8 and not 4-bit by default.** On the 96 GB GPU both fit, so 4-bit would not lower the instance price, and the price per hour is what you pay. FP8 keeps quality close to the original model. 4-bit only saves money because it lets you rent a smaller GPU, and on a 24 GB GPU it leaves little room for context. Benchmarks measure the real difference.
+**Why FP8 and not 4-bit by default.** On the 96 GB GPU both fit, so 4-bit would not lower the instance price, and the price per hour is what you pay. FP8 keeps quality close to the original model. 4-bit only saves money because it lets you rent a smaller GPU. vLLM keeps every weight on the GPU, so on a 24 GB GPU no 4-bit Qwen4 leaves room for context; the budget tier therefore runs on llama.cpp, which keeps part of the model in RAM (D18). Benchmarks measure the real difference.
 
-**How much context fits.** Qwen4 35B-A3B keeps a KV cache in only 10 of its 40 layers (the rest are linear-attention layers with a fixed-size state), with 2 KV heads of size 256. That is about 20 KiB per token in BF16. vLLM's Qwen4 post says a 1M-token context needs about 8 GiB with an NVFP4 KV cache. NVFP4 KV works on L4, L40S, H100 and RTX PRO 6000 GPUs, but not on A10G. The 20.5 GB N-gram table lives in host RAM, not on the GPU. The estimates below must be confirmed in Phase 9.
+**How much context fits.** Qwen4 35B-A3B keeps a KV cache in only 10 of its 40 layers (the rest are linear-attention layers with a fixed-size state), with 2 KV heads of size 256. That is about 20 KiB per token in BF16. vLLM's Qwen4 post says a 1M-token context needs about 8 GiB with an NVFP4 KV cache. An NVFP4 KV cache needs FP4 hardware, which Blackwell GPUs such as the RTX PRO 6000 have and the L4 doesn't: there the cache is 8-bit, about 10 KiB per token. The 20.5 GB N-gram table isn't on the GPU: vLLM keeps it in host RAM, and llama.cpp reads its rows from disk on demand. The estimates below must be confirmed in Phases 9 and 9B.
 
 | Option | GPU memory | Weights on GPU | Left for KV (est.) | Context that fits (est.) |
 |---|---|---|---|---|
 | **Default:** FP8 on g7e.2xlarge | 96 GB | ~40 GB | ~40 GB | **Full 1M per session.** About 4–5M tokens in total with NVFP4 KV (4–5 sessions at 1M, or many shorter ones); about 2M in total with BF16 KV |
-| **`--budget`:** 4-bit on g6.2xlarge (L4) | 24 GB | ~20 GB | ~1–3 GB | About **120k–350k tokens** with NVFP4 KV, for one session at a time; Phase 9 measures the exact number |
+| **`--budget`:** 4-bit on g6.4xlarge (L4), llama.cpp | 24 GB, plus 64 GiB of RAM | the dense part and as many experts as fit; the rest in RAM | what the context takes, chosen against speed | Long: a longer context leaves fewer experts on the GPU, so answers get slower. Phase 9B measures 128k to 1M and picks |
+| 4-bit on an L4 with vLLM (rejected) | 24 GB | ~21 GB (the smallest 4-bit build, measured from its files) | almost none | Too little for a coding agent: vLLM keeps every weight on the GPU |
 | FP8 on g6e.12xlarge (4× L40S) | 192 GB | ~40 GB, split over 4 GPUs | ~140 GB | 1M fits many times over, **but G6e isn't offered in ca-central-1**, and it rents 4 GPUs where 1 is enough |
 | FP8 on g6.12xlarge (4× L4) | 96 GB over 4 GPUs | ~40 GB | ~45 GB | 1M fits, but it costs as much as or more than g7e.2xlarge, with 4-GPU overhead |
 
-**Is there anything smaller for FP8?** Not in ca-central-1. One person at 1M needs about 40 GB of weights, 8 GiB of KV cache and a few GB of runtime overhead, so about 50 GB in total (about 46 GB at 512k). The single GPUs offered there are 24 GB or 96 GB, with nothing in between, so g7e.2xlarge is the smallest that fits. The extra space isn't wasted, though: in team mode it lets 4–5 people share the same GPU. For one person who wants it cheaper, the option is `--budget` (4-bit on an L4) with a shorter context.
+**Is there anything smaller for FP8?** Not in ca-central-1. One person at 1M needs about 40 GB of weights, 8 GiB of KV cache and a few GB of runtime overhead, so about 50 GB in total (about 46 GB at 512k). The single GPUs offered there are 24 GB or 96 GB, with nothing in between, so g7e.2xlarge is the smallest that fits. The extra space isn't wasted, though: in team mode it lets 4–5 people share the same GPU. For one person who wants it cheaper, the option is `--budget`: the same model at 4-bit on an L4, through llama.cpp.
 
 **Region facts, checked 2026-12-13:**
 - AWS's instance-type-by-region list shows G5, G6 and G7e in ca-central-1, but **not G6e (L40S)**.
@@ -93,8 +94,8 @@ The diagrams have the visual version: networking, components and flow.
   - an S3 bucket for model weights;
   - SSM parameters for the API key and the TLS certificate fingerprint;
   - a CloudWatch log group and an AWS Budget.
-- **On the GPU instance:** `vramless-agent`, a second small Go binary, runs next to vLLM in Docker. The agent:
-  - terminates TLS on port 443 and proxies to vLLM;
+- **On the GPU instance:** `vramless-agent`, a second small Go binary, runs next to the model server in Docker: vLLM, or llama.cpp for the budget tier. The agent:
+  - terminates TLS on port 443 and proxies to the model server;
   - watches for the Spot interruption notice;
   - sets the Auto Scaling group back to 0 after 15 idle minutes, so the GPU turns off even if the laptop is asleep.
 - **Security group:** only the user's current public IP can reach port 443.
@@ -143,6 +144,7 @@ The diagrams have the visual version: networking, components and flow.
 | D14 | ca-central-1, Qwen4 35B-A3B FP8 on g7e.2xlarge, full 1M context with an NVFP4 KV cache | It is the user's region; one 96 GB GPU holds the weights and 1M-token sessions | g6e.xlarge (not in the region, and 48 GB leaves no room for long context), g6e.12xlarge (not in the region, 4× the GPUs) |
 | D15 | g7e.2xlarge is the smallest instance for FP8 in ca-central-1 | The only single GPUs offered there are 24 GB (L4, A10G) and 96 GB (RTX PRO 6000). FP8 needs about 50 GB for a 1M session. The 4× L4 g6.12xlarge would fit, but costs more ($5.11/h on-demand, Spot at the same price today) than g7e.2xlarge ($5.08/h on-demand, $2.02/h Spot) | g6.12xlarge, g5.12xlarge |
 | D16 | Four everyday commands (`init`, `up`, `down`, `status`), guided step-by-step prompts that each have a flag, and `up` passing the API key to opencode | New users shouldn't need to read docs or set variables, and `down` alone never deletes anything | A command per action (`wake`, `sleep`, `code`, `doctor`, `opencode configure`), a full-screen terminal UI, exporting the key by hand, keeping the key in a file |
+| D18 | The budget tier is Qwen4 at 4-bit on an L4, served by llama.cpp (2026-12-15) | vLLM keeps every weight on the GPU, which leaves an L4 no context with any 4-bit Qwen4. llama.cpp keeps the experts that don't fit in RAM, computes them on the CPU and reads the n-gram table from disk, so the same model runs with a long context on a much cheaper GPU. It is the ggml-org project (MIT) with official images and Qwen4 support. If its measured speed is good enough, solo mode's default moves to it, and the g7e with vLLM stays for team mode, where many requests at once matter | 4-bit builds on an L4 with vLLM (no room for context); Qwen3.8-27B at 4-bit with vLLM (an older, dense and slower model); Strata (built on llama.cpp and tuned for this, but three months old and run by one person: a benchmark candidate, not the engine); a bigger GPU in another region (leaves Canada); 4× L4 (costs more than the g7e) |
 
 ---
 
@@ -181,6 +183,7 @@ Every money cap in PLAN.md is a stop-and-check limit. No dollar figure appears i
 | Little Spot capacity for g7e in ca-central-1 | Allow several instance sizes, use all AZs, fall back to Bedrock, and document an alternative region |
 | Cold starts are too long for interactive use | Fallback while the GPU warms up, a pre-baked AMI, weights streamed from S3, and `vramless up` starting the GPU before the first request |
 | Qwen4 needs a nightly vLLM | Pin the image digest and record it in the catalog |
+| llama.cpp's Qwen4 support is new and changes daily | Pin the image digest; the tool-call conformance checks gate the budget model like any other |
 | opencode's config schema changes | Detect the opencode version, merge instead of overwriting, and keep a backup |
 | Tool-call parsing differs between models | The parser is pinned per catalog entry, and a conformance suite gates promotion |
 | Fallback model answers differently | Show `X-Vramless-Backend` on responses; the fallback is opt-out |
@@ -196,6 +199,7 @@ Every money cap in PLAN.md is a stop-and-check limit. No dollar figure appears i
 - **Cold start:** the time from "no GPU" to the first token.
 - **TTFT / ITL:** time to first token, and inter-token latency.
 - **KV cache / prefix cache:** GPU memory that vLLM uses to avoid recomputing text it has already seen.
+- **llama.cpp:** a model server that can split a model between the GPU, RAM and disk, so a model larger than the GPU still runs, more slowly. **GGUF** is its file format.
 - **Quantization (FP8, 4-bit):** storing weights with fewer bits so that a model fits on a smaller GPU, sometimes at a cost in quality.
 - **Karpenter:** adds and removes Kubernetes nodes on demand. **KEDA:** scales workloads on events, including down to zero.
 

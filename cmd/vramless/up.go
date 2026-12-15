@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -324,6 +325,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
+	if d.model.ID == budgetModel {
+		budgetContext(u, d)
+	}
 
 	planning := u.Step(say("Preparing the AWS setup", "\nPlanning the AWS setup (terraform plan)..."))
 	runner, err := env.terraform(ctx, d.home, d.name, u.Details())
@@ -541,6 +545,28 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 
 // reportAccount ends the account step. The compact view shows one line when
 // all is well, and the problems only; elsewhere every check is listed.
+// budgetContext says how much context the budget model has, before anything
+// is applied: on its smaller GPU it is less than the model's own window, and
+// it was measured (scripts/check-budget-model.sh).
+func budgetContext(u *ui.UI, d deployment) {
+	gpu := strings.Join(d.profile.InstanceTypes, " or ")
+	if d.model.Context == 0 {
+		u.Alertf("The budget model's context on %s isn't measured yet: scripts/check-budget-model.sh measures it, and opencode isn't told a limit until then.", gpu)
+		return
+	}
+	u.Notef("The budget model serves %s tokens of context on %s, as measured, with up to %s per answer.",
+		thousands(d.model.Context), gpu, thousands(d.model.MaxOutput))
+}
+
+// thousands writes n with a comma between groups of three digits.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
 func reportAccount(u *ui.UI, step *ui.Step, checks []awsx.Check) error {
 	failed := 0
 	var problems []awsx.Check
@@ -675,13 +701,19 @@ func printSteps(out io.Writer, d deployment, mirrored bool, services service.Man
 }
 
 // replaceOutdated turns off an instance made from an older launch template,
-// so that the wake starts one with the current settings.
+// or of a type the group no longer chooses, so that the wake starts one with
+// the current settings.
 func replaceOutdated(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, name string) error {
 	g, err := awsx.DescribeGroup(ctx, clients.ASG, name)
 	if err != nil {
 		return err
 	}
-	outdated := slices.ContainsFunc(g.Live(), func(i awsx.Instance) bool { return i.TemplateVersion != g.TemplateVersion })
+	// An instance of a type the group no longer chooses, such as the CPU
+	// instance that copied the weights, is outdated too.
+	outdated := slices.ContainsFunc(g.Live(), func(i awsx.Instance) bool {
+		return i.TemplateVersion != g.TemplateVersion ||
+			len(g.InstanceTypes) > 0 && !slices.Contains(g.InstanceTypes, i.Type)
+	})
 	if !outdated {
 		return nil
 	}
@@ -776,6 +808,13 @@ func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Cl
 			return err
 		}
 		if done {
+			// The copy's instance must be gone before the group gets its
+			// own types back and is woken: a group set back to 1 before
+			// AWS has acted on the 0 keeps the CPU instance, which never
+			// starts vLLM.
+			if err := turnOff(ctx, env, clients, name); err != nil {
+				return err
+			}
 			step.Done(say("Model weights copied", "The weights are in the bucket."))
 			return nil
 		}

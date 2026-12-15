@@ -111,7 +111,7 @@ resource "aws_autoscaling_group" "gpu" {
   min_size            = 0
   max_size            = 1
   desired_capacity    = 0
-  vpc_zone_identifier = [for s in aws_subnet.public : s.id]
+  vpc_zone_identifier = [for az in local.instance_zones : aws_subnet.public[az].id]
   health_check_type   = "EC2"
   capacity_rebalance  = true
 
@@ -152,5 +152,10 @@ resource "aws_autoscaling_group" "gpu" {
   # a running instance off.
   lifecycle {
     ignore_changes = [desired_capacity]
+
+    precondition {
+      condition     = length(local.instance_zones) > 0
+      error_message = "No zone of this stack's subnets offers all of the instance types ${join(", ", var.instance_types)}: choose types that share a zone in this region."
+    }
   }
 }

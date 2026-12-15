@@ -352,6 +352,10 @@ func TestMeterSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
+		// Rows are written in the background and sorted by their arrival
+		// time, in milliseconds: two requests in the same one would come back
+		// in the order they were written.
+		time.Sleep(5 * time.Millisecond)
 	}
 	withSession("my-session") // the client names it
 	withSession("")           // the gateway's first session

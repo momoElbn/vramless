@@ -51,6 +51,11 @@ type Group struct {
 	TemplateVersion string
 	Types           []string
 	Instances       []Instance
+
+	// scaleIn counts the reads left before a scale-in to 0 takes effect.
+	scaleIn int
+	// gone counts the reads left before terminating instances leave.
+	gone int
 }
 
 // Rule is one inbound rule of the security group.
@@ -97,6 +102,10 @@ type Cloud struct {
 	// SpotPrices are the Spot prices now, by instance type and then zone,
 	// as AWS writes them ("0.0880"). Tests set made-up values.
 	SpotPrices map[string]map[string]string
+	// SpotHistory, when set, is the price history instead: a query gets, for
+	// each type and zone, the last change at or before its end time, as AWS
+	// answers with the price in effect then.
+	SpotHistory []ec2types.SpotPrice
 	// PriceList is what the Price List returns, by service code: JSON
 	// documents as AWS sends them.
 	PriceList map[string][]string
@@ -110,6 +119,15 @@ type Cloud struct {
 	Errors map[string]error
 	// OnDesired runs after the desired capacity changed, without the lock.
 	OnDesired func(group string, n int)
+	// ScaleInAfter, when set, is how many DescribeAutoScalingGroups calls
+	// still show a group's instances in service after it was set to 0, as
+	// AWS takes a moment to act. A group set above 0 again before then
+	// keeps them, as AWS does.
+	ScaleInAfter int
+	// TerminatingFor, when set, is how many DescribeAutoScalingGroups calls
+	// still list a terminated instance, in the state Terminating, as AWS
+	// does while the instance shuts down.
+	TerminatingFor int
 
 	calls  []string
 	nextID int
@@ -129,7 +147,7 @@ func New(region string) *Cloud {
 		Buckets:        map[string]map[string]Object{},
 		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
 		VCPUs: map[string]int32{
-			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g6.2xlarge": 8, "g6.4xlarge": 16,
+			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16,
 		},
 		Quotas:   map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32},
 		PublicIP: "127.0.0.1",
@@ -255,6 +273,16 @@ func (c *Cloud) DescribeAutoScalingGroups(ctx context.Context, in *autoscaling.D
 			continue
 		}
 		g := c.Groups[name]
+		if g.gone > 0 {
+			if g.gone--; g.gone == 0 {
+				g.Instances = slices.DeleteFunc(g.Instances, func(i Instance) bool { return i.State == "Terminating" })
+			}
+		}
+		if g.scaleIn > 0 {
+			if g.scaleIn--; g.scaleIn == 0 {
+				c.terminate(g)
+			}
+		}
 		lt := &asgtypes.LaunchTemplate{LaunchTemplateSpecification: &asgtypes.LaunchTemplateSpecification{
 			LaunchTemplateId: aws.String("lt-" + name), LaunchTemplateName: aws.String(name), Version: aws.String(g.TemplateVersion),
 		}}
@@ -291,13 +319,18 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 	case !ok:
 		err = apiError("ValidationError", "no group %s", name)
 	case n == 0:
-		for _, i := range g.Instances {
-			c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+		g.Desired = 0
+		if c.ScaleInAfter > 0 && len(g.Instances) > 0 {
+			g.scaleIn = c.ScaleInAfter
+		} else {
+			c.terminate(g)
 		}
-		g.Desired, g.Instances = 0, nil
 	default:
-		g.Desired = n
-		for len(g.Instances) < int(n) && len(g.Types) > 0 {
+		g.Desired, g.scaleIn = n, 0
+		live := func() int {
+			return len(slices.DeleteFunc(slices.Clone(g.Instances), func(i Instance) bool { return i.State == "Terminating" }))
+		}
+		for live() < int(n) && len(g.Types) > 0 {
 			c.nextID++
 			g.Instances = append(g.Instances, Instance{
 				ID: fmt.Sprintf("i-%04d", c.nextID), Type: g.Types[0], AZ: c.Region + "a", State: "InService",
@@ -314,6 +347,23 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 		hook(name, int(n))
 	}
 	return &autoscaling.SetDesiredCapacityOutput{}, nil
+}
+
+// terminate ends the group's instances, with an activity for each. With
+// TerminatingFor set, they stay listed as Terminating for that many reads.
+func (c *Cloud) terminate(g *Group) {
+	for n, i := range g.Instances {
+		if i.State == "Terminating" {
+			continue
+		}
+		c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+		g.Instances[n].State = "Terminating"
+	}
+	if c.TerminatingFor > 0 {
+		g.gone = c.TerminatingFor
+		return
+	}
+	g.Instances = nil
 }
 
 // UpdateAutoScalingGroup implements awsx.AutoScaling: the instance types.
@@ -429,8 +479,29 @@ func (c *Cloud) DescribeSpotPriceHistory(ctx context.Context, in *ec2.DescribeSp
 		return nil, err
 	}
 	out := &ec2.DescribeSpotPriceHistoryOutput{}
+	zone := aws.ToString(in.AvailabilityZone)
+	if c.SpotHistory != nil {
+		latest := map[string]ec2types.SpotPrice{}
+		for _, h := range c.SpotHistory {
+			if !slices.Contains(in.InstanceTypes, h.InstanceType) || (zone != "" && aws.ToString(h.AvailabilityZone) != zone) ||
+				(in.EndTime != nil && h.Timestamp.After(*in.EndTime)) {
+				continue
+			}
+			key := string(h.InstanceType) + "/" + aws.ToString(h.AvailabilityZone)
+			if l, ok := latest[key]; !ok || h.Timestamp.After(*l.Timestamp) {
+				latest[key] = h
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(latest)) {
+			out.SpotPriceHistory = append(out.SpotPriceHistory, latest[key])
+		}
+		return out, nil
+	}
 	for _, t := range in.InstanceTypes {
 		for _, az := range slices.Sorted(maps.Keys(c.SpotPrices[string(t)])) {
+			if zone != "" && az != zone {
+				continue
+			}
 			out.SpotPriceHistory = append(out.SpotPriceHistory, ec2types.SpotPrice{
 				InstanceType: t, AvailabilityZone: aws.String(az), SpotPrice: aws.String(c.SpotPrices[string(t)][az]),
 			})

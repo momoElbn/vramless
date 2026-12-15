@@ -15,6 +15,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/models"
 )
 
 func (h *harness) init(stdin string, args ...string) (string, error) {
@@ -230,6 +231,26 @@ func TestInitOffersTheCPUModelWhileTheGPUQuotaIsPending(t *testing.T) {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	contains(t, h.configFile(), "model: qwen4-35b")
+}
+
+// The catalog as shipped: the Qwen4 models are pinned, and with the GPU quota
+// the default is qwen4-35b.
+func TestInitWithTheShippedCatalog(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	h.cloud.Quotas["L-3819A6DF"] = 32
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, h.configFile(), "model: qwen4-35b")
+
+	h = newHarness(t)
+	h.load = models.Load
+	_, err = h.init("", "--fallback", "off", "--idle-timeout", "15m")
+	if err == nil || !strings.Contains(err.Error(), "--model") {
+		t.Errorf("with two models and no terminal, init = %v, want it to ask for --model", err)
+	}
 }
 
 func TestInitStopsOnWhatCantBeWorkedAround(t *testing.T) {
