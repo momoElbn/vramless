@@ -578,12 +578,12 @@ These steps can't be done by an agent and some take days, so do them first:
 - [x] `vramless up --dry-run` prints the plan and the cost notice without applying.
 
 **🟠 Live checks** (CPU profile, `dev-tiny`, ca-central-1):
-- [ ] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps and opens opencode, and a streamed reply and a forced tool call (`tool_choice: required`) come back through AWS. `dev-tiny` writes tool calls out as text, so real agent tasks wait for Phase 9.
-- [ ] Wake from zero: the first request after idle causes exactly one scale-up and gets an answer (cold policy `wait`).
-- [ ] Scale to zero with the **laptop closed**: the ASG is back at 0 after `idle_timeout` (ASG activity history).
-- [ ] Switching networks (phone hotspot) updates the SG rule within 2 minutes.
-- [ ] `vramless down` leaves the ASG at 0 with the stack in place, and the next `up` reuses it.
-- [ ] `vramless down --remove` followed by `make cloud-leaks` shows nothing except the bucket.
+- [x] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps and opens opencode, and a streamed reply and a forced tool call (`tool_choice: required`) come back through AWS. `dev-tiny` writes tool calls out as text, so real agent tasks wait for Phase 9.
+- [x] Wake from zero: the first request after idle causes exactly one scale-up and gets an answer (cold policy `wait`).
+- [x] Scale to zero with the **laptop closed**: the ASG is back at 0 after `idle_timeout` (ASG activity history).
+- [x] Switching networks (phone hotspot) updates the SG rule within 2 minutes.
+- [x] `vramless down` leaves the ASG at 0 with the stack in place, and the next `up` reuses it.
+- [x] `vramless down --remove` followed by `make cloud-leaks` shows nothing except the bucket.
 
 **Cost cap:** $5.
 
