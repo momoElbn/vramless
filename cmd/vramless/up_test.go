@@ -249,6 +249,53 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 	}
 }
 
+// AWS takes a moment to act on a group set to 0, and keeps the instance if
+// the group is set back to 1 first: the copy's CPU instance must be gone
+// before the GPU is woken, or it is kept and never serves.
+func TestUpWaitsForTheCopyInstanceToGo(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	h.cloud.ScaleInAfter = 3
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n == 1 && len(g.Instances) > 0 && g.Instances[0].Type == "m7i.xlarge" {
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	h.mustUp("--yes")
+	g := h.group()
+	if len(g.Instances) != 1 || g.Instances[0].Type != "g7e.2xlarge" {
+		t.Errorf("serving on %+v, want one g7e.2xlarge", g.Instances)
+	}
+}
+
+// An instance of a type the group no longer chooses, such as a copy
+// instance a group kept, is replaced before the wake.
+func TestUpReplacesAnInstanceOfAnotherType(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n == 1 && len(g.Instances) > 0 && g.Instances[0].Type == "m7i.xlarge" {
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	h.mustUp("--yes")
+	name := awsx.GroupName("dev")
+	h.cloud.Update(func() {
+		g := h.cloud.Groups[name]
+		g.Instances[0].Type = "m7i.xlarge"
+	})
+	out := h.mustUp("--yes")
+	contains(t, out, "old settings; turning it off first")
+	g := h.group()
+	if len(g.Instances) != 1 || g.Instances[0].Type != "g7e.2xlarge" {
+		t.Errorf("serving on %+v, want one g7e.2xlarge", g.Instances)
+	}
+}
+
 // However the copy ends, the instance is off and the group is as it was.
 func TestUpRestoresTheGroupWhenTheCopyFails(t *testing.T) {
 	h := newHarness(t)

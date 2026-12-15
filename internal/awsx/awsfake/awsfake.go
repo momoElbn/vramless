@@ -51,6 +51,9 @@ type Group struct {
 	TemplateVersion string
 	Types           []string
 	Instances       []Instance
+
+	// scaleIn counts the reads left before a scale-in to 0 takes effect.
+	scaleIn int
 }
 
 // Rule is one inbound rule of the security group.
@@ -114,6 +117,11 @@ type Cloud struct {
 	Errors map[string]error
 	// OnDesired runs after the desired capacity changed, without the lock.
 	OnDesired func(group string, n int)
+	// ScaleInAfter, when set, is how many DescribeAutoScalingGroups calls
+	// still show a group's instances in service after it was set to 0, as
+	// AWS takes a moment to act. A group set above 0 again before then
+	// keeps them, as AWS does.
+	ScaleInAfter int
 
 	calls  []string
 	nextID int
@@ -259,6 +267,11 @@ func (c *Cloud) DescribeAutoScalingGroups(ctx context.Context, in *autoscaling.D
 			continue
 		}
 		g := c.Groups[name]
+		if g.scaleIn > 0 {
+			if g.scaleIn--; g.scaleIn == 0 {
+				c.terminate(g)
+			}
+		}
 		lt := &asgtypes.LaunchTemplate{LaunchTemplateSpecification: &asgtypes.LaunchTemplateSpecification{
 			LaunchTemplateId: aws.String("lt-" + name), LaunchTemplateName: aws.String(name), Version: aws.String(g.TemplateVersion),
 		}}
@@ -295,12 +308,14 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 	case !ok:
 		err = apiError("ValidationError", "no group %s", name)
 	case n == 0:
-		for _, i := range g.Instances {
-			c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+		g.Desired = 0
+		if c.ScaleInAfter > 0 && len(g.Instances) > 0 {
+			g.scaleIn = c.ScaleInAfter
+		} else {
+			c.terminate(g)
 		}
-		g.Desired, g.Instances = 0, nil
 	default:
-		g.Desired = n
+		g.Desired, g.scaleIn = n, 0
 		for len(g.Instances) < int(n) && len(g.Types) > 0 {
 			c.nextID++
 			g.Instances = append(g.Instances, Instance{
@@ -318,6 +333,14 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 		hook(name, int(n))
 	}
 	return &autoscaling.SetDesiredCapacityOutput{}, nil
+}
+
+// terminate ends the group's instances, with an activity for each.
+func (c *Cloud) terminate(g *Group) {
+	for _, i := range g.Instances {
+		c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+	}
+	g.Instances = nil
 }
 
 // UpdateAutoScalingGroup implements awsx.AutoScaling: the instance types.

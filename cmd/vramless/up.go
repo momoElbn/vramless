@@ -701,13 +701,19 @@ func printSteps(out io.Writer, d deployment, mirrored bool, services service.Man
 }
 
 // replaceOutdated turns off an instance made from an older launch template,
-// so that the wake starts one with the current settings.
+// or of a type the group no longer chooses, so that the wake starts one with
+// the current settings.
 func replaceOutdated(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, name string) error {
 	g, err := awsx.DescribeGroup(ctx, clients.ASG, name)
 	if err != nil {
 		return err
 	}
-	outdated := slices.ContainsFunc(g.Live(), func(i awsx.Instance) bool { return i.TemplateVersion != g.TemplateVersion })
+	// An instance of a type the group no longer chooses, such as the CPU
+	// instance that copied the weights, is outdated too.
+	outdated := slices.ContainsFunc(g.Live(), func(i awsx.Instance) bool {
+		return i.TemplateVersion != g.TemplateVersion ||
+			len(g.InstanceTypes) > 0 && !slices.Contains(g.InstanceTypes, i.Type)
+	})
 	if !outdated {
 		return nil
 	}
@@ -802,6 +808,13 @@ func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Cl
 			return err
 		}
 		if done {
+			// The copy's instance must be gone before the group gets its
+			// own types back and is woken: a group set back to 1 before
+			// AWS has acted on the 0 keeps the CPU instance, which never
+			// starts vLLM.
+			if err := turnOff(ctx, env, clients, name); err != nil {
+				return err
+			}
 			step.Done(say("Model weights copied", "The weights are in the bucket."))
 			return nil
 		}
