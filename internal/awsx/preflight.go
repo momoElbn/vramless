@@ -81,7 +81,7 @@ func Preflight(ctx context.Context, c *Clients, req Requirements) (account strin
 		checks = append(checks, quota(ctx, c, offered, req.GPU))
 	}
 	if req.BedrockModelID != "" {
-		checks = append(checks, bedrockCheck(ctx, c, req.BedrockModelID))
+		checks = append(checks, BedrockCheck(ctx, c, req.BedrockModelID))
 	}
 	return account, checks
 }
@@ -107,10 +107,10 @@ func Credentials(ctx context.Context, c *Clients, service bool) (account string,
 	return account, check
 }
 
-// bedrockCheck makes the one-token call the fallback will make: Converse, one
+// BedrockCheck makes the one-token call the fallback will make: Converse, one
 // output token. A failure never stops init: the fallback just can't answer,
 // and the check says why and what to do.
-func bedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
+func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 	check := Check{Name: "Bedrock fallback (" + modelID + ")"}
 	if c.Bedrock == nil {
 		check.Problem, check.Fix, check.Warning = "this build has no Bedrock client", "report this as a bug", true

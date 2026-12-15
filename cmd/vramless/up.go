@@ -515,8 +515,8 @@ func opencodeEnviron(environ []string, key, model string) ([]string, error) {
 	return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+string(data)), warning
 }
 
-func reportChecks(u *ui.UI, checks []awsx.Check) error {
-	failed := 0
+// showChecks prints the results and returns how many checks failed.
+func showChecks(u *ui.UI, checks []awsx.Check) (failed int) {
 	for _, c := range checks {
 		switch {
 		case c.Problem == "":
@@ -528,7 +528,11 @@ func reportChecks(u *ui.UI, checks []awsx.Check) error {
 			u.Fail(c.Name, c.Problem, c.Fix)
 		}
 	}
-	if failed > 0 {
+	return failed
+}
+
+func reportChecks(u *ui.UI, checks []awsx.Check) error {
+	if failed := showChecks(u, checks); failed > 0 {
 		return fmt.Errorf("%d check(s) failed; fix them and run `vramless up` again", failed)
 	}
 	return nil
