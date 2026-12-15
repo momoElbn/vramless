@@ -420,6 +420,12 @@ func checkMixedZonesGroup(t *testing.T, p *plan, types []string) {
 	if typ := at(t, overrides[0], "instance_type"); typ != nil && typ != "" {
 		t.Errorf("the override names %v", typ)
 	}
+	// The provider refuses a minimum under 1, but only on apply.
+	for _, key := range []string{"vcpu_count", "memory_mib"} {
+		if min, _ := at(t, overrides[0], "instance_requirements", 0, key, 0, "min").(float64); min < 1 {
+			t.Errorf("instance_requirements %s min = %v, want at least 1", key, min)
+		}
+	}
 	if got := toStrings(at(t, overrides[0], "instance_requirements", 0, "allowed_instance_types")); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(types))) {
 		t.Errorf("allowed types = %v, want %v", got, types)
 	}

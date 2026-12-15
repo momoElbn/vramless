@@ -172,6 +172,10 @@ func run() error {
 		if ctx.Err() != nil {
 			break
 		}
+		if upErr != nil { // the next contexts would fail the same way
+			fmt.Println("stopping: `vramless up` failed; its output is above")
+			break
+		}
 	}
 	if types := ranOn(r.Points); len(types) > 1 {
 		fmt.Printf("the contexts ran on different instances (%s): compare only those on the same type, or run the others again\n", strings.Join(types, ", "))

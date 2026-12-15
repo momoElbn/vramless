@@ -156,12 +156,14 @@ resource "aws_autoscaling_group" "gpu" {
           instance_requirements {
             allowed_instance_types = override.value
 
+            # Required, and at least 1 (the provider checks it only on
+            # apply): the allowed types are what choose.
             vcpu_count {
-              min = 0
+              min = 1
             }
 
             memory_mib {
-              min = 0
+              min = 1
             }
           }
         }
