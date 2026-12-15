@@ -31,11 +31,15 @@ define arch_copy
 { printf '<!-- Copy of %s at the repository root. Edit that file, then run `make docs`. -->\n\n' "$(1)"; cat "$(1)"; }
 endef
 
-.PHONY: build lint test tf-lint tf-test e2e-local bench-overhead cloud-leaks docs docs-check
+.PHONY: build agent lint test tf-lint tf-test e2e-local bench-overhead cloud-leaks docs docs-check
 
 ## build: build bin/vramless and bin/vramless-agent (static, no CGO)
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
+
+## agent: the static linux/amd64 agent the CLI uploads to the models bucket (bin/linux-amd64/)
+agent:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/linux-amd64/vramless-agent ./cmd/vramless-agent
 
 ## lint: golangci-lint, shellcheck, and the docs/architecture copies
 lint: docs-check $(GOLANGCI_LINT)

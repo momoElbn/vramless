@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/momoElbn/vramless/internal/agent"
 )
 
 const bucket = "vramless-" + accountID + "-ca-central-1-models"
@@ -466,6 +468,15 @@ func checkBoot(t *testing.T, script string, files map[string]string) {
 		if !strings.Contains(files["/etc/vramless/agent.env"], line+"\n") {
 			t.Errorf("agent.env lacks %s", line)
 		}
+	}
+	// The agent on the instance accepts the environment it is given.
+	env := map[string]string{}
+	for line := range strings.SplitSeq(files["/etc/vramless/agent.env"], "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		env[name] = value
+	}
+	if _, err := agent.ConfigFromEnv(func(name string) string { return env[name] }); err != nil {
+		t.Errorf("agent.env: %v", err)
 	}
 	if want := "--model\ns3://bucket/models/m\n--max-model-len\n32768\n"; files["/etc/vramless/vllm.args"] != want {
 		t.Errorf("vllm.args = %q, want %q", files["/etc/vramless/vllm.args"], want)

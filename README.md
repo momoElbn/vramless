@@ -31,6 +31,7 @@ Needs Go (the version in `go.mod`), `make` and `shellcheck`. The scripts also ne
 
 ```sh
 make build        # bin/vramless and bin/vramless-agent
+make agent        # the static linux/amd64 agent that runs on the GPU instance (bin/linux-amd64/)
 make lint         # golangci-lint (installed into bin/tools on first run), shellcheck, docs copies
 make test         # go test -race ./...
 make tf-lint      # terraform fmt and validate, tflint, checkov (needs Terraform, tflint and checkov)
