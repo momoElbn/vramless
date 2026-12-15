@@ -208,6 +208,7 @@ func TestParseRejects(t *testing.T) {
 		{"bad duration", "stacks:\n  dev:\n    idle_timeout: soon\n", "invalid duration"},
 		{"negative duration", "stacks:\n  dev:\n    wait_timeout: -1m\n", "wait_timeout -1m: must be positive"},
 		{"bad mode", "stacks:\n  dev:\n    mode: swarm\n", `mode "swarm"`},
+		{"cluster mode is gone", "stacks:\n  dev:\n    mode: cluster\n", `mode "cluster": want solo or team`},
 		{"bad cold policy", "stacks:\n  dev:\n    cold_policy: retry\n", `cold_policy "retry"`},
 		{"fallback policy without fallback", "stacks:\n  dev:\n    fallback: off\n", "cold_policy fallback needs a fallback"},
 		{"bad region", "stacks:\n  dev:\n    region: Canada\n", `region "Canada"`},

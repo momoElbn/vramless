@@ -29,8 +29,8 @@ vramless/
 │   ├── api/        # OpenAI-compatible handlers, SSE relay, error mapping
 │   ├── router/     # model → backend, cold policy, retry-before-first-token
 │   ├── backend/    # vllm (HTTP + pinned TLS), bedrock, mock
-│   ├── wake/       # state machine; asg (solo) and k8s (team) implementations
-│   ├── auth/       # solo key; team/cluster keys, rate limits, quotas
+│   ├── wake/       # state machine; asg implementation (solo and team)
+│   ├── auth/       # solo key; team keys, rate limits, quotas
 │   ├── meter/      # usage rows, sessions, cost; sqlite + dynamodb stores
 │   ├── pricing/    # Spot prices now and the AWS Price List (gp3, public IPv4); Bedrock prices from the catalog
 │   ├── catalog/    # models/catalog.yaml parsing + validation
@@ -45,10 +45,6 @@ vramless/
 │   └── version/    # build version of both binaries (also the vramless:version tag)
 ├── deploy/
 │   ├── terraform/solo/          # embedded in the CLI (go:embed)
-│   ├── terraform/team-prereqs/
-│   ├── terraform/eks-reference/ # demo/test cluster only
-│   ├── helm/vramless/
-│   ├── argocd/
 │   ├── dev/                     # docker-compose for a local CPU backend
 │   └── observability/           # compose + dashboards
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
@@ -57,13 +53,13 @@ vramless/
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
 ├── docs/    (architecture/, live-checks.md, spend.md, user docs)
-├── site/    (product page; full docs from Phase 21)
+├── site/    (product page; full docs from Phase 17)
 ├── .github/workflows/
 ├── PLAN.md
 └── VRAMLESS.md
 ```
 
-Tooling: Go (latest stable), golangci-lint, Terraform (pinned; the CLI installs it if missing), tflint, checkov, Helm 3, kubeconform, kind, GoReleaser. SQLite through `modernc.org/sqlite` (no CGO).
+Tooling: Go (latest stable), golangci-lint, Terraform (pinned; the CLI installs it if missing), tflint, checkov, GoReleaser. SQLite through `modernc.org/sqlite` (no CGO).
 
 ---
 
@@ -76,20 +72,20 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--model qwen4-35b] [--fallback sonnet|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
+vramless init [--stack dev] [--model qwen4-35b] [--fallback sonnet|off] [--hybrid sonnet|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--hybrid sonnet|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
 ```
 
-- **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback and the idle timeout. Running it again changes an answer or repeats the checks.
+- **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
-  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
+  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
   - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback sonnet` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
-  - `--model` and `--fallback` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
+  - `--model`, `--fallback` and `--hybrid` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
   - The first `up` of a stack (nothing deployed yet), and `--dry-run`, ask how many days a week and how many hours on those days the person codes with AI (`--days-per-week`, `--hours-per-day`; `--yes` takes 5 and 4), then show an estimate of a month before asking to set it up. The estimate is the coding hours plus `idle_timeout` each day, at the Spot prices of the profile's instance types now (`DescribeSpotPriceHistory`), with the instance's disk and public IPv4 address at the AWS Price List's prices (`pricing:GetProducts`, which answers in us-east-1; only the price query goes there). Every price is read from AWS when `up` runs; none is written in the code. Without a Spot price there is no estimate, and the box says what is billed instead. An `up` that only starts the instance says the hourly Spot price.
   - On a terminal `up` shows one line per step (a spinner, then a check mark), the cost box and the problems; the Terraform plan, the instance IDs, the addresses and what is written where are left out. `--verbose`, a pipe and a log get every detail as plain lines.
@@ -108,7 +104,6 @@ vramless models list
 vramless bench <scenario>
 vramless image build                # pre-baked AMI
 vramless team create|join|leave|key create|key revoke|usage   # team mode: shared GPU on an ASG, no Kubernetes
-vramless cluster install|doctor                               # cluster mode: existing EKS
 ```
 
 ### CLI output
@@ -137,7 +132,7 @@ vramless cluster install|doctor                               # cluster mode: ex
 stacks:
   dev:
     region: ca-central-1
-    mode: solo                  # solo | team (shared ASG GPU) | cluster (existing EKS)
+    mode: solo                  # solo | team (shared ASG GPU)
     model: qwen4-35b
     idle_timeout: 15m
     max_uptime: 12h
@@ -155,6 +150,7 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved.
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
+- Phase 10B adds `hybrid: off` after `fallback`: `off` or `sonnet`, which sends opencode's plan agent to Sonnet on Bedrock. Like `fallback`, it names an entry of the catalog's `fallbacks` (the Bedrock models). The two are independent: hybrid mode works with the fallback off, and the other way round.
 - `telemetry.otlp_endpoint` is the base URL of an OTLP/HTTP collector, such as `http://127.0.0.1:4318`; spans go to `<base>/v1/traces`. Empty (the default) turns tracing off.
 - The file is written atomically with mode 0600, in a directory with mode 0700.
 
@@ -223,15 +219,15 @@ Other rules:
 
 - `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
 - `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (code `invalid_api_key`, with `WWW-Authenticate: Bearer`) before anything else, `GET /v1/models` included (from Phase 3).
-- A request names the stack's model by its `served_name` or its catalog `id`. Any other model gets 404 (code `model_not_found`).
+- A request names the stack's model by its `served_name` or its catalog `id`, or, with `hybrid` on, the hybrid model `vramless/<hybrid>` (such as `vramless/sonnet`). Any other model gets 404 (code `model_not_found`).
 - Response headers: `X-Vramless-Backend: gpu|bedrock` and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
 - `GET /healthz` → `{"status": "ok", "stack": "<stack>"}`: the gateway is up; it says nothing about the GPU. `vramless up` waits for it.
-- `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`). Outside `/v1`, they need no key: Prometheus doesn't send one, and the series hold counts, never prompts or keys. The `/metrics` series are `vramless_requests_total{model,backend,status}` (`model` is `unknown` for a model the stack doesn't serve), `vramless_tokens_total{backend,type}`, `vramless_ttft_seconds{backend}` and `vramless_tokens_per_second{backend}` (histograms, streamed requests), `vramless_fallback_total{reason}` and `vramless_cold_wait_seconds` (histogram, requests that waited), plus the Go and process collectors.
+- `GET /healthz` and `GET /metrics` (Prometheus). Outside `/v1`, they need no key: Prometheus doesn't send one, and the series hold counts, never prompts or keys. The `/metrics` series are `vramless_requests_total{model,backend,status}` (`model` is `unknown` for a model the stack doesn't serve), `vramless_tokens_total{backend,type}`, `vramless_ttft_seconds{backend}` and `vramless_tokens_per_second{backend}` (histograms, streamed requests), `vramless_fallback_total{reason}` and `vramless_cold_wait_seconds` (histogram, requests that waited), plus the Go and process collectors.
 - A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
 - The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
-- `GET /v1/models` lists the stack's model by its catalog `served_name` (its `id` when it has none).
+- `GET /v1/models` lists the stack's model by its catalog `served_name` (its `id` when it has none), and the hybrid model when `hybrid` is on.
 
 ### Backend interface (`internal/backend`)
 
@@ -270,6 +266,7 @@ type StateSource interface {
 - The router sends a request to the GPU only when the state is READY. COLD, WARMING and DRAINING follow the cold policy; only COLD triggers a `Wake`, at most once until the state leaves COLD. A `fallback` policy without a fallback backend answers like `error`.
 - Retry on the fallback happens only before the first part of the answer reached the client, and only for failures the fallback can fix: no connection, a broken or empty answer, HTTP 5xx or 429. Other 4xx (including the agent refusing the gateway's key) are answered as they are.
 - Overflow: with a fallback, a request that finds `max_concurrency` requests in flight on the GPU goes to the fallback. Without one, the GPU takes it (vLLM queues it).
+- Hybrid (from Phase 10B): a request for the hybrid model goes to Bedrock whatever the GPU's state. It never wakes the GPU, waits for it, counts towards its idle timer or `max_concurrency`, or is retried on the GPU: a Bedrock error is answered as it is, so a planning request is never moved to another model without the user seeing it.
 
 ### Usage meter (`internal/meter`)
 
@@ -332,6 +329,8 @@ User data installs Docker if the AMI lacks it, downloads the agent to `/usr/loca
 `vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). A model without them gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
 
 `vramless up` selects the model for the opencode it starts, without changing the default in any file, with `OPENCODE_CONFIG_CONTENT={"model":"vramless/<served_name>"}` in that process: opencode 2.3.2 merges it over its global and project config (merged into an `OPENCODE_CONFIG_CONTENT` the shell already has).
+
+With `hybrid` on (Phase 10B), the block lists the hybrid model too, `vramless/<hybrid>` named `<hybrid> on Bedrock (Vramless)` with the `context` and `max_output` of its catalog entry, and `OPENCODE_CONFIG_CONTENT` also sets the plan agent's model: `{"model":"vramless/<served_name>","agent":{"plan":{"model":"vramless/<hybrid>"}}}`. The default (build) agent keeps the GPU's model. Phase 10B checks this shape against opencode's published schema and records the version it was tested with; an opencode whose agents can't take their own model gets the GPU's model for every agent, and `up` says so.
 
 opencode 2.x resolves `{env:VRAMLESS_API_KEY}` in its background service, which keeps the environment it was started with. A service started without the key sends none (401): run `opencode --standalone`, or `opencode service restart` from a shell that has it. `vramless up` avoids this for the user: it reads the key from SSM and starts `opencode --standalone` with `VRAMLESS_API_KEY` set in that process only, never in a file.
 
@@ -728,6 +727,33 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
+### Phase 10B — Hybrid mode: the plan agent on Bedrock
+
+**Goal:** on a solo or team stack, opencode's plan agent answers from Claude Sonnet 5.5 on Bedrock and its build agent from the GPU, so the hardest work (architecture, design) gets a frontier model. opencode chooses by agent; the gateway never guesses (VRAMLESS.md, D17).
+
+**Changes**
+- Config `hybrid: off | sonnet` and `--hybrid` on `init` and `up`, saved like `--fallback` (see the CLI and config contracts). `init` asks for it after the fallback; its Bedrock check runs when either is on.
+- The gateway serves the hybrid model next to the GPU's model, through the Bedrock backend from Phase 10 and the routing rule in the contracts: no wake, no cold policy, no move to the GPU on an error.
+- `up` writes the hybrid model into the opencode block and sets the plan agent's model in `OPENCODE_CONFIG_CONTENT` (the opencode contract). It checks the opencode version first.
+- `up` says that the plan agent's requests go to Sonnet 5.5 on Bedrock, through the Canada profile, billed per token. The cost box lists Bedrock at the catalog's prices per token and gives no monthly figure for it until a committed result (Phase 13's `hybrid` scenario) measures a session's share of tokens.
+- Usage rows need no new column: a hybrid request has the hybrid model in `model` and `bedrock` in `backend`; a fallback request has the GPU's model. `status` shows today's hybrid requests, tokens and $ apart from the fallbacks, and `vramless cost --by model` splits them.
+
+**Done when**
+- [ ] Router tests: with the GPU cold, a hybrid request answers from Bedrock and wakes nothing; with the GPU ready, it still goes to Bedrock; a Bedrock error is answered as it is; the GPU's model behaves as before; with `hybrid: off`, the hybrid model gets 404 `model_not_found`.
+- [ ] Golden files for the opencode block and `OPENCODE_CONFIG_CONTENT` with hybrid on and off, and for an opencode version whose agents can't take a model.
+- [ ] Config and flag tests: `hybrid` is saved by `init` and `up`, and an unknown value is refused.
+- [ ] Golden files for `status` and `cost` with hybrid and fallback requests on the same day.
+
+**🟠 Live checks**
+- [ ] With the GPU at zero, a request from opencode's plan agent answers from Bedrock (`X-Vramless-Backend: bedrock`) and the GPU stays off; switching to the build agent wakes the GPU and answers from it.
+- [ ] `vramless cost` shows the session's Bedrock tokens for hybrid apart from the fallback's, and they match Bedrock's CloudWatch token counts for that hour.
+
+**Needs:** Phase 10 (the Bedrock backend) and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1.
+
+**Cost cap:** $5.
+
+---
+
 ### Phase 11 — Cost per session and v0.1 release
 
 **Goal:** `vramless cost` matches the AWS bill, and solo mode is released.
@@ -768,13 +794,13 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Each member's gateway can wake the GPU, and it adds that member's own /32 to the security group.
 - The agent on the GPU checks each member's key, enforces that member's quota, and writes usage rows to DynamoDB.
 - The agent's idle timer counts everyone's requests, so the GPU turns off only when the whole team is idle.
-- One GPU per stack (ASG max 1). With 1M context it serves about 4–5 people coding at the same time. Teams that need more GPUs use cluster mode (Phases 15–17).
+- One GPU per stack (ASG max 1). With 1M context it serves about 4–5 people coding at the same time. A team that needs more turns on hybrid mode, which moves planning to Bedrock, or runs a second stack.
 
 **Changes**
 - `deploy/terraform/solo` gains a `team = true` variable that adds:
   - a DynamoDB table (on-demand) with keys (SHA-256 hashes), per-key daily token counters, and usage rows with a TTL;
   - an S3 backend bucket with a lock for shared Terraform state;
-  - an IAM role `vramless-<stack>-member` that only allows: SetDesiredCapacity and Describe on this ASG; Authorize/RevokeSecurityGroupIngress on this SG, for rules whose description matches the caller; GetParameter on the cert parameter; Query on the member's own usage rows;
+  - an IAM role `vramless-<stack>-member` that only allows: SetDesiredCapacity and Describe on this ASG; Authorize/RevokeSecurityGroupIngress on this SG, for rules whose description matches the caller; GetParameter on the cert parameter; Query on the member's own usage rows; and, when the fallback or hybrid mode is on, InvokeModel and its streaming form on the catalog's Canada profile and the models it routes to;
   - an optional `team_cidr` (office or VPN range) instead of per-member /32 rules.
 - `internal/agent`:
   - multi-key auth from DynamoDB, with a 60 s cache;
@@ -817,6 +843,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `prefix-cache`: on vs off;
   - `batching`: `--max-num-seqs` 16 / 64 / 256;
   - `quantization`: FP8 on g7e with vLLM vs 4-bit on l4-24g with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
+  - `hybrid`: a scripted opencode task that plans with the plan agent and builds with the build agent, recording each backend's share of requests and tokens and the Bedrock $ per session. Once committed, the `up` cost box uses it for hybrid mode.
 - Metrics per run:
   - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;
   - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;
@@ -851,91 +878,25 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 15 — Cluster mode in the gateway
-
-**Goal:** the same gateway runs inside Kubernetes with keys, quotas and Kubernetes-based state.
-
-**Changes**
-- `deploy/terraform/team-prereqs`: DynamoDB table (on-demand, TTL on usage rows) and IAM roles + EKS Pod Identity associations (gateway: DynamoDB + Bedrock; vLLM: S3 read).
-- `internal/auth`:
-  - API keys stored as SHA-256 hashes in DynamoDB;
-  - a per-key token-bucket rate limit (in memory, per replica, documented as approximate);
-  - a daily token quota with an atomic `UpdateItem ADD`;
-  - 429 responses with a clear message.
-- `internal/wake/k8s`: state from the Ready EndpointSlices of each model's Service; wake = queued count exposed on `/scaler/metrics`.
-- `internal/meter/dynamodb` store.
-- `mode: cluster` config.
-
-**Done when**
-- [ ] Tests against DynamoDB Local: key create/revoke/verify, quota enforcement with concurrent clients across two gateway instances (overshoot no more than one request's tokens).
-- [ ] Tests for the EndpointSlice state source with a fake client.
-
-**Cost cap:** $0.
-
----
-
-### Phase 16 — Helm chart (cluster mode)
-
-**Goal:** a chart that installs cluster mode into an EKS cluster that already has Karpenter, KEDA and the AWS Load Balancer Controller.
-
-**Changes:** `deploy/helm/vramless/`
-- **Gateway:** Deployment (2 replicas, PDB, probes, resources), Service, internal NLB (LB Controller annotations), ServiceAccount.
-- **Per model in values:**
-  - vLLM Deployment (1 GPU, toleration `nvidia.com/gpu`, nodeSelector, `terminationGracePeriodSeconds: 90`, preStop, readiness on `/v1/models`);
-  - Service;
-  - KEDA ScaledObject (`metrics-api` on `/scaler/metrics`, `minReplicaCount: 0`, `cooldownPeriod: 900`).
-- **Karpenter:** NodePool `vramless-gpu` (g7e/g6/g5, Spot, optional on-demand, taint, consolidation WhenEmpty) and EC2NodeClass (Bottlerocket NVIDIA).
-- **Other objects:** NetworkPolicy (only the gateway can reach vLLM), ConfigMap (catalog), optional ServiceMonitor.
-
-**Done when**
-- [ ] `helm lint` and `kubeconform` (with CRD schemas) are clean.
-- [ ] A kind-based CI smoke test with KEDA installed, the gateway and a mock "vLLM" Deployment (CPU) scales 0 → 1 on a request and back to 0 after a short cooldown override.
-
-**Cost cap:** $0.
-
----
-
-### Phase 17 — Cluster CLI and EKS reference cluster
-
-**Goal:** a team that already runs EKS installs Vramless there and uses it end to end.
-
-**Changes**
-- `deploy/terraform/eks-reference`: a minimal EKS cluster with Karpenter, KEDA, the AWS LB Controller and the Pod Identity agent, **for testing only**. It prints the control-plane cost before applying.
-- `vramless cluster doctor` (checks prerequisites, GPU quota, and that the NodePool can launch a GPU type), `cluster install`; keys and usage reuse the `team key` / `team usage` commands from Phase 12 with the cluster's DynamoDB table.
-
-**Done when**
-- [ ] Unit tests for the doctor checks (fake clients) and the install argument rendering (golden file).
-
-**🟠 Live checks** (create the reference cluster, test, destroy the same session):
-- [ ] opencode on a second machine works through the internal NLB (over a port-forward or VPN).
-- [ ] With 0 GPU nodes, a request → Karpenter node → pod Ready, with the time recorded; after the cooldown the replicas go to 0 and the node is removed.
-- [ ] Quota exceeded → 429.
-- [ ] FIS interruption of the GPU node meets the same guarantees as Phase 10.
-
-**Cost cap:** $25.
-
----
-
-### Phase 18 — Observability
+### Phase 15 — Observability
 
 **Goal:** dashboards for latency, throughput, GPU use and cost, and traces from the gateway to vLLM.
 
 **Changes**
 - Trace propagation gateway → agent → vLLM (using vLLM's OTel support if the pinned version has it; otherwise spans end at the agent).
 - `deploy/observability/docker-compose.yml` (OTel Collector, Prometheus, Tempo, Grafana) for solo mode, scraping the gateway and `/agent/metrics` through it.
-- Helm values for kube-prometheus-stack or Amazon Managed Prometheus/Grafana, a DCGM exporter, and an OTel Collector for cluster mode.
-- Dashboards as JSON: Requests, GPU, Cost, Scale. Alert rules: GPU running with zero requests for more than 30 min; fallback share above 50 % for 15 min; quota rejections spiking.
+- Dashboards as JSON: Requests, GPU, Cost, Scale. Alert rules: GPU running with zero requests for more than 30 min; fallback share above 50 % for 15 min; hybrid Bedrock $ today above a set amount; quota rejections spiking.
 
 **Done when**
 - [ ] Dashboards JSON lint (`grafana-dashboard-linter` or a schema check) and promtool checks on the alert rules pass.
 
-**🟠 Live check:** screenshots of the four dashboards with real data, and one trace each for a GPU request and a fallback request, in `docs/observability.md`.
+**🟠 Live check:** screenshots of the four dashboards with real data, and one trace each for a GPU request, a fallback request and a hybrid request, in `docs/observability.md`.
 
 **Cost cap:** $5.
 
 ---
 
-### Phase 19 — Evals and model promotion
+### Phase 16 — Evals and model promotion
 
 **Goal:** a model becomes `stable` only after passing evals.
 
@@ -960,29 +921,12 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 20 — Canary rollouts with Argo CD
-
-**Goal:** team clusters roll out a new model or vLLM version gradually, with automatic rollback.
-
-**Changes**
-- The gateway supports weighted routing between `stable` and `canary` Deployments of a model (weights in the ConfigMap).
-- `deploy/argocd/`: an Application for the chart, plus a PostSync analysis job (or an Argo Rollouts AnalysisTemplate querying Prometheus). The job compares the canary with stable on error rate, tool-call parse failures and TTFT p95, then promotes 10 → 50 → 100 or rolls back.
-
-**Done when**
-- [ ] Weighted routing tests (distribution within tolerance) and analysis job tests (promote and rollback decisions on fixture metrics).
-
-**🟠 Live check:** on the reference cluster, one promotion and one automatic rollback, with the analysis output saved.
-
-**Cost cap:** $15.
-
----
-
-### Phase 21 — Launch
+### Phase 17 — Launch
 
 **Goal:** people can find, trust and try Vramless.
 
 **Changes**
-- Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team guide, FAQ.
+- Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
 - README with a GIF of a real session.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
 
@@ -998,21 +942,20 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 | Phase | Cap |
 |---|---|
-| 0–5, 7, 15, 16, 21 | $0 |
+| 0–5, 7, 17 | $0 |
 | 6 Terraform | $1 |
 | 8 CPU end-to-end | $5 |
 | 8B Guided setup | $2 |
 | 9 GPU | $25 |
 | 9B Budget on llama.cpp | $10 |
 | 10 Fallback + chaos | $15 |
+| 10B Hybrid | $5 |
 | 11 Cost + release | $10 |
 | 12 Team on ASG | $10 |
 | 13 Benchmarks | $40 |
 | 14 Baked AMI | $10 |
-| 17 Cluster live | $25 |
-| 18 Observability | $5 |
-| 19 Evals | $20 |
-| 20 Canary | $15 |
-| **Total** | **≈ $193** |
+| 15 Observability | $5 |
+| 16 Evals | $20 |
+| **Total** | **≈ $158** |
 
 AWS credits can cover these. A Budget alert is the backstop.
