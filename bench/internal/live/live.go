@@ -76,8 +76,11 @@ func Open(ctx context.Context, name string) (*Stack, error) {
 		return nil, err
 	}
 	key, err := awsx.ReadAPIKey(ctx, clients.SSM, name)
-	if err != nil {
+	if errors.Is(err, awsx.ErrNotFound) {
 		return nil, fmt.Errorf("stack %s: %w; run `vramless up --stack %s` first", name, err, name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stack %s: %w", name, err)
 	}
 	return New(name, st.Region, cat.Models[i], clients, 0, key)
 }
