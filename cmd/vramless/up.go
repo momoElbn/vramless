@@ -199,19 +199,39 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 				strings.Join(slices.Sorted(maps.Keys(d.catalog.Fallbacks)), ", "))
 		}
 	}
+	if v := env.getenv(envContext); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 4096 {
+			return d, fmt.Errorf("%s=%q: want a number of tokens, at least 4096", envContext, v)
+		}
+		d.model = d.model.WithContext(n)
+		fmt.Fprintf(out, "%s: serving %s tokens of context for this run (%s).\n", envContext, thousands(n), d.model.ContextArg())
+	}
 	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
 	return d, nil
 }
+
+// envContext overrides the model's context for one run, as the budget
+// model's context sweep does. It is never saved.
+const envContext = "VRAMLESS_CONTEXT"
 
 // vars are the Terraform inputs of the deployment. The /32 rule is not one of
 // them: the CLI and the gateway own it.
 func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.Vars {
 	m := d.model
-	// vllm.args is everything after `vllm serve` but --host and --port.
-	args := []string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/",
-		"--served-model-name", servedName(m)}
+	// The engine's arguments, but --host and --port. vLLM is told where the
+	// weights are and the names it answers to; llama.cpp only the names, as
+	// its args name the model's file.
+	names := []string{servedName(m)}
 	if servedName(m) != m.ID {
-		args = append(args, m.ID)
+		names = append(names, m.ID)
+	}
+	var args []string
+	switch m.EngineName() {
+	case catalog.EngineLlamaCpp:
+		args = []string{"--alias", strings.Join(names, ",")}
+	default:
+		args = append([]string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/", "--served-model-name"}, names...)
 	}
 	return tf.Vars{
 		Stack:           d.name,
@@ -223,8 +243,10 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		ModelRepo:       m.HFRepo,
 		ModelRevision:   m.Revision,
 		ServedName:      servedName(m),
-		VLLMImage:       m.VLLMImage,
-		VLLMArgs:        append(args, m.VLLMArgs...),
+		Engine:          string(m.EngineName()),
+		EngineImage:     m.Image,
+		ModelFiles:      m.Files,
+		EngineArgs:      append(args, m.Args...),
 		AgentSHA256:     agentSHA,
 		IdleTimeout:     d.stack.IdleTimeout.String(),
 		MaxUptime:       d.stack.MaxUptime.String(),
@@ -545,17 +567,16 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 
 // reportAccount ends the account step. The compact view shows one line when
 // all is well, and the problems only; elsewhere every check is listed.
-// budgetContext says how much context the budget model has, before anything
-// is applied: on its smaller GPU it is less than the model's own window, and
-// it was measured (scripts/check-budget-model.sh).
+// budgetContext says what the budget model is and how much context it has,
+// before anything is applied: on its smaller GPU a longer context is slower,
+// so the context is chosen from a measurement (scripts/check-budget-model.sh).
 func budgetContext(u *ui.UI, d deployment) {
-	gpu := strings.Join(d.profile.InstanceTypes, " or ")
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on an L4 (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.model.Context == 0 {
-		u.Alertf("The budget model's context on %s isn't measured yet: scripts/check-budget-model.sh measures it, and opencode isn't told a limit until then.", gpu)
+		u.Alertf("%s. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then %s chooses it and opencode isn't told a limit.", what, d.model.EngineTitle())
 		return
 	}
-	u.Notef("The budget model serves %s tokens of context on %s, as measured, with up to %s per answer.",
-		thousands(d.model.Context), gpu, thousands(d.model.MaxOutput))
+	u.Notef("%s, with %s tokens of context as measured and up to %s per answer.", what, thousands(d.model.Context), thousands(d.model.MaxOutput))
 }
 
 // thousands writes n with a comma between groups of three digits.
@@ -921,6 +942,10 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 	}
 	instance := u.Step(say("Starting the instance", "\nWaking the instance. The first start takes longest: the image and the weights are downloaded."))
 	var model *ui.Step // once the agent answers
+	engine, weights := d.model.EngineTitle(), "weights in S3"
+	if d.model.EngineName() == catalog.EngineLlamaCpp {
+		weights = "model on the instance's disk"
+	}
 
 	start := env.now()
 	since := func() time.Duration { return env.now().Sub(start).Round(time.Second) }
@@ -962,10 +987,10 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 					model = u.Step(say("Getting the model ready", ""))
 				}
 				if h.Boot.Image != nil {
-					happened("vLLM image pulled")
+					happened(engine + " image pulled")
 				}
 				if h.Boot.Weights != nil {
-					happened("weights in S3")
+					happened(weights)
 				}
 				if model == nil {
 					continue
@@ -973,12 +998,14 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				switch {
 				case h.Mirror != nil:
 					model.Progress("copying the weights", h.Mirror.Copied, h.Mirror.Total)
+				case h.Copy != nil:
+					model.Progress("copying the model to the instance's disk", h.Copy.Copied, h.Copy.Total)
 				case h.Boot.Weights != nil && h.Boot.Image != nil:
 					model.Detail("loading the model")
 				case h.Boot.Weights != nil:
-					model.Detail("pulling the vLLM image")
+					model.Detail("pulling the " + engine + " image")
 				default:
-					model.Detail("fetching the weights and the vLLM image")
+					model.Detail("fetching the weights and the " + engine + " image")
 				}
 			}
 			switch {

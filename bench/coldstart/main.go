@@ -45,7 +45,8 @@ type Result struct {
 	Region          string  `json:"region"`
 	Model           string  `json:"model"`
 	Revision        string  `json:"revision"`
-	VLLMImage       string  `json:"vllm_image"`
+	Engine          string  `json:"engine"`
+	Image           string  `json:"image"`
 	GPUProfile      string  `json:"gpu_profile"`
 	VramlessVersion string  `json:"vramless_version"`
 	Cycles          []Cycle `json:"cycles"`
@@ -132,11 +133,15 @@ func run() error {
 
 	r := Result{
 		Date: time.Now().UTC().Format(time.DateOnly), Stack: s.Name, Region: s.Region, Model: s.Model.ID,
-		Revision: s.Model.Revision, VLLMImage: s.Model.VLLMImage, GPUProfile: s.Model.GPUProfile,
+		Revision: s.Model.Revision, Engine: string(s.Model.EngineName()), Image: s.Model.Image, GPUProfile: s.Model.GPUProfile,
 		VramlessVersion: version.Get().Version,
 	}
 	if *out == "" {
-		*out = filepath.Join("bench", "results", "coldstart-"+r.Date+".json")
+		name := "coldstart-"
+		if s.Model.ID == "qwen4-35b-budget" { // the name Phase 9B's live check asks for
+			name += "budget-"
+		}
+		*out = filepath.Join("bench", "results", name+r.Date+".json")
 	}
 	for i := range *n {
 		fmt.Printf("cycle %d of %d: waiting for the group to be at 0 and empty...\n", i+1, *n)

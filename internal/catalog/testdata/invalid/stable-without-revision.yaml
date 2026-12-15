@@ -5,8 +5,8 @@ models:
     hf_repo: Example/Big-FP8
     served_name: vramless/big
     gpu_profile: gpu-96g
-    vllm_image: vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab
-    vllm_args: [--enable-prefix-caching, --max-model-len, auto]
+    image: vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab
+    args: [--enable-prefix-caching, --max-model-len, auto]
     max_concurrency: 16
     fallback: sonnet
   - id: small # not pinned yet: valid, but not enabled

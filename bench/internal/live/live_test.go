@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/momoElbn/vramless/internal/catalog"
 )
@@ -36,6 +37,32 @@ func TestParseMaxModelLen(t *testing.T) {
 	if _, err := ParseMaxModelLen([]byte("<html>"), "qwen4-35b"); err == nil {
 		t.Error("HTML parsed")
 	}
+	// llama.cpp: one model, its context in meta.n_ctx, whatever alias it is
+	// listed under.
+	llama := []byte(`{"object":"list","data":[{"id":"qwen4-35b-budget","object":"model","owned_by":"llamacpp","meta":{"n_ctx":262144,"n_ctx_train":1048576}}]}`)
+	if n, err := ParseMaxModelLen(llama, "qwen4-35b-budget"); n != 262144 || err != nil {
+		t.Errorf("llama.cpp: %d, %v", n, err)
+	}
+}
+
+// The answer of llama.cpp's server, cut to what Complete reads.
+func TestParseTiming(t *testing.T) {
+	body := []byte(`{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":16021,"completion_tokens":1},
+		"timings":{"cache_n":0,"prompt_n":16021,"prompt_ms":20026.25,"prompt_per_second":800.0,"predicted_n":1,"predicted_ms":30.1,"predicted_per_second":33.2,"draft_n":4,"draft_n_accepted":3}}`)
+	got, err := ParseTiming(body, 20500*time.Millisecond)
+	want := Timing{PromptTokens: 16021, OutputTokens: 1, PromptMS: 20026.25, PredictedMS: 30.1, PromptPerS: 800, PredictedPerS: 33.2,
+		DraftTokens: 4, DraftAccepted: 3, WallS: 20.5}
+	if err != nil || got != want {
+		t.Errorf("= %+v, %v\nwant %+v", got, err, want)
+	}
+	// vLLM sends no timings: the usage and the wall time remain.
+	got, err = ParseTiming([]byte(`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`), time.Second)
+	if err != nil || got.OutputTokens != 5 || got.PredictedPerS != 0 || got.WallS != 1 {
+		t.Errorf("vLLM: %+v, %v", got, err)
+	}
+	if _, err := ParseTiming([]byte(`{"error":{"message":"no"}}`), time.Second); err == nil {
+		t.Error("an answer without tokens was timed")
+	}
 }
 
 func TestMaxOutput(t *testing.T) {
@@ -47,14 +74,17 @@ func TestMaxOutput(t *testing.T) {
 }
 
 // The measured context goes into the shipped catalog, and only into the
-// model it is for. The numbers are made up. (The budget model measures its
-// context from Phase 9B, which serves it with llama.cpp.)
+// model it is for, through its engine's argument. The numbers are made up.
 func TestSetContextOnTheCatalog(t *testing.T) {
 	data, err := os.ReadFile("../../../models/catalog.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, model := range []string{"qwen4-35b"} {
+	orig, err := catalog.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for model, arg := range map[string]string{"qwen4-35b": "--max-model-len", "qwen4-35b-budget": "--ctx-size"} {
 		out, err := setContext(string(data), model, 12345, "bench/results/test.json")
 		if err != nil {
 			t.Fatalf("%s: %v", model, err)
@@ -63,21 +93,19 @@ func TestSetContextOnTheCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range cat.Models {
-			args := strings.Join(m.VLLMArgs, " ")
-			switch m.ID {
-			case model:
-				if m.Context != 12345 || m.MaxOutput != 3086 || !strings.Contains(args, "--max-model-len 12345") || strings.Contains(args, "--max-model-len auto") {
-					t.Errorf("%s: context %d, max_output %d, args %s", model, m.Context, m.MaxOutput, args)
-				}
-			case "dev-tiny":
-				if m.Context != 32768 || !strings.Contains(args, "--max-model-len 32768") {
-					t.Errorf("%s changed dev-tiny: %d, %s", model, m.Context, args)
-				}
-			default:
-				if m.Context != 0 {
+		if err := cat.Validate(nil); err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		for i, m := range cat.Models {
+			args := strings.Join(m.Args, " ")
+			if m.ID != model {
+				if was := orig.Models[i]; m.Context != was.Context || args != strings.Join(was.Args, " ") {
 					t.Errorf("%s changed %s", model, m.ID)
 				}
+				continue
+			}
+			if m.Context != 12345 || m.MaxOutput != 3086 || strings.Count(args, arg) != 1 || !strings.Contains(args, arg+" 12345") {
+				t.Errorf("%s: context %d, max_output %d, args %s", model, m.Context, m.MaxOutput, args)
 			}
 		}
 		if !strings.Contains(out, "context: 12345   # measured: bench/results/test.json") {

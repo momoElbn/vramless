@@ -31,8 +31,8 @@ func cpuVars(more map[string]any) map[string]any {
 		"model_repo":       "Qwen/Qwen2.5-Coder-1.5B-Instruct",
 		"model_revision":   "2e1fd397ee46e1388853d2af2c993145b0f1098a",
 		"served_name":      "dev-tiny",
-		"vllm_image":       "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
-		"vllm_args":        []string{"--model", "s3://bucket/models/m", "--max-model-len", "32768"},
+		"engine_image":     "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
+		"engine_args":      []string{"--model", "s3://bucket/models/m", "--max-model-len", "32768"},
 	}
 	maps.Copy(vars, more)
 	return vars
@@ -86,11 +86,56 @@ func TestSoloPlan(t *testing.T) {
 
 		script, files := userData(t, p)
 		checkBoot(t, script, files)
+		if want := "--model\ns3://bucket/models/m\n--max-model-len\n32768\n"; files["/etc/vramless/engine.args"] != want {
+			t.Errorf("engine.args = %q, want %q", files["/etc/vramless/engine.args"], want)
+		}
 		if strings.Contains(script, "sha256sum") {
 			t.Error("user data checks the agent's hash although none was given")
 		}
 		if !strings.Contains(script, "source_url='s3://"+bucket+"/agent/v0.0.1-test/vramless-agent'") {
 			t.Error("user data doesn't download the agent from the models bucket")
+		}
+		// vLLM streams the weights from S3: nothing is copied to the instance.
+		if !strings.Contains(files["/etc/vramless/boot.env"], "VRAMLESS_ENGINE=vllm\n") || strings.Contains(script, "instance store") {
+			t.Errorf("a vLLM model gets llama.cpp's setup:\n%s", files["/etc/vramless/boot.env"])
+		}
+		if env := files["/etc/vramless/agent.env"]; !strings.Contains(env, "VRAMLESS_MODEL_FILES=\n") || !strings.Contains(env, "VRAMLESS_MODEL_DIR=\n") {
+			t.Errorf("agent.env names files or a local directory for vLLM:\n%s", files["/etc/vramless/agent.env"])
+		}
+	})
+
+	t.Run("llama.cpp on an L4", func(t *testing.T) {
+		p := m.plan(t, cpuVars(map[string]any{
+			"gpu_profile":    "l4-24g",
+			"instance_types": []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge"},
+			"root_gb":        120,
+			"engine":         "llamacpp",
+			"engine_image":   "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:" + strings.Repeat("c", 64),
+			"engine_args":    []string{"--alias", "vramless/budget", "--model", "/models/Q4/m-00001-of-00002.gguf"},
+			"model_files":    []string{"Q4/*"},
+		}))
+		checkAutoScalingGroup(t, p, []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge"})
+		script, files := userData(t, p)
+		checkBoot(t, script, files)
+		for _, want := range [][2]string{
+			{"/etc/vramless/boot.env", "VRAMLESS_ENGINE=llamacpp"},
+			{"/etc/vramless/boot.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_FILES=Q4/*"},
+			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/engine.args", "--alias\nvramless/budget\n--model\n/models/Q4/m-00001-of-00002.gguf"},
+		} {
+			if !strings.Contains(files[want[0]], want[1]+"\n") {
+				t.Errorf("%s lacks %s", want[0], want[1])
+			}
+		}
+		// The model goes to the instance store, mounted before the agent
+		// starts copying.
+		mount, agent := strings.Index(script, "mount -o noatime \"$store\" '/opt/vramless/models'"), strings.Index(script, "systemctl enable --now vramless-agent.service")
+		if mount < 0 || agent < mount || !strings.Contains(script, "mount --bind /opt/dlami/nvme/vramless-models '/opt/vramless/models'") {
+			t.Errorf("user data doesn't mount the instance store at /opt/vramless/models before starting the agent:\n%s", script)
+		}
+		if engine := files["/usr/local/bin/vramless-engine"]; !strings.Contains(engine, `--volume "$VRAMLESS_MODEL_DIR:/models:ro"`) {
+			t.Error("vramless-engine doesn't give llama.cpp the model's directory")
 		}
 	})
 
@@ -179,9 +224,11 @@ func TestSoloPlan(t *testing.T) {
 			{"open to the world", "client_cidr", "0.0.0.0/0"},
 			{"a whole network", "client_cidr", "203.0.113.0/24"},
 			{"a long stack name", "stack", strings.Repeat("a", 21)},
-			{"an unpinned image", "vllm_image", "vllm/vllm-openai:latest"},
+			{"an unpinned image", "engine_image", "vllm/vllm-openai:latest"},
 			{"a branch as revision", "model_revision", "main"},
-			{"a line break in an argument", "vllm_args", []string{"--a\nb"}},
+			{"a line break in an argument", "engine_args", []string{"--a\nb"}},
+			{"an unknown engine", "engine", "tgi"},
+			{"a comma in a file pattern", "model_files", []string{"a,b"}},
 			{"a quote in the agent URL", "agent_source", "https://example.com/'; true"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -479,9 +526,9 @@ func userData(t *testing.T, p *plan) (string, map[string]string) {
 func checkBoot(t *testing.T, script string, files map[string]string) {
 	t.Helper()
 	for _, path := range []string{
-		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/vllm.args",
-		"/usr/local/bin/vramless-vllm",
-		"/etc/systemd/system/vramless-agent.service", "/etc/systemd/system/vramless-vllm.service",
+		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/engine.args",
+		"/usr/local/bin/vramless-engine",
+		"/etc/systemd/system/vramless-agent.service", "/etc/systemd/system/vramless-engine.service",
 		"/etc/systemd/system/vramless-scale-down.service",
 	} {
 		if _, ok := files[path]; !ok {
@@ -505,15 +552,12 @@ func checkBoot(t *testing.T, script string, files map[string]string) {
 	if _, err := agent.ConfigFromEnv(func(name string) string { return env[name] }); err != nil {
 		t.Errorf("agent.env: %v", err)
 	}
-	if want := "--model\ns3://bucket/models/m\n--max-model-len\n32768\n"; files["/etc/vramless/vllm.args"] != want {
-		t.Errorf("vllm.args = %q, want %q", files["/etc/vramless/vllm.args"], want)
-	}
 	if !strings.Contains(script, "trap 'on_error $LINENO' ERR") {
 		t.Error("a failed boot doesn't turn the instance off")
 	}
 
 	shellCheck(t, "user data", script)
-	shellCheck(t, "vramless-vllm", files["/usr/local/bin/vramless-vllm"])
+	shellCheck(t, "vramless-engine", files["/usr/local/bin/vramless-engine"])
 }
 
 // shellCheck parses a script with bash, and lints it where shellcheck is

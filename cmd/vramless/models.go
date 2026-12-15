@@ -31,7 +31,7 @@ func newModelsListCmd(load catalogLoader) *cobra.Command {
 
 STATUS is stable once a model has passed the evals, otherwise candidate.
 PROFILE is the hardware profile it runs on. ENABLED is yes once the model's
-weights revision and vLLM image are both pinned, so it can be deployed.
+weights revision and engine image are both pinned, so it can be deployed.
 FALLBACK is the Bedrock model used while the GPU is cold, or "-" for none.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

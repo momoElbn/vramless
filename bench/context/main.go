@@ -34,8 +34,9 @@ type Result struct {
 	Model           string   `json:"model"`
 	HFRepo          string   `json:"hf_repo"`
 	Revision        string   `json:"revision"`
-	VLLMImage       string   `json:"vllm_image"`
-	VLLMArgs        []string `json:"vllm_args"`
+	Engine          string   `json:"engine"`
+	Image           string   `json:"image"`
+	Args            []string `json:"args"`
 	GPUProfile      string   `json:"gpu_profile"`
 	InstanceType    string   `json:"instance_type"`
 	AZ              string   `json:"az"`
@@ -56,8 +57,8 @@ func measure(ctx context.Context, s *live.Stack, wait time.Duration) (Result, er
 	}
 	r := Result{
 		Date: time.Now().UTC().Format(time.DateOnly), Stack: s.Name, Region: s.Region,
-		Model: s.Model.ID, HFRepo: s.Model.HFRepo, Revision: s.Model.Revision, VLLMImage: s.Model.VLLMImage,
-		VLLMArgs: s.Model.VLLMArgs, GPUProfile: s.Model.GPUProfile,
+		Model: s.Model.ID, HFRepo: s.Model.HFRepo, Revision: s.Model.Revision, Engine: string(s.Model.EngineName()), Image: s.Model.Image,
+		Args: s.Model.Args, GPUProfile: s.Model.GPUProfile,
 		MaxModelLen: n, MaxOutput: live.MaxOutput(n), VramlessVersion: version.Get().Version,
 	}
 	for _, in := range st.Instances {

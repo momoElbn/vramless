@@ -1,0 +1,36 @@
+Stack dev in ca-central-1, model qwen4-35b-budget
+
+Checking the account:
+  ok    AWS credentials: account ********9012
+  ok    instance types in ca-central-1: g6.4xlarge, g6.2xlarge
+  ok    Spot vCPU quota (G and VT instances): 32 vCPUs, 8 needed
+  The budget model is Qwen4 35B-A3B at 4-bit on an L4 (g6.4xlarge, g6.2xlarge, gr6.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then llama.cpp chooses it and opencode isn't told a limit.
+
+Planning the AWS setup (terraform plan)...
+Plan: 3 to create, 0 to change, 0 to delete
+  + aws_autoscaling_group.gpu
+  + aws_s3_bucket.models[0]
+  + aws_security_group.gpu
+
+What AWS bills:
+  while it runs: a Spot g6.4xlarge or g6.2xlarge or gr6.4xlarge, its 120 GiB disk and public IPv4 address
+  while it's off: the weights in S3 and the logs
+  No estimate: AWS has no current Spot price for these instance types
+  
+  It turns itself off after 15m without a request, and after 12h at the latest.
+  The first start copies UD-Q4_K_XL/* of unsloth/Qwen4-35B-A3B-GGUF from Hugging Face into your bucket.
+  Each start copies the model from the bucket to the instance's disk, where llama.cpp reads it.
+  There is no Bedrock fallback yet: while the GPU is off, requests wait for it.
+
+Steps:
+  1. make the API key in SSM, if it has none
+  2. terraform apply
+  3. upload vramless-agent to the models bucket
+  4. open port 443 to this machine's public address only
+  5. copy the model's weights into the bucket on a short-lived CPU instance
+  6. add the vramless provider to opencode's config
+  7. install and start the gateway ($HOME/.config/systemd/user/vramless-gateway-dev.service)
+  8. wake the instance and wait for the model
+  9. open opencode
+
+Dry run: nothing was created, started or changed in AWS.
