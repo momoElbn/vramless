@@ -268,6 +268,27 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestHealthzReportsTheMirror(t *testing.T) {
+	a := startAgent(t).ready()
+	eventually(t, "the copy to end", func() bool { return a.health().Boot.Weights != nil })
+	if m := a.health().Mirror; m != nil {
+		t.Errorf("mirror = %+v with no copy running", m)
+	}
+	_, _, body := a.request(http.MethodGet, "/healthz", "")
+	if !strings.Contains(body, `"mirror":null`) {
+		t.Errorf("healthz = %s, want mirror null", body)
+	}
+	a.agent.mirror.progress.begin(1000, 250)
+	if m := a.health().Mirror; m == nil || *m != (Progress{Copied: 250, Total: 1000}) {
+		t.Errorf("mirror = %+v, want 250 of 1000", m)
+	}
+	_, _, body = a.request(http.MethodGet, "/healthz", "")
+	if !strings.Contains(body, `"mirror":{"copied":250,"total":1000}`) {
+		t.Errorf("healthz = %s", body)
+	}
+	a.agent.mirror.progress.end()
+}
+
 func TestMetricsHoldTheAgentAndVLLM(t *testing.T) {
 	a := startAgent(t).ready()
 	readAll(t, openStream(t, a))

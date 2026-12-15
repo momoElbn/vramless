@@ -381,3 +381,20 @@ func TestOpencodeEnviron(t *testing.T) {
 		t.Errorf("env = %q, %v", env, err)
 	}
 }
+
+func TestUpShowsHowFarTheWeightsAreCopied(t *testing.T) {
+	h := newHarness(t)
+	h.agentMirror = []agent.Progress{
+		{Copied: 0, Total: 3 << 30}, {Copied: 1 << 20, Total: 3 << 30}, // the same tenth
+		{Copied: 1 << 30, Total: 3 << 30}, {Copied: 2 << 30, Total: 3 << 30}, {Copied: 3 << 30, Total: 3 << 30},
+	}
+	out := h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	contains(t, out, "copying the weights: 0% (0 B of 3.0 GiB)", "copying the weights: 33% (1.0 GiB of 3.0 GiB)",
+		"copying the weights: 66% (2.0 GiB of 3.0 GiB)", "copying the weights: 100% (3.0 GiB of 3.0 GiB)", "model ready")
+	if n := strings.Count(out, "copying the weights:"); n != 4 {
+		t.Errorf("%d progress lines, want one for each tenth reached: 4\n%s", n, out)
+	}
+	if strings.Contains(out, "\r") {
+		t.Error("a redrawing bar without a terminal")
+	}
+}

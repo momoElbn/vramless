@@ -275,7 +275,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 ### Agent API (on the instance, behind TLS)
 
 - Port 443, TLS 1.3 only, with a self-signed ECDSA certificate made at each start; its hash is in `cert-sha256` before the first request is served. The agent serves nothing until it has read the API key.
-- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}}`. It needs no key. `uptime_s` counts from the instance's launch; a boot time is `null` until that step has happened.
+- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}, "mirror": {"copied": n, "total": n}}`. It needs no key. `uptime_s` counts from the instance's launch; a boot time is `null` until that step has happened. `mirror` is the weights copy in bytes (what has been read from Hugging Face, counting the files already in the bucket) and is `null` unless a copy is running; `up` draws it as a progress bar, and `status` prints it.
 - `/v1/*` is proxied to vLLM after the bearer-key check (401 as in the gateway). `/agent/metrics`, with the same key, is the Prometheus endpoint: the agent's `vramless_agent_*` series followed by vLLM's.
 - State: `ready` once vLLM's `/health` answers, `starting` again after three failures in a row, and `draining` after a Spot notice or once the agent has asked for the group to be 0. Unless ready, `/v1/*` answers 503 with `X-Vramless-State: starting|draining`, `Retry-After` and code `gpu_unavailable`; requests already in flight finish.
 - The agent sets its group (named by the `aws:autoscaling:groupName` instance tag) to 0 on:
@@ -598,7 +598,7 @@ These steps can't be done by an agent and some take days, so do them first:
 Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-setup`.
 
 **Changes**
-- `internal/ui`: prompts, step output and the headline, following Contracts: CLI output. Prompts use `github.com/charmbracelet/huh` (pure Go; the standard library has no arrow-key prompts).
+- `internal/ui`: prompts, step output and the headline, following Contracts: CLI output. The weights-copy progress bar that Phase 8 draws in `cmd/vramless/progress.go` (a redrawing line on a terminal, a line per ten percent elsewhere) moves here. Prompts use `github.com/charmbracelet/huh` (pure Go; the standard library has no arrow-key prompts).
 - `vramless init`: the checks, then model, fallback and idle timeout, then the config file. If the GPU quota request is still pending, it says so and offers `dev-tiny` on a CPU meanwhile.
 - One list of checks in `internal/awsx` (Phase 8's preflight; `scripts/preflight.sh` is the reference), used by `init`, `up` and `status`.
 - Bare `vramless`, the four-command `--help`, `help --all`, and the output rules applied to `up`, `down` and `status`.

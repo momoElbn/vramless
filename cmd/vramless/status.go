@@ -161,6 +161,13 @@ func gpuStatus(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.C
 		row("GPU", "%s", state)
 	}
 
+	for _, i := range st.Instances {
+		if i.Health != nil && i.Health.Mirror != nil && i.Health.Mirror.Total > 0 {
+			m := i.Health.Mirror
+			row("Weights", "copying into the bucket: %d%% (%s of %s)", min(m.Copied, m.Total)*100/m.Total, size(m.Copied), size(m.Total))
+			break
+		}
+	}
 	if st.State == wake.Ready {
 		if err := idleLeft(ctx, clients, r, src, st.Instances, row); err != nil {
 			row("Idle", "unknown (%v)", err)

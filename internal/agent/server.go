@@ -28,6 +28,9 @@ type Health struct {
 	Model    string `json:"model"`
 	UptimeS  int64  `json:"uptime_s"` // since the instance was launched
 	Boot     Boot   `json:"boot"`
+	// Mirror is how much of the weights the agent has copied into the bucket
+	// so far; null when no copy is running (done, or not needed).
+	Mirror *Progress `json:"mirror"`
 }
 
 // Boot is when each step of the instance's boot happened; null until it has.
@@ -110,6 +113,7 @@ func (a *Agent) serveHealth(w http.ResponseWriter, _ *http.Request) {
 		Model:    a.cfg.Model,
 		UptimeS:  int64(a.now().Sub(a.life.launch) / time.Second),
 		Boot:     a.bootTimes(),
+		Mirror:   a.mirror.progress.snapshot(),
 	})
 }
 

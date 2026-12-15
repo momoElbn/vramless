@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -58,6 +59,41 @@ type mirror struct {
 	partSize   int64
 	stall      time.Duration
 	retryDelay time.Duration
+
+	progress progress
+}
+
+// Progress is how much of the weights the mirror has copied, in bytes. It is
+// the "mirror" of GET /healthz while a copy is running.
+type Progress struct {
+	Copied int64 `json:"copied"`
+	Total  int64 `json:"total"`
+}
+
+// progress counts the bytes of a copy that is running. Files that are in the
+// bucket already count as copied, so that a resumed copy starts where it was.
+type progress struct {
+	active atomic.Bool
+	copied atomic.Int64
+	total  atomic.Int64
+}
+
+func (p *progress) begin(total, copied int64) {
+	p.total.Store(total)
+	p.copied.Store(copied)
+	p.active.Store(true)
+}
+
+func (p *progress) add(n int64) { p.copied.Add(n) }
+
+func (p *progress) end() { p.active.Store(false) }
+
+// snapshot returns nil unless a copy is running.
+func (p *progress) snapshot() *Progress {
+	if !p.active.Load() {
+		return nil
+	}
+	return &Progress{Copied: min(p.copied.Load(), p.total.Load()), Total: p.total.Load()}
 }
 
 func newMirror(cfg Config, store ObjectStore, hubURL string, logger *slog.Logger) *mirror {
@@ -97,6 +133,15 @@ func (m *mirror) run(ctx context.Context) error {
 		return err
 	}
 	m.logger.Info("mirroring the weights", slog.String("repo", m.repo), slog.String("revision", m.revision), slog.Int("files", len(files)))
+	var total, kept int64
+	for _, f := range files {
+		total += f.Size
+		if size, ok := have[m.prefix()+"/"+f.Path]; ok && size == f.Size {
+			kept += f.Size
+		}
+	}
+	m.progress.begin(total, kept)
+	defer m.progress.end()
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -672,6 +672,15 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 	}
 	deadline, cancel := context.WithTimeout(ctx, env.timing.mirror)
 	defer cancel()
+	// The agent says how far the copy has got; without it the wait still
+	// works, with no bar.
+	src, srcErr := asg.New(asg.Config{
+		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
+		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	bar := newWeightsBar(out, env.now)
+	defer bar.finish()
 	start, noCapacity := env.now(), false
 	for polls := 0; ; polls++ {
 		done, err := bucket.Has(deadline, mirrorMarker(d.model))
@@ -679,8 +688,18 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 			return err
 		}
 		if done {
+			bar.finish()
 			fmt.Fprintln(out, "The weights are in the bucket.")
 			return nil
+		}
+		if srcErr == nil {
+			if st, err := src.Poll(deadline); err == nil {
+				for _, i := range st.Instances {
+					if i.Health != nil && i.Health.Mirror != nil {
+						bar.update(*i.Health.Mirror)
+					}
+				}
+			}
 		}
 		g, err := awsx.DescribeGroup(deadline, clients.ASG, name)
 		if err != nil {
@@ -692,6 +711,7 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 		if len(g.Live()) == 0 && !noCapacity {
 			if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
 				noCapacity = true
+				bar.finish()
 				fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
 			}
 		}
@@ -777,9 +797,12 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 	deadline, cancel := context.WithTimeout(ctx, env.timing.boot)
 	defer cancel()
 	seen := map[string]bool{}
+	bar := newWeightsBar(out, env.now)
+	defer bar.finish()
 	step := func(name string) {
 		if !seen[name] {
 			seen[name] = true
+			bar.finish()
 			fmt.Fprintf(out, "  %-7s %s\n", since(), name)
 		}
 	}
@@ -798,6 +821,9 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 					step("agent running")
 					if h.Boot.Image != nil {
 						step("vLLM image pulled")
+					}
+					if h.Mirror != nil {
+						bar.update(*h.Mirror)
 					}
 					if h.Boot.Weights != nil {
 						step("weights in S3")

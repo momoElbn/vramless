@@ -60,8 +60,12 @@ type harness struct {
 	load  catalogLoader
 	agent *httptest.Server
 
-	mu          sync.Mutex
-	agentState  agent.State
+	mu         sync.Mutex
+	agentState agent.State
+	// agentMirror is what the agent reports while it copies the weights: one
+	// entry per /healthz answer, "starting" each time. When it is used up the
+	// agent answers with agentState.
+	agentMirror []agent.Progress
 	applies     int
 	destroys    int
 	terraform   int // how often a workspace was opened
@@ -166,13 +170,18 @@ func (h *harness) count(n *int) {
 func (h *harness) serveAgent(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	state := h.agentState
+	var mirror *agent.Progress
+	if r.URL.Path == "/healthz" && len(h.agentMirror) > 0 {
+		state, mirror = agent.Starting, &h.agentMirror[0]
+		h.agentMirror = h.agentMirror[1:]
+	}
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		h.agentSeen = append(h.agentSeen, r.Header.Get("Authorization"))
 	}
 	h.mu.Unlock()
 	switch {
 	case r.URL.Path == "/healthz":
-		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny"})
+		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny", Mirror: mirror})
 	case r.Header.Get("Authorization") != "Bearer "+h.apiKey():
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == "/agent/metrics":

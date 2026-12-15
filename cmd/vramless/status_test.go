@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 
+	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 )
 
@@ -105,5 +107,17 @@ func TestLogs(t *testing.T) {
 	}
 	if !newLogsCmd(h.env).Hidden {
 		t.Error("logs should be hidden")
+	}
+}
+
+func TestStatusShowsTheWeightsCopy(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	h.agentState = agent.Starting
+	h.agentMirror = slices.Repeat([]agent.Progress{{Copied: 1 << 30, Total: 4 << 30}}, 10)
+	contains(t, h.status(), "GPU:      WARMING", "Weights:  copying into the bucket: 25% (1.0 GiB of 4.0 GiB)")
+	h.agentMirror = nil
+	if strings.Contains(h.status(), "Weights:") {
+		t.Error("status shows a copy that isn't running")
 	}
 }
