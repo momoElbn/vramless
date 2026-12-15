@@ -84,7 +84,7 @@ vramless status [--stack dev]
 
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback and the idle timeout. Running it again changes an answer or repeats the checks.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
-  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A missing or old opencode only warns.
+  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
   - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback sonnet` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
@@ -352,7 +352,7 @@ Checked in Phase 5 against the published schema, https://opencode.ai/config.json
 
 These steps can't be done by an agent and some take days, so do them first:
 
-- [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **16** before Phase 10, so that a Spot replacement can start while the old instance is still draining and g7e.4xlarge can be used as a second type. Also request *Running On-Demand G and VT instances* → 16 as a backup.
+- [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **32** before Phase 10: a terminating instance still counts against the quota, so below twice the largest type (g7e.4xlarge, 16 vCPUs) a wake soon after the GPU stops, or a Spot replacement, can't launch until the old instance is gone (Phase 9, live check 4). Requested on 2026-12-15. Also request *Running On-Demand G and VT instances* → 16 as a backup.
 - [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
 - [x] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it. **Declined:** AWS answered (2026-12-13) that it can't approve the request at this time, so the quota is still 0.
 - [ ] Get that quota approved: ask again before Phase 10. Until then the Sonnet 5.5 fallback can't answer, so the next check fails.
@@ -641,12 +641,12 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - The context is measured by `go run ./bench/context -stack <stack> -write` with the model up: vLLM's `--max-model-len auto` takes the largest context the GPU's cache holds and reports it in `/v1/models`; the tool writes `bench/results/context-<model>-<date>.json` and the catalog.
 - Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw. The `GPU state` line of a GPU turning READY carries the instance, type and zone, and `boot_s`: each boot step in seconds after the launch; each request's line has its `cold_wait_ms`.
 - Spot price lookup (`internal/pricing` from Phase 8B; `DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost. A row gets the price in effect at its instance's launch, looked up once per instance; without one it stays NULL and `cost` counts its hours as unpriced.
-- `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp). It drives the group itself and sends the first request straight to the agent, so the gateway's wait timeout doesn't cut a long start short. Each cycle also records whether the boot copied weights (`mirrored`), the agent's `uptime_s` before it went off, and the billed time from the launch to the end of the termination.
+- `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp). It drives the group itself and sends the first request straight to the agent, so the gateway's wait timeout doesn't cut a long start short. Each cycle also records whether the boot copied weights (`mirrored`), the launches the group's activity shows failing after the wake (`failed_launches`), the agent's `uptime_s` before it went off, the billed time from the launch to the start of the termination, and when the instance left the group (`gone_at`). A cycle wakes the group only once the group lists no instance: a terminating one still counts against the Spot quota.
 - `--budget` moved to Phase 9B. No 4-bit build of Qwen4 leaves an L4 room for the cache under vLLM, which keeps every weight on the GPU: the smallest, 4-bit experts with an FP8 n-gram table, needs about 21 GiB of the L4's 24 GB before any context. The catalog keeps `qwen4-35b-budget` unpinned, so `up --budget` refuses it and says so. What Phase 9 built for it stays: `up --budget` prints the measured context before applying, or says it isn't measured (opencode is then told no limit), and `scripts/check-budget-model.sh` measures it with the stack in `VRAMLESS_STACK` (default `dev`; two stacks' gateways would share `127.0.0.1:4141`).
 
 **Done when**
-- [ ] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.
-- [ ] Catalog entry `qwen4-35b` has its revision and image digest pinned.
+- [x] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.
+- [x] Catalog entry `qwen4-35b` has its revision and image digest pinned.
 
 **🟠 Live checks**
 - [ ] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
@@ -722,7 +722,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
 - [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
-**Needs:** G Spot quota raised to 16 vCPUs (for the replacement overlap), and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1 (AWS declined the first request on 2026-12-13; see "Before the first PR").
+**Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap), and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1 (AWS declined the first request on 2026-12-13; see "Before the first PR").
 
 **Cost cap:** $15.
 

@@ -115,6 +115,35 @@ func TestQuotaSaysWhenARequestIsStillOpen(t *testing.T) {
 	}
 }
 
+// A quota that fits one instance but not two passes with a warning: a wake
+// soon after the GPU stopped has to wait for the old instance to go.
+func TestQuotaWarnsWithoutRoomForAReplacement(t *testing.T) {
+	cloud := awsfake.New(region)
+	cloud.Offered = append(cloud.Offered, "g7e.4xlarge")
+	cloud.Quotas["L-3819A6DF"] = 16
+	req := awsx.Requirements{InstanceTypes: []string{"g7e.2xlarge", "g7e.4xlarge"}, GPU: true}
+	_, checks := awsx.Preflight(context.Background(), cloud.Clients(), req)
+	c := find(t, checks, "G and VT")
+	if c.Failed() || !c.Warning || !strings.Contains(c.Problem, "32 vCPUs avoid the wait") || !strings.Contains(c.Fix, "request 32 vCPUs") {
+		t.Fatalf("check = %+v, want a warning asking for 32 vCPUs", c)
+	}
+
+	created := time.Date(2026, 12, 15, 22, 11, 0, 0, time.UTC)
+	cloud.QuotaRequests = map[string][]quotatypes.RequestedServiceQuotaChange{"L-3819A6DF": {
+		{Status: quotatypes.RequestStatusPending, DesiredValue: aws.Float64(32), Created: &created},
+	}}
+	_, checks = awsx.Preflight(context.Background(), cloud.Clients(), req)
+	if c := find(t, checks, "G and VT"); !c.Pending || !strings.Contains(c.Problem, "your request for 32 vCPUs is still open") || strings.Contains(c.Fix, "request 32") {
+		t.Errorf("check = %+v, want the open request named and no new one asked for", c)
+	}
+
+	cloud.Quotas["L-3819A6DF"] = 32
+	_, checks = awsx.Preflight(context.Background(), cloud.Clients(), req)
+	if c := find(t, checks, "G and VT"); c.Problem != "" {
+		t.Errorf("check = %+v, want a pass at 32 vCPUs", c)
+	}
+}
+
 func TestBedrockCheckMakesOneCallAndOnlyWhenAsked(t *testing.T) {
 	ctx := context.Background()
 	cloud := awsfake.New(region)

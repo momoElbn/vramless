@@ -159,12 +159,13 @@ for code in "$SPOT_QUOTA_CODE" "$ONDEMAND_QUOTA_CODE"; do
     done <<<"$open"
   fi
 done
-# PLAN.md: 8 vCPUs to start (one g7e.2xlarge), 16 before Phase 10.
+# PLAN.md: 8 vCPUs to start (one g7e.2xlarge); 32 so that a new g7e.4xlarge
+# can launch while the old one is still terminating (Phase 9, live check 4).
 if [[ -n $spot_quota ]]; then
-  if ((spot_quota >= 16)); then
+  if ((spot_quota >= 32)); then
     summary "OK    G and VT Spot quota: $spot_quota vCPUs"
   elif ((spot_quota >= 8)); then
-    summary "OK    G and VT Spot quota: $spot_quota vCPUs (raise it to 16 before Phase 10)"
+    summary "OK    G and VT Spot quota: $spot_quota vCPUs (raise it to 32: below that, a wake soon after the GPU stops waits for the old instance to terminate)"
   else
     summary "WAIT  G and VT Spot quota: $spot_quota vCPUs; Phase 9 needs 8"
   fi

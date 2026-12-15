@@ -54,6 +54,8 @@ type Group struct {
 
 	// scaleIn counts the reads left before a scale-in to 0 takes effect.
 	scaleIn int
+	// gone counts the reads left before terminating instances leave.
+	gone int
 }
 
 // Rule is one inbound rule of the security group.
@@ -122,6 +124,10 @@ type Cloud struct {
 	// AWS takes a moment to act. A group set above 0 again before then
 	// keeps them, as AWS does.
 	ScaleInAfter int
+	// TerminatingFor, when set, is how many DescribeAutoScalingGroups calls
+	// still list a terminated instance, in the state Terminating, as AWS
+	// does while the instance shuts down.
+	TerminatingFor int
 
 	calls  []string
 	nextID int
@@ -141,7 +147,7 @@ func New(region string) *Cloud {
 		Buckets:        map[string]map[string]Object{},
 		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
 		VCPUs: map[string]int32{
-			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g6.2xlarge": 8, "g6.4xlarge": 16,
+			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16,
 		},
 		Quotas:   map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32},
 		PublicIP: "127.0.0.1",
@@ -267,6 +273,11 @@ func (c *Cloud) DescribeAutoScalingGroups(ctx context.Context, in *autoscaling.D
 			continue
 		}
 		g := c.Groups[name]
+		if g.gone > 0 {
+			if g.gone--; g.gone == 0 {
+				g.Instances = slices.DeleteFunc(g.Instances, func(i Instance) bool { return i.State == "Terminating" })
+			}
+		}
 		if g.scaleIn > 0 {
 			if g.scaleIn--; g.scaleIn == 0 {
 				c.terminate(g)
@@ -316,7 +327,10 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 		}
 	default:
 		g.Desired, g.scaleIn = n, 0
-		for len(g.Instances) < int(n) && len(g.Types) > 0 {
+		live := func() int {
+			return len(slices.DeleteFunc(slices.Clone(g.Instances), func(i Instance) bool { return i.State == "Terminating" }))
+		}
+		for live() < int(n) && len(g.Types) > 0 {
 			c.nextID++
 			g.Instances = append(g.Instances, Instance{
 				ID: fmt.Sprintf("i-%04d", c.nextID), Type: g.Types[0], AZ: c.Region + "a", State: "InService",
@@ -335,10 +349,19 @@ func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesir
 	return &autoscaling.SetDesiredCapacityOutput{}, nil
 }
 
-// terminate ends the group's instances, with an activity for each.
+// terminate ends the group's instances, with an activity for each. With
+// TerminatingFor set, they stay listed as Terminating for that many reads.
 func (c *Cloud) terminate(g *Group) {
-	for _, i := range g.Instances {
+	for n, i := range g.Instances {
+		if i.State == "Terminating" {
+			continue
+		}
 		c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+		g.Instances[n].State = "Terminating"
+	}
+	if c.TerminatingFor > 0 {
+		g.gone = c.TerminatingFor
+		return
 	}
 	g.Instances = nil
 }

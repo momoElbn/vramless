@@ -98,8 +98,54 @@ func TestCycle(t *testing.T) {
 	if g, _ := cloud.Group(awsx.GroupName("dev")); g.Desired != 0 || len(g.Instances) != 0 {
 		t.Errorf("the group is left at %d with %d instance(s)", g.Desired, len(g.Instances))
 	}
-	if c.OffAt == nil || c.TerminatedAt == nil || c.BilledS == nil {
-		t.Errorf("off %v, terminated %v, billed %v", c.OffAt, c.TerminatedAt, c.BilledS)
+	if c.OffAt == nil || c.TerminatedAt == nil || c.BilledS == nil || c.GoneAt == nil {
+		t.Errorf("off %v, terminated %v, billed %v, gone %v", c.OffAt, c.TerminatedAt, c.BilledS, c.GoneAt)
+	}
+	if len(c.FailedLaunches) != 0 {
+		t.Errorf("failed launches %v, want none", c.FailedLaunches)
+	}
+}
+
+// A cycle ends only once the group lists no instance, a terminating one
+// included, and it records the launches AWS refused after its wake.
+func TestCycleWaitsForTheInstanceToLeaveAndRecordsFailedLaunches(t *testing.T) {
+	live.Poll = time.Millisecond
+	launch := time.Now().UTC().Truncate(time.Second).Add(time.Minute)
+	srv := fakeAgent(t, launch)
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	_, p, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(p)
+
+	cloud := awsfake.New("ca-central-1")
+	cloud.Deploy("dev", []string{"g7e.4xlarge"}, "1")
+	cloud.TerminatingFor = 5
+	cloud.Update(func() {
+		cloud.Params[awsx.CertParam("dev")] = hex.EncodeToString(sum[:])
+		// From before the wake: not this cycle's.
+		cloud.Activities = []awsx.Activity{{Description: "Launching a new EC2 instance.  Status Reason: old", Status: "Failed", Start: time.Now().Add(-time.Hour)}}
+	})
+	cloud.OnDesired = func(_ string, n int) {
+		if n == 1 {
+			cloud.Update(func() {
+				cloud.Activities = append([]awsx.Activity{{Description: "Launching a new EC2 instance.  Status Reason: Could not launch Spot Instances.",
+					Status: "Failed", Message: "UnfulfillableCapacity", Start: time.Now()}}, cloud.Activities...)
+			})
+		}
+	}
+	s, err := live.New("dev", "ca-central-1", catalog.Model{ID: "qwen4-35b"}, cloud.Clients(), port, "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := cycle(t.Context(), s)
+	if c.Error != "" {
+		t.Fatalf("cycle: %s", c.Error)
+	}
+	if g, _ := cloud.Group(awsx.GroupName("dev")); len(g.Instances) != 0 || c.GoneAt == nil {
+		t.Errorf("the cycle ended with %d instance(s) in the group, gone at %v", len(g.Instances), c.GoneAt)
+	}
+	if len(c.FailedLaunches) != 1 || c.FailedLaunches[0].Message != "UnfulfillableCapacity" {
+		t.Errorf("failed launches %+v, want the one after the wake", c.FailedLaunches)
 	}
 }
 

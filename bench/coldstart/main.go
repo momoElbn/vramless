@@ -2,9 +2,13 @@
 // wakes the GPU from zero, waits for the first token of a streamed request,
 // and puts the group back to zero. Each cycle records the instance type, zone
 // and Spot price, every boot time the agent reports, the time to the first
-// token, whether the boot copied weights from Hugging Face, and the instance's
-// billed time (launch to the end of its termination) next to the agent's
-// uptime. The result goes to bench/results/coldstart-<date>.json.
+// token, whether the boot copied weights from Hugging Face, the launches AWS
+// refused before one worked, and the instance's billed time (launch to the
+// start of its termination) next to the agent's uptime. A cycle wakes the
+// group only once the last instance has left it: a terminating instance
+// still counts against the Spot vCPU quota, and a wake that can't launch
+// isn't the cold start this measures. The result goes to
+// bench/results/coldstart-<date>.json.
 //
 // The stack must be set up (`vramless up --no-code`, which also opens port
 // 443 to this machine), with its weights in the bucket. Each cycle runs a
@@ -22,6 +26,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/momoElbn/vramless/bench/internal/live"
@@ -61,14 +67,28 @@ type Cycle struct {
 	// Mirrored is whether the agent copied weights into the bucket during
 	// this boot: traffic to Hugging Face.
 	Mirrored bool `json:"mirrored"`
+	// FailedLaunches are the launches the group's activity shows failing
+	// between the wake and the launch that worked, such as a Spot request
+	// AWS couldn't fill.
+	FailedLaunches []FailedLaunch `json:"failed_launches"`
 	// AgentUptimeS is the agent's uptime_s at its last answer before the
-	// group went to zero; BilledS is from the launch to the end of the
-	// instance's termination, as the group's activity says.
+	// group went to zero; BilledS is from the launch to the start of the
+	// instance's termination, as the group's activity says (AWS stops
+	// billing once an instance shuts down).
 	AgentUptimeS int64      `json:"agent_uptime_s"`
 	OffAt        *time.Time `json:"off_at"`
 	TerminatedAt *time.Time `json:"terminated_at"`
 	BilledS      *float64   `json:"billed_s"`
-	Error        string     `json:"error,omitempty"`
+	// GoneAt is when the group stopped listing the instance, the end of its
+	// shutdown. The next cycle waits for it.
+	GoneAt *time.Time `json:"gone_at"`
+	Error  string     `json:"error,omitempty"`
+}
+
+// FailedLaunch is one launch the group's activity shows failing.
+type FailedLaunch struct {
+	At      time.Time `json:"at"`
+	Message string    `json:"message"`
 }
 
 const (
@@ -119,12 +139,15 @@ func run() error {
 		*out = filepath.Join("bench", "results", "coldstart-"+r.Date+".json")
 	}
 	for i := range *n {
-		fmt.Printf("cycle %d of %d: waiting for the group to be at 0...\n", i+1, *n)
+		fmt.Printf("cycle %d of %d: waiting for the group to be at 0 and empty...\n", i+1, *n)
 		if err := awsx.SetDesired(ctx, s.Clients.ASG, group, 0); err != nil {
 			return err
 		}
 		if _, err := live.Wait(ctx, s.Source, offTimeout, live.Cold); err != nil {
 			return fmt.Errorf("the group didn't reach 0: %w", err)
+		}
+		if _, err := empty(ctx, s, offTimeout); err != nil {
+			return err
 		}
 		c := cycle(ctx, s)
 		r.Cycles = append(r.Cycles, c)
@@ -198,8 +221,9 @@ func cycle(ctx context.Context, s *live.Stack) Cycle {
 		c.Error = join(c.Error, "turn off: "+err.Error())
 		return c
 	}
-	if c.Instance != "" {
-		if acts, err := awsx.Activities(context.WithoutCancel(ctx), s.Clients.ASG, group); err == nil {
+	if acts, err := awsx.Activities(context.WithoutCancel(ctx), s.Clients.ASG, group); err == nil {
+		c.FailedLaunches = failedLaunches(acts, c.WakeAt, c.Boot.Launch)
+		if c.Instance != "" {
 			if end := awsx.Terminated(acts, c.Instance); !end.IsZero() {
 				end = end.UTC()
 				c.TerminatedAt = &end
@@ -209,7 +233,51 @@ func cycle(ctx context.Context, s *live.Stack) Cycle {
 			}
 		}
 	}
+	gone, err := empty(context.WithoutCancel(ctx), s, offTimeout)
+	if err != nil {
+		c.Error = join(c.Error, err.Error())
+		return c
+	}
+	c.GoneAt = &gone
 	return c
+}
+
+// empty waits until the group lists no instance, terminating ones included,
+// and returns when it saw that.
+func empty(ctx context.Context, s *live.Stack, timeout time.Duration) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	group := awsx.GroupName(s.Name)
+	for {
+		g, err := awsx.DescribeGroup(ctx, s.Clients.ASG, group)
+		if err == nil && len(g.Instances) == 0 {
+			return time.Now().UTC(), nil
+		}
+		select {
+		case <-ctx.Done():
+			if err != nil {
+				return time.Time{}, fmt.Errorf("wait for the group to be empty: %w (last error: %w)", ctx.Err(), err)
+			}
+			return time.Time{}, fmt.Errorf("an instance is still in the group after %s: %w", timeout, ctx.Err())
+		case <-time.After(live.Poll):
+		}
+	}
+}
+
+// failedLaunches returns the failed launches of the activity, oldest first,
+// from the wake to the launch (or to now, when nothing launched).
+func failedLaunches(acts []awsx.Activity, wake time.Time, launch *time.Time) []FailedLaunch {
+	var out []FailedLaunch
+	for _, a := range slices.Backward(acts) {
+		if a.Status != "Failed" || !strings.HasPrefix(a.Description, "Launching a new EC2 instance") || a.Start.Before(wake) {
+			continue
+		}
+		if launch != nil && a.Start.After(*launch) {
+			continue
+		}
+		out = append(out, FailedLaunch{At: a.Start.UTC(), Message: a.Message})
+	}
+	return out
 }
 
 func bootSeconds(b agent.Boot) map[string]float64 {
