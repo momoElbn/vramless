@@ -697,7 +697,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `up --budget --dry-run` golden output.
 
 **🟠 Live checks**
-- [ ] `up --budget` on g6.4xlarge: opencode completes the three Phase 9 tasks with tool calls working.
+- **Status (2026-12-15):** the code is merged; the live checks below are blocked because no L4 or T4 Spot instance could be launched in ca-central-1 (`docs/live-checks.md`, `bench/results/spot-budget-gpu-2026-12-15.json`). They run once a pool's Spot placement score allows it, and until then solo mode's default stays on g7e.
+- [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [ ] The context sweep is committed, and the catalog's context comes from it.
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
 - [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.

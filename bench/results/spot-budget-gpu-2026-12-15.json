@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-15",
+  "region": "ca-central-1",
+  "stack": "dev",
+  "what": "Spot launches of the budget profile (L4 and T4) on 2026-12-15, and AWS's Spot placement scores (1 to 10, one instance, single zone). Read-only API reads: ec2 GetSpotPlacementScores and CloudTrail CreateFleet events of the stack's group.",
+  "placement_scores_read_at": "2026-12-15T23:50:15Z",
+  "placement_scores": {
+    "g6.4xlarge": {
+      "ca-central-1a": 1,
+      "ca-central-1d": 1,
+      "ca-central-1b": 1
+    },
+    "g6.2xlarge": {
+      "ca-central-1b": 1,
+      "ca-central-1d": 1,
+      "ca-central-1a": 1
+    },
+    "gr6.4xlarge": {
+      "ca-central-1b": 1,
+      "ca-central-1a": 1
+    },
+    "g4dn.4xlarge": {
+      "ca-central-1a": 1,
+      "ca-central-1b": 1
+    },
+    "g7e.2xlarge": {
+      "ca-central-1a": 1
+    },
+    "g7e.4xlarge": {
+      "ca-central-1a": 9
+    }
+  },
+  "launch_attempts": {
+    "from": "2026-12-15T23:08:08Z",
+    "to": "2026-12-15T23:47:37Z",
+    "by_zone": {
+      "ca-central-1b": 5,
+      "ca-central-1a": 8,
+      "ca-central-1d": 3
+    },
+    "errors": {
+      "UnfulfillableCapacity": "16 of 16 attempts"
+    },
+    "launched": 0,
+    "types": [
+      "g6.4xlarge",
+      "g6.2xlarge",
+      "gr6.4xlarge",
+      "g4dn.4xlarge (from 23:43Z; before it, g6.4xlarge, g6.2xlarge, gr6.4xlarge in 1a and 1b)"
+    ]
+  },
+  "spot_quota_vcpus": {
+    "G and VT": 16,
+    "in_use_during_attempts": 0
+  }
+}
