@@ -77,11 +77,17 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 
 	clients, err := env.aws(ctx, r.stack.Region)
 	if err == nil {
-		_, err = awsx.Account(ctx, clients.STS)
+		// The same check as in init and up, with the same fix.
+		_, cred := awsx.Credentials(ctx, clients, false)
+		if cred.Failed() {
+			err = fmt.Errorf("%s: %s", cred.Name, cred.Problem)
+			found.add(err.Error(), cred.Fix)
+		}
+	} else {
+		found.add(err.Error(), "check your AWS configuration, then `aws sso login` (or `aws configure`)")
 	}
 	if err != nil {
 		row("GPU", "unknown")
-		found.add(err.Error(), "aws sso login (or aws configure)")
 		clients = nil
 	}
 

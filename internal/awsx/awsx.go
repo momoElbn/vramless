@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -69,6 +70,12 @@ type S3 interface {
 type Quotas interface {
 	GetServiceQuota(context.Context, *servicequotas.GetServiceQuotaInput, ...func(*servicequotas.Options)) (*servicequotas.GetServiceQuotaOutput, error)
 	GetAWSDefaultServiceQuota(context.Context, *servicequotas.GetAWSDefaultServiceQuotaInput, ...func(*servicequotas.Options)) (*servicequotas.GetAWSDefaultServiceQuotaOutput, error)
+	ListRequestedServiceQuotaChangeHistoryByQuota(context.Context, *servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput, ...func(*servicequotas.Options)) (*servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput, error)
+}
+
+// Bedrock is the one call the preflight makes to Bedrock's runtime.
+type Bedrock interface {
+	Converse(context.Context, *bedrockruntime.ConverseInput, ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error)
 }
 
 // Logs reads the instance's log group.
@@ -78,14 +85,15 @@ type Logs interface {
 
 // Clients are the services of one region.
 type Clients struct {
-	Region string
-	STS    STS
-	EC2    EC2
-	ASG    AutoScaling
-	SSM    SSM
-	S3     S3
-	Quotas Quotas
-	Logs   Logs
+	Region  string
+	STS     STS
+	EC2     EC2
+	ASG     AutoScaling
+	SSM     SSM
+	S3      S3
+	Quotas  Quotas
+	Logs    Logs
+	Bedrock Bedrock
 	// Credentials are what the clients sign with. CredentialSource says where
 	// they came from.
 	Credentials aws.CredentialsProvider
@@ -108,6 +116,7 @@ func Load(ctx context.Context, region string) (*Clients, error) {
 		S3:          s3.NewFromConfig(cfg),
 		Quotas:      servicequotas.NewFromConfig(cfg),
 		Logs:        cloudwatchlogs.NewFromConfig(cfg),
+		Bedrock:     bedrockruntime.NewFromConfig(cfg),
 		Credentials: cfg.Credentials,
 	}, nil
 }

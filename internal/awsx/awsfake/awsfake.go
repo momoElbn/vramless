@@ -17,6 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -87,6 +89,10 @@ type Cloud struct {
 	Offered []string           // instance types the region offers
 	VCPUs   map[string]int32   // of an instance type
 	Quotas  map[string]float64 // by quota code
+	// QuotaRequests are the increase requests of a quota, by code.
+	QuotaRequests map[string][]quotatypes.RequestedServiceQuotaChange
+	// BedrockAnswers is how many one-token calls Bedrock answered.
+	BedrockAnswers int
 
 	Activities []awsx.Activity
 	Events     []cwtypes.FilteredLogEvent
@@ -191,7 +197,7 @@ func (c *Cloud) CIDRs() []string {
 // Clients returns the fake as awsx.Clients.
 func (c *Cloud) Clients() *awsx.Clients {
 	return &awsx.Clients{
-		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c,
+		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c,
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -707,6 +713,29 @@ func (c *Cloud) GetAWSDefaultServiceQuota(ctx context.Context, _ *servicequotas.
 		return nil, err
 	}
 	return &servicequotas.GetAWSDefaultServiceQuotaOutput{Quota: &quotatypes.ServiceQuota{Value: aws.Float64(0)}}, nil
+}
+
+// ListRequestedServiceQuotaChangeHistoryByQuota implements awsx.Quotas.
+func (c *Cloud) ListRequestedServiceQuotaChangeHistoryByQuota(ctx context.Context, in *servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput, _ ...func(*servicequotas.Options)) (*servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput, error) {
+	code := aws.ToString(in.QuotaCode)
+	done, err := c.begin(ctx, "ListRequestedServiceQuotaChangeHistoryByQuota", code)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput{RequestedQuotas: slices.Clone(c.QuotaRequests[code])}, nil
+}
+
+// Converse implements awsx.Bedrock: it answers one token, or fails with
+// Errors["Converse"].
+func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, _ ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error) {
+	done, err := c.begin(ctx, "Converse", aws.ToString(in.ModelId))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	c.BedrockAnswers++
+	return &bedrockruntime.ConverseOutput{StopReason: bedrocktypes.StopReasonMaxTokens}, nil
 }
 
 // FilterLogEvents implements awsx.Logs.

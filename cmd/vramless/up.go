@@ -291,7 +291,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	account, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
 		InstanceTypes: d.profile.InstanceTypes, GPU: d.gpu(), Service: !o.dryRun,
 	})
-	if err := reportChecks(out, checks); err != nil {
+	if err := reportChecks(env.output(out), checks); err != nil {
 		return err
 	}
 	if err := checkSameTarget(d, account); err != nil {
@@ -515,17 +515,17 @@ func opencodeEnviron(environ []string, key, model string) ([]string, error) {
 	return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+string(data)), warning
 }
 
-func reportChecks(out io.Writer, checks []awsx.Check) error {
+func reportChecks(u *ui.UI, checks []awsx.Check) error {
 	failed := 0
 	for _, c := range checks {
 		switch {
 		case c.Problem == "":
-			fmt.Fprintf(out, "  ok    %s: %s\n", c.Name, c.Detail)
+			u.Pass(c.Name, c.Detail)
 		case c.Warning:
-			fmt.Fprintf(out, "  warn  %s: %s\n        %s\n", c.Name, c.Problem, c.Fix)
+			u.Warn(c.Name, c.Problem, c.Fix)
 		default:
 			failed++
-			fmt.Fprintf(out, "  FAIL  %s: %s\n        Fix: %s\n", c.Name, c.Problem, c.Fix)
+			u.Fail(c.Name, c.Problem, c.Fix)
 		}
 	}
 	if failed > 0 {
