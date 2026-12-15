@@ -1,0 +1,20 @@
+Run open coding models on a scale-to-zero GPU in your own AWS account.
+
+These are the four commands for every day. "vramless help --all" lists the
+others, which are for scripts and for looking under the hood.
+
+Usage:
+  vramless [flags]
+  vramless [command]
+
+Available Commands:
+  init        Check your AWS account and choose your settings
+  up          Create what is missing, wake the GPU and open opencode
+  down        Stop the gateway and turn the GPU off
+  status      Show the GPU, the gateway, today's GPU time and what to fix
+
+Flags:
+  -h, --help      help for vramless
+  -v, --version   version for vramless
+
+Use "vramless [command] --help" for more information about a command.
