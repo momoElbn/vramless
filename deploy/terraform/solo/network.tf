@@ -15,6 +15,22 @@ data "aws_availability_zones" "available" {
 locals {
   vpc_cidr = "10.42.0.0/16"
   azs      = slice(sort(data.aws_availability_zones.available.names), 0, min(3, length(data.aws_availability_zones.available.names)))
+
+  # The group launches only in the subnets of zones that offer every type of
+  # its profile: AWS refuses a type in a zone without it
+  # (InvalidFleetConfiguration), and retries without trying the next zone
+  # first. g7e, for one, is in ca-central-1a only.
+  instance_zones = sort(tolist(setintersection(local.azs, [for o in data.aws_ec2_instance_type_offerings.profile : o.locations]...)))
+}
+
+data "aws_ec2_instance_type_offerings" "profile" {
+  for_each      = toset(var.instance_types)
+  location_type = "availability-zone"
+
+  filter {
+    name   = "instance-type"
+    values = [each.key]
+  }
 }
 
 resource "aws_vpc" "this" {
