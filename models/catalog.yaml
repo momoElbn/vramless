@@ -57,4 +57,4 @@ fallbacks:
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
   l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM for the N-gram table; L4 supports NVFP4 KV, A10G (g5) does not
-  cpu:            { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }
+  cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

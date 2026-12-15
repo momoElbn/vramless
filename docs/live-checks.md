@@ -189,3 +189,25 @@ Never mark a live check done without running it. Spend for each run goes in [spe
     (no VPCs)
 
 </details>
+
+## Phase 8: `up`, `down` and `status` on a CPU instance (2026-12-15)
+
+- Result: **pass** for the six checks, after one fix found by the first attempt (below). The `Done when` boxes are the person's to tick.
+- Run by: momoElbn (Claude Code ran the commands and the read-only AWS checks the person asked for in the session).
+- Setup: macOS, ca-central-1, `dev-tiny`, the branch `phase-08-up-down-status` plus the commit that moves the `cpu` profile to 16 GiB instances (below); the gateway ran as a launchd service under the `vramless` SSO profile.
+- Fix found by the first attempt: vLLM was killed by the kernel's out-of-memory killer on every start on `c7i.xlarge` / `c6i.xlarge` (8 GiB; the worker process alone was about 5.7 GiB; seen in the instance's console output). The `cpu` profile now uses `m7i.xlarge` / `m6i.xlarge` (16 GiB, same 4 vCPUs) in `models/catalog.yaml`, PLAN.md, the tests and `scripts/preflight.sh`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| `up --model dev-tiny` from a clean account (`down --purge` first), no manual steps | pass | Created the 25 resources, copied the weights from Hugging Face, model ready, exit 0. opencode opened in the person's own earlier run; the clean run used `--no-code`. |
+| Streamed reply and forced tool call | pass | opencode's streamed chats answered by backend `gpu`; `tool_choice: required` returned `finish_reason: "tool_calls"` with a `get_weather` call, three times. |
+| Wake from zero, cold policy `wait` | pass | One `waking the GPU` log line and exactly one `Launching a new EC2 instance` activity; the request got 200 from backend `gpu` with `X-Vramless-Cold-Wait-Ms` set. |
+| Scale to zero with the laptop closed | pass | `pmset` shows `Clamshell Sleep` from 23:50:53 (only 2-second background wakes after that); the ASG history shows the group set from 1 to 0 at 04:59:29 UTC (23:59:29 local), 15 minutes after the last request; the gateway first noticed at 00:22 local. |
+| Switching networks updates the SG rule | pass | Home network to phone hotspot: the gateway logged `security group updated`, and the group held only the new `/32`. See the finding below. |
+| `down` keeps the stack, the next `up` reuses it | pass | ASG min 0, max 1, desired 0; VPC, bucket and API key kept; the gateway service removed. The next `up` printed "nothing to create" and the model was ready. |
+| `down --remove`, then `make cloud-leaks` | pass | Only the bucket is real. The script listed 17 entries; EC2 reports the other 16 (volumes, network interfaces, security group and rules, VPC endpoint) as not found, the same stale tagging entries as in Phase 6. |
+
+Findings, not fixed in this change:
+- After the network switch, a request in flight hung until the client gave up, and the next one failed with 502 (`can't assign requested address`, from a pooled connection bound to the old address); the one after that worked. The gateway could close its idle backend connections when it updates the rule.
+- The gateway service uses the SSO profile, so once the SSO session expires (overnight) it can't read the group or wake the GPU; its log shows 403s. `status` reports the expired session.
+- The first copy of the weights prints nothing until each file is done, so a slow download looks stuck.

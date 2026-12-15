@@ -114,9 +114,9 @@ func New(region string) *Cloud {
 		ParamTypes:     map[string]string{},
 		SecurityGroups: map[string]string{},
 		Buckets:        map[string]map[string]Object{},
-		Offered:        []string{"c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
+		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
 		VCPUs: map[string]int32{
-			"c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g6.2xlarge": 8, "g6.4xlarge": 16,
+			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g6.2xlarge": 8, "g6.4xlarge": 16,
 		},
 		Quotas:   map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32},
 		PublicIP: "127.0.0.1",

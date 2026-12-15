@@ -26,7 +26,7 @@ func cpuVars(more map[string]any) map[string]any {
 		"vramless_version": "v0.0.1-test",
 		"client_cidr":      "203.0.113.7/32",
 		"gpu_profile":      "cpu",
-		"instance_types":   []string{"c7i.xlarge", "c6i.xlarge"},
+		"instance_types":   []string{"m7i.xlarge", "m6i.xlarge"},
 		"root_gb":          40,
 		"model_repo":       "Qwen/Qwen2.5-Coder-1.5B-Instruct",
 		"model_revision":   "2e1fd397ee46e1388853d2af2c993145b0f1098a",
@@ -59,7 +59,7 @@ func TestSoloPlan(t *testing.T) {
 		checkNothingBillsWhileIdle(t, p)
 		checkTags(t, p, "dev")
 		checkNetwork(t, p)
-		checkAutoScalingGroup(t, p, []string{"c7i.xlarge", "c6i.xlarge"})
+		checkAutoScalingGroup(t, p, []string{"m7i.xlarge", "m6i.xlarge"})
 		checkLaunchTemplate(t, p, 40)
 		checkStorage(t, p)
 		checkIAM(t, p, "dev")

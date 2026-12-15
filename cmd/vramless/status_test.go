@@ -30,7 +30,7 @@ func TestStatus(t *testing.T) {
 	h.mustUp("--model", "dev-tiny", "--yes")
 	before := len(h.cloud.Mutations())
 	out := h.status()
-	contains(t, out, "Stack dev in ca-central-1, model dev-tiny", "GPU:      READY: i-", "c7i.xlarge, ca-central-1a",
+	contains(t, out, "Stack dev in ca-central-1, model dev-tiny", "GPU:      READY: i-", "m7i.xlarge, ca-central-1a",
 		"Idle:     turns off in 14m0s without a request", "Gateway:  running on http://127.0.0.1:4141/v1",
 		"Today:", "h of GPU time", "0 request(s), 0 answered by Bedrock")
 	if strings.Contains(out, "Problems:") {

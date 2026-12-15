@@ -35,7 +35,7 @@ func TestUpDryRun(t *testing.T) {
 		"Plan: 3 to create, 0 to change, 0 to delete",
 		"+ aws_autoscaling_group.gpu",
 		"AWS bills your account",
-		"Spot c7i.xlarge or c6i.xlarge",
+		"Spot m7i.xlarge or m6i.xlarge",
 		"after 15m without a request, and after 12h at the latest",
 		"Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face",
 		"terraform apply",
@@ -222,13 +222,13 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 			return
 		}
 		launched = append(launched, g.Instances[0].Type)
-		if g.Instances[0].Type == "c7i.xlarge" { // the agent mirrors the weights
+		if g.Instances[0].Type == "m7i.xlarge" { // the agent mirrors the weights
 			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
 		}
 	}
 	out := h.mustUp("--yes")
 	contains(t, out, "on a CPU instance", "The weights are in the bucket.")
-	if want := []string{"c7i.xlarge", "g7e.2xlarge"}; !slices.Equal(launched, want) {
+	if want := []string{"m7i.xlarge", "g7e.2xlarge"}; !slices.Equal(launched, want) {
 		t.Errorf("launched %v, want %v", launched, want)
 	}
 	g := h.group()
