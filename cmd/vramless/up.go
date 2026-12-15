@@ -28,6 +28,7 @@ import (
 	"github.com/momoElbn/vramless/internal/opencode"
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -679,8 +680,8 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	bar := newWeightsBar(out, env.now)
-	defer bar.finish()
+	bar := ui.NewBar(out, env.output(out).Env(), env.now, "copying the weights")
+	defer bar.Finish()
 	start, noCapacity := env.now(), false
 	for polls := 0; ; polls++ {
 		done, err := bucket.Has(deadline, mirrorMarker(d.model))
@@ -688,7 +689,7 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 			return err
 		}
 		if done {
-			bar.finish()
+			bar.Finish()
 			fmt.Fprintln(out, "The weights are in the bucket.")
 			return nil
 		}
@@ -696,7 +697,7 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 			if st, err := src.Poll(deadline); err == nil {
 				for _, i := range st.Instances {
 					if i.Health != nil && i.Health.Mirror != nil {
-						bar.update(*i.Health.Mirror)
+						bar.Update(i.Health.Mirror.Copied, i.Health.Mirror.Total)
 					}
 				}
 			}
@@ -711,7 +712,7 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 		if len(g.Live()) == 0 && !noCapacity {
 			if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
 				noCapacity = true
-				bar.finish()
+				bar.Finish()
 				fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
 			}
 		}
@@ -797,12 +798,12 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 	deadline, cancel := context.WithTimeout(ctx, env.timing.boot)
 	defer cancel()
 	seen := map[string]bool{}
-	bar := newWeightsBar(out, env.now)
-	defer bar.finish()
+	bar := ui.NewBar(out, env.output(out).Env(), env.now, "copying the weights")
+	defer bar.Finish()
 	step := func(name string) {
 		if !seen[name] {
 			seen[name] = true
-			bar.finish()
+			bar.Finish()
 			fmt.Fprintf(out, "  %-7s %s\n", since(), name)
 		}
 	}
@@ -823,7 +824,7 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 						step("vLLM image pulled")
 					}
 					if h.Mirror != nil {
-						bar.update(*h.Mirror)
+						bar.Update(h.Mirror.Copied, h.Mirror.Total)
 					}
 					if h.Boot.Weights != nil {
 						step("weights in S3")

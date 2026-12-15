@@ -17,6 +17,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -164,7 +165,7 @@ func gpuStatus(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.C
 	for _, i := range st.Instances {
 		if i.Health != nil && i.Health.Mirror != nil && i.Health.Mirror.Total > 0 {
 			m := i.Health.Mirror
-			row("Weights", "copying into the bucket: %d%% (%s of %s)", min(m.Copied, m.Total)*100/m.Total, size(m.Copied), size(m.Total))
+			row("Weights", "copying into the bucket: %d%% (%s of %s)", min(m.Copied, m.Total)*100/m.Total, ui.Size(m.Copied), ui.Size(m.Total))
 			break
 		}
 	}

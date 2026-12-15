@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"debug/elf"
 	"encoding/json"
@@ -25,6 +24,7 @@ import (
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
 )
 
@@ -52,6 +52,11 @@ type cloudEnv struct {
 	launch func(ctx context.Context, path string, args, env []string, in io.Reader, out, errOut io.Writer) error
 	// terminal reports whether the command can ask its user a question.
 	terminal func(io.Reader) bool
+	// screen describes the terminal out is; zero in tests, which read plain
+	// text.
+	screen func(out io.Writer) ui.Env
+	// prompter asks the questions; the line prompter when nil.
+	prompter func(in io.Reader, out io.Writer) ui.Prompter
 
 	// agentPort and timing are changed by tests; zero means the defaults.
 	agentPort int
@@ -77,7 +82,28 @@ func realCloudEnv() cloudEnv {
 			f, ok := r.(*os.File)
 			return ok && term.IsTerminal(int(f.Fd()))
 		},
+		screen: func(out io.Writer) ui.Env { return ui.Detect(out, os.Getenv) },
+		prompter: func(in io.Reader, out io.Writer) ui.Prompter {
+			return ui.NewPrompter(in, out, os.Getenv)
+		},
 	}
+}
+
+// output returns the UI for out.
+func (e cloudEnv) output(out io.Writer) *ui.UI {
+	var env ui.Env
+	if e.screen != nil {
+		env = e.screen(out)
+	}
+	return ui.New(out, env)
+}
+
+// ask returns the prompter for a command's input and output.
+func (e cloudEnv) ask(in io.Reader, out io.Writer) ui.Prompter {
+	if e.prompter != nil {
+		return e.prompter(in, out)
+	}
+	return ui.NewLinePrompter(in, out)
 }
 
 func openTerraform(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error) {
@@ -174,16 +200,14 @@ func (e cloudEnv) confirm(in io.Reader, out io.Writer, yes bool, question string
 	if !e.terminal(in) {
 		return errors.New("this needs a confirmation and there is no terminal to ask on: pass --yes")
 	}
-	fmt.Fprintf(out, "%s [y/N] ", question)
-	answer, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read the answer: %w", err)
+	yes2, err := e.ask(in, out).Confirm(context.Background(), question, false)
+	if err != nil {
+		return err
 	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
-		return nil
+	if !yes2 {
+		return errors.New("cancelled; nothing was changed")
 	}
-	return errors.New("cancelled; nothing was changed")
+	return nil
 }
 
 var notInTag = regexp.MustCompile(`[^A-Za-z0-9._+-]+`)
