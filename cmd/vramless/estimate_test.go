@@ -10,7 +10,6 @@ import (
 
 	"github.com/momoElbn/vramless/internal/pricing"
 	"github.com/momoElbn/vramless/internal/ui"
-	"github.com/momoElbn/vramless/internal/ui/uitest"
 )
 
 // fakePrices are made up; no real price is written in the tests.
@@ -122,8 +121,18 @@ func TestUpOnATerminal(t *testing.T) {
 	h.withPrices()
 	h.env.screen = func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 100} }
 	out := h.mustUp("--model", "dev-tiny", "--yes", "--no-code", "--days-per-week", "3", "--hours-per-day", "2")
-	got := strings.Join(uitest.Screen(out), "\n") + "\n"
+	got := seen(t, h, out)
 	golden(t, "up_terminal.golden.txt", got)
+	if !strings.Contains(got, "██╗") || strings.Contains(got, "vramless  dev") {
+		t.Error("the first setup doesn't open with the headline alone")
+	}
+
+	// A later session: the one-line header, not the headline.
+	h.cloud.Update(func() { h.cloud.Groups["vramless-dev-gpu"].Desired = 0 })
+	again := seen(t, h, h.mustUp("--yes", "--no-code"))
+	if strings.Contains(again, "██╗") || !strings.Contains(again, "vramless  dev  ·  dev-tiny  ·  ca-central-1") {
+		t.Errorf("a later up opens with:\n%s", again)
+	}
 	for _, detail := range []string{"terraform", "s3://", "203.0.113.7", "Saved ", "launched"} {
 		if strings.Contains(got, detail) {
 			t.Errorf("the compact view shows %q", detail)
