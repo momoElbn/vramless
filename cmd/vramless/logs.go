@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/awsx"
@@ -138,17 +139,18 @@ func runLogs(ctx context.Context, out, errOut io.Writer, env cloudEnv, flag stri
 	}
 
 	fmt.Fprintf(out, "\n== instance (CloudWatch log group %s, last %s)\n", group, since)
-	clients, err := env.aws(ctx, r.stack.Region)
+	clients, err := env.awsClients(ctx, r.stack.Region)
 	if err != nil {
 		return err
 	}
 	start := env.now().Add(-since).UnixMilli()
 	seen := map[string]bool{}
+	warn := logWarner{out: errOut, group: group}
 	if start, err = instanceLogs(ctx, out, clients.Logs, group, start, seen); err != nil {
 		if !follow {
-			return err
+			return warn.explain(err)
 		}
-		fmt.Fprintf(errOut, "warning: %v\n", err)
+		warn.print(err)
 	}
 	if !follow {
 		return nil
@@ -160,8 +162,44 @@ func runLogs(ctx context.Context, out, errOut io.Writer, env cloudEnv, flag stri
 		if offset, err = tail(out, gatewayLog(r.dir), max(offset, 0)); err != nil {
 			return err
 		}
-		if start, err = instanceLogs(ctx, out, clients.Logs, group, start, seen); err != nil && ctx.Err() == nil {
-			fmt.Fprintf(errOut, "warning: %v\n", err)
+		start, err = instanceLogs(ctx, out, clients.Logs, group, start, seen)
+		if ctx.Err() == nil {
+			warn.print(err)
 		}
 	}
+}
+
+// logWarner says what keeps the instance's logs from being read, once: the
+// same problem at every poll is one line, not hundreds.
+type logWarner struct {
+	out   io.Writer
+	group string
+	last  string // the kind of the problem printed last; "" once it is gone
+}
+
+func (w *logWarner) print(err error) {
+	kind := ""
+	if err != nil {
+		kind = err.Error()
+		var api smithy.APIError
+		if errors.As(err, &api) {
+			kind = api.ErrorCode() // without the request ID, which changes every time
+		}
+	}
+	if kind == w.last {
+		return
+	}
+	w.last = kind
+	if err != nil {
+		fmt.Fprintf(w.out, "warning: %v\n", w.explain(err))
+	}
+}
+
+// explain turns a missing log group into what it means.
+func (w *logWarner) explain(err error) error {
+	var missing *cwtypes.ResourceNotFoundException
+	if errors.As(err, &missing) {
+		return fmt.Errorf("the log group %s doesn't exist: the stack isn't set up, or was removed; `vramless up` creates it", w.group)
+	}
+	return err
 }
