@@ -18,13 +18,15 @@ models:
     # 2026-12-15), reading the weights from S3. The n-gram table stays in host
     # RAM, vLLM's default. --max-model-len auto becomes the measured context
     # (bench/context), and context and max_output are set with it.
-    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, auto,
+    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, "1048576",
                 --disable-flashinfer-autotune,
                 --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
                 --language-model-only,
                 --load-format, runai_streamer]
+    context: 1048576   # measured: bench/results/context-qwen4-35b-2026-12-15.json
+    max_output: 32768
     max_concurrency: 16
     fallback: sonnet
 
