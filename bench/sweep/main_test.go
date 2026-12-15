@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -176,6 +177,13 @@ func TestWriteContext(t *testing.T) {
 	after, _ := os.ReadFile(cat)
 	if !strings.Contains(string(after), "context: 262144   # measured: "+filepath.ToSlash(result)) || !strings.Contains(string(after), `args: [--ctx-size, "262144", --model`) {
 		t.Errorf("the catalog:\n%s", after)
+	}
+}
+
+func TestRanOn(t *testing.T) {
+	got := ranOn([]Point{{InstanceType: "g6.4xlarge"}, {Error: "no instance"}, {InstanceType: "g4dn.4xlarge"}, {InstanceType: "g6.4xlarge"}})
+	if !slices.Equal(got, []string{"g6.4xlarge", "g4dn.4xlarge"}) {
+		t.Errorf("ranOn = %v", got)
 	}
 }
 

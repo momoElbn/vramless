@@ -576,7 +576,7 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 // before anything is applied: on its smaller GPU a longer context is slower,
 // so the context is chosen from a measurement (scripts/check-budget-model.sh).
 func budgetContext(u *ui.UI, d deployment) {
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on an L4 (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Notef("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return

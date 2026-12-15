@@ -471,7 +471,7 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B at 4-bit on an L4 (g6.4xlarge, g6.2xlarge, gr6.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}

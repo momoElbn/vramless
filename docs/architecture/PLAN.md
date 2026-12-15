@@ -184,7 +184,7 @@ models:
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
     served_name: vramless/qwen4-35b-budget
-    gpu_profile: l4-24g
+    gpu_profile: budget-gpu
     engine: llamacpp
     image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:<digest>
     files: ["UD-Q4_K_XL/*"]                # the 4-bit GGUF and its 4-bit n-gram table; MTP is in every quantization
@@ -212,7 +212,7 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  l4-24g:         { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge], root_gb: 120 }   # an L4 each, with an NVMe instance store; the CPU computes the experts the GPU can't hold
+  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }   # an L4 or a T4, with an NVMe instance store; the CPU computes the experts the GPU can't hold
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
@@ -318,7 +318,7 @@ A root module: the CLI applies it with its own state, one per stack. It is check
 - **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `engine_image` (pinned by digest), `engine_args`.
 - **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm` or `llamacpp`, default `vllm`); `model_files` (the catalog's `files`, default none: every file).
 - **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`, `zones`.
-- The subnets are in up to three of the region's zones. The group launches only in those that offer every one of `instance_types` (`aws_ec2_instance_type_offerings`): AWS refuses a type in a zone without it (`InvalidFleetConfiguration`). In ca-central-1, g7e is in 1a only. The plan fails, with the types named, if no zone offers them all. `zones` lists the zones the group uses.
+- The subnets are in up to three of the region's zones. The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
 - `engine_args` are the engine's arguments except `--host` and `--port`. For vLLM, everything after `vllm serve`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `args`. For llama.cpp, the CLI puts `--alias <served_name>,<id>` before them; the catalog's `args` name the model file under `/models`.
 - The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
 - Terraform creates the `cert-sha256` parameter (value `unset` until the agent writes it). The CLI, not Terraform, creates `api-key`, with the stack's tags, so the key never enters the state; `--remove` deletes it.
@@ -388,7 +388,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and m7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (in the `budget-gpu` profile), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
@@ -684,9 +684,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `qwen4-35b-budget`: `unsloth/Qwen4-35B-A3B-GGUF` at a pinned revision; `ghcr.io/ggml-org/llama.cpp:server-cuda` pinned by digest (build b13326, which has Qwen4, ggml-org/llama.cpp#33626). Its args, each explained in the catalog: Unsloth's command for UD-Q4_K_XL (`--load-mode mmap --lazy-mode on --override-tensor per_layer_token_embd=CPU`, which reads the n-gram table from disk; `--spec-type draft-mtp --spec-draft-n-max 2`; Qwen's thinking-mode sampling), plus `--jinja --parallel 1 --fit on --flash-attn on`, an 8-bit KV cache, `--metrics` and `--no-webui`. `--moe-cache-mib` is left out until a measurement shows it helps next to `--fit`; `--ctx-size` comes from the sweep.
 - **Weights on the instance:** llama.cpp reads local files, not S3. The user data mounts the instance's NVMe instance store (every g6 has one; it is wiped when the instance stops, which suits a copy) at `/opt/vramless/models`, else a directory on the root volume. The agent copies the mirrored files there from S3 (ranges read in parallel) before it creates the weights-ready file, only on an instance with a GPU: the `weights` boot time covers the copy, and `/healthz` shows it as `copy`, apart from `mirror` (the copy from Hugging Face). The n-gram table is read from that disk.
 - **On the instance:** either engine is a container that publishes `127.0.0.1:8000` with `/v1`, `/health` (llama.cpp answers 503 while it loads) and `/metrics` (llama.cpp's `--metrics`). The agent's readiness and `/agent/metrics` use them unchanged. vLLM-only settings (`VLLM_ENGINE_READY_TIMEOUT_S`, the Run:ai streamer) stay on vLLM.
-- **Profile `l4-24g`:** g6.4xlarge first (16 vCPUs for the experts the CPU computes, 64 GiB of RAM, a 600 GB instance store), then g6.2xlarge and gr6.4xlarge. Each fits the 16-vCPU G Spot quota.
+- **Profile `budget-gpu`:** g6.4xlarge (16 vCPUs for the experts the CPU computes, 64 GiB of RAM, a 600 GB instance store), g6.2xlarge, gr6.4xlarge and g4dn.4xlarge (a T4 with 16 GB, 16 vCPUs, 64 GiB). Each fits the 16-vCPU G Spot quota. The T4 is there because Spot L4s were unavailable in ca-central-1 on 2026-12-15 (every L4 type had a Spot placement score of 1 in every zone, and every launch failed with `UnfulfillableCapacity`); g4dn and gr6 aren't in 1d, so the group chooses per zone (Terraform module). The sweep records the type each context ran on: a context measured on one GPU says little about the other.
 - **Context is chosen, not just measured:** with llama.cpp a longer context leaves fewer experts on the GPU, so answers get slower. `scripts/check-budget-model.sh` runs `bench/sweep`: for 131,072, 262,144, 524,288 and 1,048,576 tokens it runs `vramless up --budget` with `VRAMLESS_CONTEXT` (a new instance each time), reads the context llama.cpp serves (`meta.n_ctx` in `/v1/models`), times a prefill of about 16k tokens and an answer of 512, three times each (llama.cpp's `timings` and the wall time), and writes `bench/results/budget-context-<date>.json`, then turns the GPU off. The context is chosen from that file, with the reason recorded; `go run ./bench/sweep -write <context> -from <file>` sets it in the catalog (`--ctx-size`, `context`, `max_output` by the existing rule). Until then llama.cpp chooses the context and `up --budget` says it isn't measured.
-- **`up --budget`:** says it serves Qwen4 at 4-bit on an L4 through llama.cpp, with the measured context; the cost box already uses the profile's Spot prices.
+- **`up --budget`:** says it serves Qwen4 at 4-bit on one L4 or T4 through llama.cpp, with the measured context; the cost box already uses the profile's Spot prices.
 - **Tool calls:** the opencode conformance checks of Phase 5 run against llama.cpp's Qwen4 parser (the gateway passes tools through untouched); the first live check does this.
 - **`bench/coldstart`** names its file `coldstart-budget-<date>.json` for the budget model.
 
@@ -830,7 +830,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `concurrency`: 1, 4, 8 and 16 sessions;
   - `prefix-cache`: on vs off;
   - `batching`: `--max-num-seqs` 16 / 64 / 256;
-  - `quantization`: FP8 on g7e with vLLM vs 4-bit on l4-24g with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
+  - `quantization`: FP8 on g7e with vLLM vs 4-bit on budget-gpu with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
 - Metrics per run:
   - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;
   - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;

@@ -71,7 +71,7 @@ resource "aws_launch_template" "gpu" {
   update_default_version = true
 
   image_id      = data.aws_ssm_parameter.ami.insecure_value
-  instance_type = var.instance_types[0] # the ASG's overrides choose among all of them
+  instance_type = local.types_share_zones ? var.instance_types[0] : null # the group chooses among all of them
   user_data     = base64encode(replace(local.user_data, "\r\n", "\n"))
 
   # No key_name: there is no SSH.
@@ -129,7 +129,8 @@ resource "aws_autoscaling_group" "gpu" {
     instances_distribution {
       on_demand_base_capacity                  = 0
       on_demand_percentage_above_base_capacity = 0
-      spot_allocation_strategy                 = "capacity-optimized-prioritized"
+      on_demand_allocation_strategy            = local.types_share_zones ? "prioritized" : "lowest-price"
+      spot_allocation_strategy                 = local.types_share_zones ? "capacity-optimized-prioritized" : "price-capacity-optimized"
     }
 
     launch_template {
@@ -138,11 +139,31 @@ resource "aws_autoscaling_group" "gpu" {
         version            = aws_launch_template.gpu.latest_version
       }
 
+      # The profile's types, in its order (network.tf: types_share_zones).
       dynamic "override" {
-        for_each = var.instance_types
+        for_each = local.types_share_zones ? var.instance_types : []
 
         content {
           instance_type = override.value
+        }
+      }
+
+      # Or the types each zone may launch, among those it offers.
+      dynamic "override" {
+        for_each = local.types_share_zones ? [] : [var.instance_types]
+
+        content {
+          instance_requirements {
+            allowed_instance_types = override.value
+
+            vcpu_count {
+              min = 0
+            }
+
+            memory_mib {
+              min = 0
+            }
+          }
         }
       }
     }
@@ -164,8 +185,8 @@ resource "aws_autoscaling_group" "gpu" {
     ignore_changes = [desired_capacity]
 
     precondition {
-      condition     = length(local.instance_zones) > 0
-      error_message = "No zone of this stack's subnets offers all of the instance types ${join(", ", var.instance_types)}: choose types that share a zone in this region."
+      condition     = length(local.types_in_no_zone) == 0
+      error_message = "No zone of this stack's subnets offers ${join(", ", local.types_in_no_zone)}: choose types this region has."
     }
   }
 }

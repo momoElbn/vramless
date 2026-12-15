@@ -39,7 +39,7 @@ models:
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
     served_name: vramless/qwen4-35b-budget
-    gpu_profile: l4-24g
+    gpu_profile: budget-gpu
     engine: llamacpp
     # llama.cpp's CUDA 12 server image, build b13326 (0da2b846, 2026-12-15),
     # which has Qwen4 (ggml-org/llama.cpp#33626).
@@ -95,8 +95,11 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  # An L4 each. llama.cpp computes on the CPU the experts the GPU can't hold:
-  # the 4xlarge's 16 vCPUs and 64 GiB first. Each has an NVMe instance store
-  # for the model's files.
-  l4-24g:         { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge], root_gb: 120 }
+  # One small GPU: an L4 (g6, gr6) or a T4 (g4dn, 16 GB). llama.cpp computes
+  # on the CPU the experts the GPU can't hold. Each has an NVMe instance store
+  # for the model's files. Not every zone has every type (gr6 and g4dn aren't
+  # in ca-central-1d), so the order isn't a priority: each zone launches what
+  # it has, cheapest first among those with Spot capacity. Four types in three
+  # zones give more chances when Spot GPUs are scarce.
+  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

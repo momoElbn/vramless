@@ -173,6 +173,9 @@ func run() error {
 			break
 		}
 	}
+	if types := ranOn(r.Points); len(types) > 1 {
+		fmt.Printf("the contexts ran on different instances (%s): compare only those on the same type, or run the others again\n", strings.Join(types, ", "))
+	}
 	fmt.Printf("written to %s\nchoose a context, then: go run ./bench/sweep -write <context> -from %s\n", *out, *out)
 	return nil
 }
@@ -252,6 +255,18 @@ func sourcePrompt(root string, size int) (string, error) {
 		return "", fmt.Errorf("the prompt: only %d bytes of Go under internal/ (run from the repository's root)", len(text))
 	}
 	return text[:size] + "\n\nSummarize the code above in one sentence.", nil
+}
+
+// ranOn lists the instance types the measured contexts ran on: the budget
+// profile has an L4 and a T4, and the group chooses among them.
+func ranOn(points []Point) []string {
+	var types []string
+	for _, p := range points {
+		if p.InstanceType != "" && !slices.Contains(types, p.InstanceType) {
+			types = append(types, p.InstanceType)
+		}
+	}
+	return types
 }
 
 func median(ts []live.Timing, value func(live.Timing) float64) *float64 {

@@ -104,17 +104,25 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
-	t.Run("llama.cpp on an L4", func(t *testing.T) {
+	t.Run("llama.cpp on an L4 or a T4", func(t *testing.T) {
 		p := m.plan(t, cpuVars(map[string]any{
-			"gpu_profile":    "l4-24g",
-			"instance_types": []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge"},
+			"gpu_profile":    "budget-gpu",
+			"instance_types": []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge", "g4dn.4xlarge"},
 			"root_gb":        120,
 			"engine":         "llamacpp",
 			"engine_image":   "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:" + strings.Repeat("c", 64),
 			"engine_args":    []string{"--alias", "vramless/budget", "--model", "/models/Q4/m-00001-of-00002.gguf"},
 			"model_files":    []string{"Q4/*"},
 		}))
-		checkAutoScalingGroup(t, p, []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge"})
+		// g6 is in all three zones, gr6 and g4dn in two: the group uses the
+		// three, and each zone launches the types it has.
+		checkMixedZonesGroup(t, p, []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge", "g4dn.4xlarge"})
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d"}) {
+			t.Errorf("zones = %v, want the three subnets' zones", got)
+		}
+		if lt := p.one(t, "aws_launch_template"); lt["instance_type"] != nil {
+			t.Errorf("the launch template names %v: the group chooses the type", lt["instance_type"])
+		}
 		script, files := userData(t, p)
 		checkBoot(t, script, files)
 		for _, want := range [][2]string{
@@ -208,11 +216,11 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
-	t.Run("types that share no zone", func(t *testing.T) {
+	t.Run("a type in no zone", func(t *testing.T) {
 		_, output, err := m.tryPlan(t, cpuVars(map[string]any{"instance_types": []string{"m7i.xlarge", "none.xlarge"}}))
 		flat := strings.Join(strings.Fields(output), " ") // terraform wraps its messages
-		if err == nil || !strings.Contains(flat, "No zone of this stack's subnets offers all of the instance types m7i.xlarge, none.xlarge") {
-			t.Errorf("planned types that share no zone: %v\n%s", err, output)
+		if err == nil || !strings.Contains(flat, "No zone of this stack's subnets offers none.xlarge") {
+			t.Errorf("planned a type no zone offers: %v\n%s", err, output)
 		}
 	})
 
@@ -386,6 +394,34 @@ func checkAutoScalingGroup(t *testing.T, p *plan, types []string) {
 	}
 	if !slices.Equal(got, types) {
 		t.Errorf("instance types = %v, want %v in that order", got, types)
+	}
+}
+
+// checkMixedZonesGroup checks a group whose types aren't all in every zone:
+// it lists them as allowed types, and AWS chooses per zone.
+func checkMixedZonesGroup(t *testing.T, p *plan, types []string) {
+	t.Helper()
+	g := p.one(t, "aws_autoscaling_group")
+	dist := at(t, g, "mixed_instances_policy", 0, "instances_distribution", 0)
+	for key, want := range map[string]any{
+		"spot_allocation_strategy":                 "price-capacity-optimized",
+		"on_demand_allocation_strategy":            "lowest-price",
+		"on_demand_base_capacity":                  0.0,
+		"on_demand_percentage_above_base_capacity": 0.0,
+	} {
+		if got := at(t, dist, key); got != want {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
+	}
+	overrides := at(t, g, "mixed_instances_policy", 0, "launch_template", 0, "override").([]any)
+	if len(overrides) != 1 {
+		t.Fatalf("%d overrides, want one with the allowed types", len(overrides))
+	}
+	if typ := at(t, overrides[0], "instance_type"); typ != nil && typ != "" {
+		t.Errorf("the override names %v", typ)
+	}
+	if got := toStrings(at(t, overrides[0], "instance_requirements", 0, "allowed_instance_types")); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(types))) {
+		t.Errorf("allowed types = %v, want %v", got, types)
 	}
 }
 
