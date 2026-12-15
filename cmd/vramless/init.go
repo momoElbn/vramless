@@ -100,7 +100,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 	}
 
-	u.Headline(version.Get().Version)
+	u.Headline(version.Get().Short())
 	fmt.Fprintf(out, "Setting up stack %s in %s.\n\n", name, stack.Region)
 
 	// What the checks look at is the model the person is likely to pick: the
@@ -226,7 +226,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	fmt.Fprintf(out, "\nSaved %s\n", path)
 	fmt.Fprintf(out, "  model %s, fallback %s, idle timeout %s\n", stack.Model, stack.Fallback, stack.IdleTimeout)
-	fmt.Fprintf(out, "\nNext: %s\n", nextAfterInit(name))
+	fmt.Fprintf(out, "\nNext: %s\n", u.Accent(nextAfterInit(name)))
 	return nil
 }
 

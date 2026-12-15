@@ -264,7 +264,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err != nil {
 		return err
 	}
-	env.output(out).Headline(version.Get().Version)
+	env.output(out).Headline(version.Get().Short())
 	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", d.name, d.stack.Region, d.model.ID)
 
 	// What can be checked on this machine comes before anything in AWS.

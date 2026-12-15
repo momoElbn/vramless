@@ -69,7 +69,7 @@ func writeAllCommands(out io.Writer, root *cobra.Command) error {
 // next step to take.
 func runBare(root *cobra.Command, out io.Writer, env cloudEnv) error {
 	u := env.output(out)
-	u.Headline(version.Get().Version)
+	u.Headline(version.Get().Short())
 	fmt.Fprintln(out, "Everyday commands:")
 	for _, c := range root.Commands() {
 		if !c.Hidden && c.Name() != "help" && c.Name() != "completion" {
