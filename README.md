@@ -40,6 +40,17 @@ bin/vramless down --remove              # deletes the setup, keeps the weights b
 
 The instance turns itself off after 15 minutes without a request (`idle_timeout`), also when your laptop is closed. The gateway runs as a user service on 127.0.0.1:4141 and reads the API key from SSM; `up` gives the key to the opencode it starts and to nothing else. The first run installs a pinned Terraform into `~/.vramless/bin`.
 
+## On a GPU (qwen4-35b)
+
+Needs the Spot quota for G instances ("All G and VT Spot Instance Requests") at 8 vCPUs or more in the region; `vramless init` checks it.
+
+```sh
+bin/vramless up --model qwen4-35b --dry-run   # the plan, the estimate; changes nothing
+bin/vramless up --model qwen4-35b             # the first run copies the weights from Hugging Face into your bucket, then starts the GPU
+```
+
+Later starts read the weights from the bucket. `--budget` serves a 4-bit build on a smaller GPU (an L4); `scripts/check-budget-model.sh` measures the context it gets there.
+
 ## Development
 
 Needs Go (the version in `go.mod`), `make` and `shellcheck`. The scripts also need AWS CLI v2.

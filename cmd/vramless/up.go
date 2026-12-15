@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -324,6 +325,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
+	if d.model.ID == budgetModel {
+		budgetContext(u, d)
+	}
 
 	planning := u.Step(say("Preparing the AWS setup", "\nPlanning the AWS setup (terraform plan)..."))
 	runner, err := env.terraform(ctx, d.home, d.name, u.Details())
@@ -541,6 +545,28 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 
 // reportAccount ends the account step. The compact view shows one line when
 // all is well, and the problems only; elsewhere every check is listed.
+// budgetContext says how much context the budget model has, before anything
+// is applied: on its smaller GPU it is less than the model's own window, and
+// it was measured (scripts/check-budget-model.sh).
+func budgetContext(u *ui.UI, d deployment) {
+	gpu := strings.Join(d.profile.InstanceTypes, " or ")
+	if d.model.Context == 0 {
+		u.Alertf("The budget model's context on %s isn't measured yet: scripts/check-budget-model.sh measures it, and opencode isn't told a limit until then.", gpu)
+		return
+	}
+	u.Notef("The budget model serves %s tokens of context on %s, as measured, with up to %s per answer.",
+		thousands(d.model.Context), gpu, thousands(d.model.MaxOutput))
+}
+
+// thousands writes n with a comma between groups of three digits.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
 func reportAccount(u *ui.UI, step *ui.Step, checks []awsx.Check) error {
 	failed := 0
 	var problems []awsx.Check

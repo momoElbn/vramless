@@ -13,6 +13,8 @@ import (
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
+	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/models"
 )
 
 var testBucket = awsx.BucketName(awsfake.Account, testRegion)
@@ -232,7 +234,7 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 		t.Errorf("launched %v, want %v", launched, want)
 	}
 	g := h.group()
-	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 1 {
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge", "g7e.4xlarge"}) || g.Desired != 1 {
 		t.Errorf("group = %+v", g)
 	}
 
@@ -261,7 +263,7 @@ func TestUpRestoresTheGroupWhenTheCopyFails(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	g := h.group()
-	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 0 {
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge", "g7e.4xlarge"}) || g.Desired != 0 {
 		t.Errorf("group = %+v", g)
 	}
 	if len(h.launches) != 0 {
@@ -397,4 +399,34 @@ func TestUpShowsHowFarTheWeightsAreCopied(t *testing.T) {
 	if strings.Contains(out, "\r") {
 		t.Error("a redrawing bar without a terminal")
 	}
+}
+
+// --budget says the context it will get before anything is applied: measured,
+// or not yet. The numbers are made up.
+func TestUpBudgetSaysItsContext(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	out, err := h.up("--budget", "--dry-run")
+	if err != nil {
+		t.Fatalf("up: %v\n%s", err, out)
+	}
+	contains(t, out, "The budget model's context on g6.2xlarge or g6.4xlarge isn't measured yet: scripts/check-budget-model.sh measures it")
+	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
+		t.Error("the context isn't said before the plan")
+	}
+
+	h = newHarness(t)
+	h.load = func() (*catalog.Catalog, error) {
+		c, err := models.Load()
+		if err != nil {
+			return nil, err
+		}
+		for i := range c.Models {
+			if c.Models[i].ID == "qwen4-35b-budget" {
+				c.Models[i].Context, c.Models[i].MaxOutput = 20480, 5120
+			}
+		}
+		return c, nil
+	}
+	contains(t, h.mustUp("--budget", "--dry-run"), "The budget model serves 20,480 tokens of context on g6.2xlarge or g6.4xlarge, as measured, with up to 5,120 per answer.")
 }
