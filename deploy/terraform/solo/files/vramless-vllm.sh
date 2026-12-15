@@ -4,6 +4,13 @@
 set -euo pipefail
 
 ready="${VRAMLESS_WEIGHTS_READY:-/run/vramless/weights-ready}"
+
+# Pull while the agent mirrors the weights, and tell it when the image is
+# there: the file's time is boot.image in its /healthz.
+docker image inspect "$VRAMLESS_VLLM_IMAGE" >/dev/null 2>&1 || docker pull --quiet "$VRAMLESS_VLLM_IMAGE"
+mkdir -p "$(dirname "$ready")"
+touch "$(dirname "$ready")/image-ready"
+
 until [[ -e $ready ]]; do sleep 2; done
 
 mapfile -t args </etc/vramless/vllm.args

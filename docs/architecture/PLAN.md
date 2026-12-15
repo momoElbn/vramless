@@ -108,7 +108,7 @@ vramless cluster install|doctor                               # cluster mode: ex
 - A long step says what it is doing and how it ended. Every failure says what is wrong and gives the next command or console link.
 - Output reads without colour, and `NO_COLOR` is honoured. The API key is never printed.
 - Anything billable, the preflight's one-token Bedrock call included, says so and asks first (`--yes` skips the prompt). A command that creates resources prints what is billed while running and while idle.
-- Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` starts with the headline. It is one accent colour, and never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
+- Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` starts with the headline. The CLI has one accent colour, blue `#1F6FEB`: the headline and every coloured component (prompts, selections, spinners, step marks) use it, and a terminal without 24-bit colour gets the nearest one. The headline is never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
 
 ```
 ██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
@@ -268,8 +268,15 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 ### Agent API (on the instance, behind TLS)
 
-- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}}`
-- `/v1/*` is proxied to vLLM after the bearer-key check. `/agent/metrics` is the Prometheus endpoint for the agent and vLLM.
+- Port 443, TLS 1.3 only, with a self-signed ECDSA certificate made at each start; its hash is in `cert-sha256` before the first request is served. The agent serves nothing until it has read the API key.
+- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}}`. It needs no key. `uptime_s` counts from the instance's launch; a boot time is `null` until that step has happened.
+- `/v1/*` is proxied to vLLM after the bearer-key check (401 as in the gateway). `/agent/metrics`, with the same key, is the Prometheus endpoint: the agent's `vramless_agent_*` series followed by vLLM's.
+- State: `ready` once vLLM's `/health` answers, `starting` again after three failures in a row, and `draining` after a Spot notice or once the agent has asked for the group to be 0. Unless ready, `/v1/*` answers 503 with `X-Vramless-State: starting|draining`, `Retry-After` and code `gpu_unavailable`; requests already in flight finish.
+- The agent sets its group (named by the `aws:autoscaling:groupName` instance tag) to 0 on:
+  - `idle_timeout`: no `POST` under `/v1` for that long and nothing in flight, counted from when vLLM was first ready. `GET`s (health checks, model lists) and refused requests don't count;
+  - `max_uptime`: counted from the launch, busy or not;
+  - a boot timeout: vLLM not ready 1 h after the agent started, so a boot that never finishes (such as a mirror that keeps failing) doesn't run until `max_uptime`.
+- A failed call is tried again 10 s later. If the instance is still running 5 minutes after a successful one, something set the group back to 1 first, and the agent serves again. After a Spot notice it never calls: the group stays at 1 so that a replacement starts.
 
 ### AWS names and tags
 
@@ -277,7 +284,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 - SSM parameters: `/vramless/<stack>/api-key` (SecureString), `/vramless/<stack>/cert-sha256` (the agent's certificate: SHA-256 of its DER encoding in lowercase hex; `--backend-cert-sha256` also accepts upper case and colons).
 - Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack` where the service supports it (Auto Scaling, SSM, EC2); S3 objects and log streams are scoped by ARN.
 - Per stack, `vramless-<stack>-gpu` names the security group, launch template, Auto Scaling group, instance role and profile, and log group.
-- The agent binary is at `agent/<version>/vramless-agent` in the bucket, which the instance can read and not write; mirrored weights are under `models/<repo>/<revision>/`.
+- The agent binary is at `agent/<version>/vramless-agent` in the bucket, which the instance can read and not write; mirrored weights are under `models/<repo>/<revision>/`. `models/<repo>/<revision>.complete`, a list of the files, is written after all of them: only it marks a mirror as done, and without it the next boot uploads what is missing or has another size.
 
 ### Terraform module (`deploy/terraform/solo`)
 
@@ -296,7 +303,7 @@ A root module: the CLI applies it with its own state, one per stack. It is check
 User data installs Docker if the AMI lacks it, downloads the agent to `/usr/local/bin/vramless-agent`, and writes two systemd units. If it fails, or the agent keeps crashing (5 starts in 300 s), the instance sets its own group to 0.
 
 - `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`.
-- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`).
+- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time).\n- The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
 
 ### opencode provider block
 
@@ -523,7 +530,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - Release artefact: a static linux/amd64 agent binary uploaded by the CLI to the models bucket at `up` time.
 
 **Done when**
-- [ ] Tests with a fake IMDS server, fake ASG and fake SSM:
+- [x] Tests with a fake IMDS server, fake ASG and fake SSM:
   - idle timer fires exactly once and not while requests are in flight;
   - `max_uptime` fires;
   - a Spot notice moves the agent to draining and in-flight requests complete;
