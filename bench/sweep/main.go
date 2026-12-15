@@ -116,25 +116,27 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	s, err := live.Open(ctx, *stack)
-	if err != nil {
-		return err
-	}
-	group := awsx.GroupName(s.Name)
-	defer func() { // however it ends, the GPU is off
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if err := awsx.SetDesired(ctx, s.Clients.ASG, group, 0); err != nil {
-			fmt.Fprintf(os.Stderr, "sweep: set the group to 0: %v\nrun `vramless down --stack %s`\n", err, s.Name)
-		}
-	}()
-
 	prompt, err := sourcePrompt(".", promptBytes)
 	if err != nil {
 		return err
 	}
+
+	// The stack is read after each `up`: the first may create it, and `up
+	// --budget` makes the budget model the stack's.
+	var s *live.Stack
+	defer func() { // however it ends, the GPU is off
+		if s == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := awsx.SetDesired(ctx, s.Clients.ASG, awsx.GroupName(s.Name), 0); err != nil {
+			fmt.Fprintf(os.Stderr, "sweep: set the group to 0: %v\nrun `vramless down --stack %s`\n", err, s.Name)
+		}
+	}()
+
 	r := Result{
-		Date: time.Now().UTC().Format(time.DateOnly), Stack: s.Name, Region: s.Region, VramlessVersion: version.Get().Version,
+		Date: time.Now().UTC().Format(time.DateOnly), Stack: *stack, VramlessVersion: version.Get().Version,
 		Prompt: fmt.Sprintf("a unique first line, then the first %d bytes of this repository's Go files under internal/, in path order, then a request for a one-sentence summary", promptBytes),
 	}
 	if *out == "" {
@@ -143,13 +145,23 @@ func run() error {
 	for _, n := range contexts {
 		fmt.Printf("context %d: bringing the budget model up...\n", n)
 		p := Point{Context: n}
-		if err := up(ctx, *vramless, s.Name, n); err != nil {
-			p.Error = err.Error()
-		} else {
+		upErr := up(ctx, *vramless, *stack, n)
+		if opened, err := live.Open(context.WithoutCancel(ctx), *stack); err == nil {
+			s = opened
+		} else if upErr == nil {
+			upErr = err
+		}
+		switch {
+		case upErr != nil:
+			p.Error = upErr.Error()
+		case s.Model.ID != budgetModel:
+			p.Error = fmt.Sprintf("the stack serves %s, not %s", s.Model.ID, budgetModel)
+		default:
 			measure(ctx, s, &p, prompt)
 		}
-		if r.Model == "" {
+		if r.Model == "" && s != nil && s.Model.ID == budgetModel {
 			m := s.Model
+			r.Region = s.Region
 			r.Model, r.HFRepo, r.Revision, r.Engine, r.Image, r.Args, r.GPUProfile = m.ID, m.HFRepo, m.Revision, string(m.EngineName()), m.Image, m.Args, m.GPUProfile
 		}
 		r.Points = append(r.Points, p)
