@@ -17,10 +17,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
@@ -87,6 +90,16 @@ type Cloud struct {
 	Offered []string           // instance types the region offers
 	VCPUs   map[string]int32   // of an instance type
 	Quotas  map[string]float64 // by quota code
+	// QuotaRequests are the increase requests of a quota, by code.
+	QuotaRequests map[string][]quotatypes.RequestedServiceQuotaChange
+	// BedrockAnswers is how many one-token calls Bedrock answered.
+	BedrockAnswers int
+	// SpotPrices are the Spot prices now, by instance type and then zone,
+	// as AWS writes them ("0.0880"). Tests set made-up values.
+	SpotPrices map[string]map[string]string
+	// PriceList is what the Price List returns, by service code: JSON
+	// documents as AWS sends them.
+	PriceList map[string][]string
 
 	Activities []awsx.Activity
 	Events     []cwtypes.FilteredLogEvent
@@ -191,7 +204,7 @@ func (c *Cloud) CIDRs() []string {
 // Clients returns the fake as awsx.Clients.
 func (c *Cloud) Clients() *awsx.Clients {
 	return &awsx.Clients{
-		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c,
+		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c, Pricing: c,
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -406,6 +419,35 @@ func (c *Cloud) DescribeInstanceTypeOfferings(ctx context.Context, in *ec2.Descr
 		}
 	}
 	return out, nil
+}
+
+// DescribeSpotPriceHistory implements awsx.EC2: the price now in each zone.
+func (c *Cloud) DescribeSpotPriceHistory(ctx context.Context, in *ec2.DescribeSpotPriceHistoryInput, _ ...func(*ec2.Options)) (*ec2.DescribeSpotPriceHistoryOutput, error) {
+	done, err := c.begin(ctx, "DescribeSpotPriceHistory")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &ec2.DescribeSpotPriceHistoryOutput{}
+	for _, t := range in.InstanceTypes {
+		for _, az := range slices.Sorted(maps.Keys(c.SpotPrices[string(t)])) {
+			out.SpotPriceHistory = append(out.SpotPriceHistory, ec2types.SpotPrice{
+				InstanceType: t, AvailabilityZone: aws.String(az), SpotPrice: aws.String(c.SpotPrices[string(t)][az]),
+			})
+		}
+	}
+	return out, nil
+}
+
+// GetProducts implements awsx.Pricing: every document of the service. The
+// caller picks the product it wants, as with the real API's loose filters.
+func (c *Cloud) GetProducts(ctx context.Context, in *pricing.GetProductsInput, _ ...func(*pricing.Options)) (*pricing.GetProductsOutput, error) {
+	done, err := c.begin(ctx, "GetProducts", aws.ToString(in.ServiceCode))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &pricing.GetProductsOutput{PriceList: slices.Clone(c.PriceList[aws.ToString(in.ServiceCode)])}, nil
 }
 
 // DescribeSecurityGroups implements awsx.EC2, filtering by group name.
@@ -707,6 +749,29 @@ func (c *Cloud) GetAWSDefaultServiceQuota(ctx context.Context, _ *servicequotas.
 		return nil, err
 	}
 	return &servicequotas.GetAWSDefaultServiceQuotaOutput{Quota: &quotatypes.ServiceQuota{Value: aws.Float64(0)}}, nil
+}
+
+// ListRequestedServiceQuotaChangeHistoryByQuota implements awsx.Quotas.
+func (c *Cloud) ListRequestedServiceQuotaChangeHistoryByQuota(ctx context.Context, in *servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput, _ ...func(*servicequotas.Options)) (*servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput, error) {
+	code := aws.ToString(in.QuotaCode)
+	done, err := c.begin(ctx, "ListRequestedServiceQuotaChangeHistoryByQuota", code)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput{RequestedQuotas: slices.Clone(c.QuotaRequests[code])}, nil
+}
+
+// Converse implements awsx.Bedrock: it answers one token, or fails with
+// Errors["Converse"].
+func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, _ ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error) {
+	done, err := c.begin(ctx, "Converse", aws.ToString(in.ModelId))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	c.BedrockAnswers++
+	return &bedrockruntime.ConverseOutput{StopReason: bedrocktypes.StopReasonMaxTokens}, nil
 }
 
 // FilterLogEvents implements awsx.Logs.

@@ -26,8 +26,11 @@ import (
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/opencode"
+	"github.com/momoElbn/vramless/internal/pricing"
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
+	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -73,6 +76,9 @@ type upOptions struct {
 	stack, model, fallback string
 	budget                 bool
 	yes, noCode, dryRun    bool
+	verbose                bool
+	// daysPerWeek and hoursPerDay answer the usage questions; 0 asks.
+	daysPerWeek, hoursPerDay int
 }
 
 func newUpCmd(load catalogLoader, env cloudEnv) *cobra.Command {
@@ -109,6 +115,9 @@ billed, and changes nothing in AWS.`,
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
 	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
 	f.BoolVar(&o.dryRun, "dry-run", false, "show the plan and what is billed, without applying")
+	f.IntVar(&o.daysPerWeek, "days-per-week", 0, "days a week you code with AI, for the cost estimate (default 5)")
+	f.IntVar(&o.hoursPerDay, "hours-per-day", 0, "hours a day you code with AI, for the cost estimate (default 4)")
+	f.BoolVarP(&o.verbose, "verbose", "v", false, "show every detail: the Terraform plan, the instance IDs, what is written where")
 	return cmd
 }
 
@@ -256,13 +265,32 @@ func checkSameTarget(d deployment, account string) error {
 }
 
 func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env cloudEnv, o upOptions) error {
-	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	in, out, errOut := cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	env.timing = env.timing.withDefaults()
-	d, err := prepare(load, env, o, out)
+	u := env.output(out)
+	u.SetVerbose(o.verbose)
+	// A step still running when up stops is marked as what failed.
+	defer u.Stop()
+	say := sayer(u)
+	if err := validUsage(o); err != nil {
+		return err
+	}
+	d, err := prepare(load, env, o, u.Details())
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", d.name, d.stack.Region, d.model.ID)
+	// The first setup gets the headline, as a welcome; every later session
+	// the one-line header, so that the steps stay on screen.
+	// What was last applied is written by an apply and deleted by
+	// `down --remove`: without it, this up sets the stack up.
+	if applied, _, err := tf.Deployed(d.dir); err == nil && applied.Stack == "" && u.Pretty() {
+		u.Headline(version.Get().Short())
+		u.Notef("Setting up stack %s · %s · %s", d.name, d.model.ID, d.stack.Region)
+		u.Linef("")
+	} else {
+		u.Header(d.name, d.model.ID, d.stack.Region)
+	}
+	u.Detailf("Stack %s in %s, model %s\n", d.name, d.stack.Region, d.model.ID)
 
 	// What can be checked on this machine comes before anything in AWS.
 	services := env.services(d.home)
@@ -282,23 +310,23 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return agentErr
 	}
 
-	clients, err := env.aws(ctx, d.stack.Region)
+	clients, err := env.awsClients(ctx, d.stack.Region)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Checking the account:")
+	check := u.Step(say("Checking your account", "Checking the account:"))
 	account, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
 		InstanceTypes: d.profile.InstanceTypes, GPU: d.gpu(), Service: !o.dryRun,
 	})
-	if err := reportChecks(out, checks); err != nil {
+	if err := reportAccount(u, check, checks); err != nil {
 		return err
 	}
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
 
-	fmt.Fprintln(out, "\nPlanning the AWS setup (terraform plan)...")
-	runner, err := env.terraform(ctx, d.home, d.name, out)
+	planning := u.Step(say("Preparing the AWS setup", "\nPlanning the AWS setup (terraform plan)..."))
+	runner, err := env.terraform(ctx, d.home, d.name, u.Details())
 	if err != nil {
 		return err
 	}
@@ -338,27 +366,49 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			return err
 		}
 	}
+	planning.Hide()
+	printPlan(u.Details(), plan)
 
-	printPlan(out, plan)
-	printCost(out, d, mirrored)
+	// The first setup, and a dry run, say what a month costs; an up that
+	// only starts the instance says what an hour does.
+	fresh := len(resources) == 0
+	interactive := env.terminal(in) && !o.yes
+	if fresh || o.dryRun {
+		var use *usage
+		prices, priceErr := pricing.Now(ctx, clients, d.profile.InstanceTypes)
+		if priceErr == nil {
+			got, err := askUsage(ctx, u, env.ask(in, out), o, interactive)
+			if err != nil {
+				return err
+			}
+			use = &got
+		}
+		u.Linef("")
+		showCost(u, d, mirrored, use, prices, priceErr)
+	} else if plan.Changes() || !running {
+		hourlyNote(ctx, u, clients, d)
+	}
 
 	if o.dryRun {
 		printSteps(out, d, mirrored, services, o.noCode)
 		if agentErr != nil {
-			fmt.Fprintf(out, "\nNote: %v\n", agentErr)
+			u.Notef("\nNote: %v", agentErr)
 		}
-		fmt.Fprintln(out, "\nDry run: nothing was created, started or changed in AWS.")
+		u.Notef("\nDry run: nothing was created, started or changed in AWS.")
 		return nil
 	}
 
 	// A GPU that already runs what is wanted costs nothing more to use.
 	if plan.Changes() || !running {
 		question := "Start the instance?"
-		if plan.Changes() {
-			question = "Create this and start the instance?"
+		switch {
+		case fresh:
+			question = say("Set it up and start the instance?", "Create this and start the instance?")
+		case plan.Changes():
+			question = say("Update the AWS setup and start the instance?", "Create this and start the instance?")
 		}
-		fmt.Fprintln(out)
-		if err := env.confirm(cmd.InOrStdin(), out, o.yes, question); err != nil {
+		u.Linef("")
+		if err := env.confirm(in, out, o.yes, question); err != nil {
 			return err
 		}
 	}
@@ -366,7 +416,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		if err := config.Save(d.path, d.cfg); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Saved %s\n", d.path)
+		u.Detailf("Saved %s", d.path)
 	}
 
 	// The gateway would wake the GPU under our feet while it is replaced.
@@ -382,18 +432,24 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	if created {
-		fmt.Fprintf(out, "Made an API key, stored in SSM as %s\n", awsx.APIKeyParam(d.name))
+		u.Detailf("Made an API key, stored in SSM as %s", awsx.APIKeyParam(d.name))
 	}
 
 	if plan.Changes() {
-		fmt.Fprintln(out, "Creating the AWS setup (terraform apply); this takes a few minutes...")
 		if err := os.WriteFile(filepath.Join(d.dir, accountFile), []byte(account+"\n"), 0o600); err != nil {
 			return err
 		}
+		title := say("Updating the AWS setup", "Creating the AWS setup (terraform apply); this takes a few minutes...")
+		if fresh {
+			title = say("Creating the AWS setup", title)
+		}
+		apply := u.Step(title)
+		apply.Detail("a few minutes")
 		if err := runner.Apply(ctx); err != nil {
+			apply.Fail(say("The AWS setup failed", "The AWS setup failed."))
 			return fmt.Errorf("%w (Terraform's output is in %s; run `vramless up` again, or `vramless down --remove` to undo)", err, tf.LogPath(d.dir))
 		}
-		fmt.Fprintln(out, "AWS setup is up to date.")
+		apply.Done(say("AWS setup ready", "AWS setup is up to date."))
 	}
 
 	tags := awsx.Tags(d.name, releaseVersion())
@@ -407,7 +463,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	if uploaded {
-		fmt.Fprintf(out, "Uploaded the agent to s3://%s/%s\n", bucket.Name, agentKey)
+		u.Detailf("Uploaded the agent to s3://%s/%s", bucket.Name, agentKey)
 	}
 
 	sg, err := awsx.SecurityGroup(ctx, clients.EC2, d.name)
@@ -423,47 +479,93 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	if changed {
-		fmt.Fprintf(out, "Port 443 is open to %s/32 only.\n", ip)
+		u.Detailf("Port 443 is open to %s/32 only.", ip)
 	}
 
-	if err := replaceOutdated(ctx, out, env, clients, groupName); err != nil {
+	if err := replaceOutdated(ctx, u, env, clients, groupName); err != nil {
 		return err
 	}
 	if mirrorFirst {
-		if err := mirrorWeights(ctx, out, env, clients, bucket, d); err != nil {
+		if err := mirrorWeights(ctx, u, env, clients, bucket, d); err != nil {
 			return err
 		}
 	}
 
-	fmt.Fprintln(out, "\nConnecting opencode...")
-	if err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, false, out, errOut); err != nil {
+	connect := u.Step(say("Connecting opencode", "\nConnecting opencode..."))
+	if err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, false, u.Details(), errOut); err != nil {
 		if !o.noCode {
 			return err
 		}
-		fmt.Fprintf(errOut, "warning: opencode's config was not changed: %v\n", err)
+		connect.Hide()
+		u.Alertf("opencode's config was not changed: %v", err)
+	} else {
+		connect.Done(say("opencode connected", ""))
 	}
-	if err := startGateway(ctx, out, env, services, d); err != nil {
+	if err := startGateway(ctx, u, env, services, d); err != nil {
 		return err
 	}
-	if err := wakeAndWait(ctx, out, env, clients, d); err != nil {
+	if err := wakeAndWait(ctx, u, env, clients, d); err != nil {
 		return err
 	}
 
 	if o.noCode {
-		printClientSetup(out, d)
+		printClientSetup(u, d)
 		return nil
 	}
-	fmt.Fprintln(out, "\nOpening opencode...")
+	u.Linef("")
+	u.Notef("%s", say("Opening opencode…", "Opening opencode..."))
 	environ, err := opencodeEnviron(env.environ(), key, "vramless/"+servedName(d.model))
 	if err != nil {
 		fmt.Fprintf(errOut, "warning: %v\n", err)
 	}
 	// --standalone: a private server, which gets this environment. The
 	// background service keeps the one it was started with.
-	if err := env.launch(ctx, opencodePath, []string{"--standalone"}, environ, cmd.InOrStdin(), out, errOut); err != nil {
+	if err := env.launch(ctx, opencodePath, []string{"--standalone"}, environ, in, out, errOut); err != nil {
 		return fmt.Errorf("opencode: %w", err)
 	}
-	fmt.Fprintf(out, "\nThe GPU turns itself off after %s without a request; `vramless down` turns it off now.\n", d.stack.IdleTimeout)
+	u.Linef("")
+	u.Notef(say("The GPU turns itself off after %s without a request · `vramless down` turns it off now",
+		"The GPU turns itself off after %s without a request; `vramless down` turns it off now."), d.stack.IdleTimeout)
+	return nil
+}
+
+// sayer picks the words for the compact view or for a plain output.
+func sayer(u *ui.UI) func(pretty, plain string) string {
+	return func(pretty, plain string) string {
+		if u.Pretty() {
+			return pretty
+		}
+		return plain
+	}
+}
+
+// reportAccount ends the account step. The compact view shows one line when
+// all is well, and the problems only; elsewhere every check is listed.
+func reportAccount(u *ui.UI, step *ui.Step, checks []awsx.Check) error {
+	failed := 0
+	var problems []awsx.Check
+	for _, c := range checks {
+		if c.Problem != "" {
+			problems = append(problems, c)
+			if !c.Warning {
+				failed++
+			}
+		}
+	}
+	if u.Pretty() {
+		if failed > 0 {
+			step.Fail("Your account isn't ready")
+		} else {
+			step.Done("Account ready")
+		}
+		showChecks(u, problems)
+	} else {
+		step.Hide()
+		showChecks(u, checks)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d check(s) failed; fix them and run `vramless up` again", failed)
+	}
 	return nil
 }
 
@@ -514,23 +616,20 @@ func opencodeEnviron(environ []string, key, model string) ([]string, error) {
 	return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+string(data)), warning
 }
 
-func reportChecks(out io.Writer, checks []awsx.Check) error {
-	failed := 0
+// showChecks prints the results and returns how many checks failed.
+func showChecks(u *ui.UI, checks []awsx.Check) (failed int) {
 	for _, c := range checks {
 		switch {
 		case c.Problem == "":
-			fmt.Fprintf(out, "  ok    %s: %s\n", c.Name, c.Detail)
+			u.Pass(c.Name, c.Detail)
 		case c.Warning:
-			fmt.Fprintf(out, "  warn  %s: %s\n        %s\n", c.Name, c.Problem, c.Fix)
+			u.Warn(c.Name, c.Problem, c.Fix)
 		default:
 			failed++
-			fmt.Fprintf(out, "  FAIL  %s: %s\n        Fix: %s\n", c.Name, c.Problem, c.Fix)
+			u.Fail(c.Name, c.Problem, c.Fix)
 		}
 	}
-	if failed > 0 {
-		return fmt.Errorf("%d check(s) failed; fix them and run `vramless up` again", failed)
-	}
-	return nil
+	return failed
 }
 
 func printPlan(out io.Writer, p tf.Plan) {
@@ -546,22 +645,6 @@ func printPlan(out io.Writer, p tf.Plan) {
 		for _, a := range slices.Sorted(slices.Values(group.addresses)) {
 			fmt.Fprintf(out, "  %s %s\n", group.sign, a)
 		}
-	}
-}
-
-// printCost says what AWS bills, without prices: none are measured yet.
-func printCost(out io.Writer, d deployment, mirrored bool) {
-	fmt.Fprintf(out, "\nAWS bills your account:\n")
-	fmt.Fprintf(out, "  while the instance runs:  a Spot %s, its public IPv4 address and its %d GiB disk\n",
-		strings.Join(d.profile.InstanceTypes, " or "), d.profile.RootGB)
-	fmt.Fprintf(out, "  while it is off:          the model weights in S3, CloudWatch logs and SSM parameters\n")
-	fmt.Fprintf(out, "It turns itself off after %s without a request, and after %s at the latest.\n",
-		d.stack.IdleTimeout, d.stack.MaxUptime)
-	if !mirrored {
-		fmt.Fprintf(out, "The first start copies %s from Hugging Face into your bucket.\n", d.model.HFRepo)
-	}
-	if d.stack.Fallback != config.FallbackOff {
-		fmt.Fprintln(out, "There is no Bedrock fallback yet: while the GPU is off, requests wait or get 503, as cold_policy says.")
 	}
 }
 
@@ -593,7 +676,7 @@ func printSteps(out io.Writer, d deployment, mirrored bool, services service.Man
 
 // replaceOutdated turns off an instance made from an older launch template,
 // so that the wake starts one with the current settings.
-func replaceOutdated(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, name string) error {
+func replaceOutdated(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, name string) error {
 	g, err := awsx.DescribeGroup(ctx, clients.ASG, name)
 	if err != nil {
 		return err
@@ -602,8 +685,13 @@ func replaceOutdated(ctx context.Context, out io.Writer, env cloudEnv, clients *
 	if !outdated {
 		return nil
 	}
-	fmt.Fprintln(out, "The running instance has the old settings; turning it off first...")
-	return turnOff(ctx, env, clients, name)
+	say := sayer(u)
+	step := u.Step(say("Turning off the instance with the old settings", "The running instance has the old settings; turning it off first..."))
+	if err := turnOff(ctx, env, clients, name); err != nil {
+		return err
+	}
+	step.Done(say("Old instance off", ""))
+	return nil
 }
 
 // turnOff sets the group to 0 and waits until no instance is starting or
@@ -640,13 +728,15 @@ func sleep(ctx context.Context, d time.Duration) error {
 // mirrorWeights fills the bucket on a CPU instance from the same group and
 // launch template, so that no GPU time goes into a download. The group gets
 // its own instance types back, and is at 0, however this ends.
-func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, bucket awsx.Bucket, d deployment) (err error) {
+func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, bucket awsx.Bucket, d deployment) (err error) {
 	name := awsx.GroupName(d.name)
 	cpu, ok := d.catalog.GPUProfiles[cpuProfile]
 	if !ok {
 		return errors.New("the catalog has no cpu profile to mirror the weights on")
 	}
-	fmt.Fprintf(out, "Copying %s into the bucket on a CPU instance (%s)...\n", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))
+	say := sayer(u)
+	step := u.Step(say("Copying the model weights", fmt.Sprintf("Copying %s into the bucket on a CPU instance (%s)...", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))))
+	step.Detail("on a CPU instance, so that no GPU time goes into the download")
 	if err := turnOff(ctx, env, clients, name); err != nil {
 		return err
 	}
@@ -679,8 +769,6 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	bar := newWeightsBar(out, env.now)
-	defer bar.finish()
 	start, noCapacity := env.now(), false
 	for polls := 0; ; polls++ {
 		done, err := bucket.Has(deadline, mirrorMarker(d.model))
@@ -688,15 +776,14 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 			return err
 		}
 		if done {
-			bar.finish()
-			fmt.Fprintln(out, "The weights are in the bucket.")
+			step.Done(say("Model weights copied", "The weights are in the bucket."))
 			return nil
 		}
 		if srcErr == nil {
 			if st, err := src.Poll(deadline); err == nil {
 				for _, i := range st.Instances {
 					if i.Health != nil && i.Health.Mirror != nil {
-						bar.update(*i.Health.Mirror)
+						step.Progress("copying the weights", i.Health.Mirror.Copied, i.Health.Mirror.Total)
 					}
 				}
 			}
@@ -711,8 +798,7 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 		if len(g.Live()) == 0 && !noCapacity {
 			if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
 				noCapacity = true
-				bar.finish()
-				fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
+				u.Alertf("AWS can't start an instance yet, and keeps trying: %s", msg)
 			}
 		}
 		if err := sleep(deadline, env.timing.step); err != nil {
@@ -723,11 +809,13 @@ func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *aw
 
 // startGateway installs the gateway as a user service and waits until it
 // answers.
-func startGateway(ctx context.Context, out io.Writer, env cloudEnv, services service.Manager, d deployment) error {
+func startGateway(ctx context.Context, u *ui.UI, env cloudEnv, services service.Manager, d deployment) error {
 	exe, err := env.executable()
 	if err != nil {
 		return fmt.Errorf("find the vramless binary: %w", err)
 	}
+	say := sayer(u)
+	step := u.Step(say("Starting the gateway", ""))
 	spec := service.Spec{
 		Stack:      d.name,
 		Executable: exe,
@@ -743,7 +831,7 @@ func startGateway(ctx context.Context, out io.Writer, env cloudEnv, services ser
 	for {
 		name, err := env.gatewayStack(deadline, baseURL)
 		if err == nil && name == d.name && services.Running(deadline, d.name) {
-			fmt.Fprintf(out, "The gateway runs on %s\n", baseURL)
+			step.Done(say("Gateway on "+d.stack.Gateway.Listen, "The gateway runs on "+baseURL))
 			return nil
 		}
 		if err := sleep(deadline, min(env.timing.step, 500*time.Millisecond)); err != nil {
@@ -772,8 +860,9 @@ func serviceEnv(env cloudEnv, d deployment) map[string]string {
 }
 
 // wakeAndWait sets the group to 1 and follows the boot until the model
-// answers.
-func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, d deployment) error {
+// answers. The compact view shows two steps, the instance and the model; a
+// plain output gets a line for each thing that happened, with its time.
+func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
 	src, err := asg.New(asg.Config{
 		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
 		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
@@ -782,29 +871,30 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 	if err != nil {
 		return err
 	}
+	say := sayer(u)
 	// A GPU that is up already needs no wake.
 	if st, err := src.Poll(ctx); err == nil && st.State == wake.Ready {
-		fmt.Fprintln(out, "The model is ready.")
+		u.Donef("%s", say("Model ready", "The model is ready."))
 		return nil
 	}
 	if err := src.Wake(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "\nWaking the instance. The first start takes longest: the image and the weights are downloaded.")
+	instance := u.Step(say("Starting the instance", "\nWaking the instance. The first start takes longest: the image and the weights are downloaded."))
+	var model *ui.Step // once the agent answers
 
 	start := env.now()
 	since := func() time.Duration { return env.now().Sub(start).Round(time.Second) }
 	deadline, cancel := context.WithTimeout(ctx, env.timing.boot)
 	defer cancel()
 	seen := map[string]bool{}
-	bar := newWeightsBar(out, env.now)
-	defer bar.finish()
-	step := func(name string) {
-		if !seen[name] {
-			seen[name] = true
-			bar.finish()
-			fmt.Fprintf(out, "  %-7s %s\n", since(), name)
+	happened := func(name string) bool {
+		if seen[name] {
+			return false
 		}
+		seen[name] = true
+		u.Detailf("  %-7s %s", since(), name)
+		return true
 	}
 	failures, noCapacity := 0, false
 	for {
@@ -816,30 +906,57 @@ func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx
 		} else {
 			failures = 0
 			for _, i := range st.Instances {
-				step(fmt.Sprintf("instance %s launched (%s, %s)", i.ID, i.Type, i.AZ))
-				if h := i.Health; h != nil {
-					step("agent running")
-					if h.Boot.Image != nil {
-						step("vLLM image pulled")
+				if happened(fmt.Sprintf("instance %s launched (%s, %s)", i.ID, i.Type, i.AZ)) {
+					where := i.Type + " · " + i.AZ
+					if model == nil {
+						instance.Detail(where)
+					} else {
+						model.Detail("on a new instance, " + where)
 					}
-					if h.Mirror != nil {
-						bar.update(*h.Mirror)
-					}
-					if h.Boot.Weights != nil {
-						step("weights in S3")
-					}
+				}
+				h := i.Health
+				if h == nil {
+					continue
+				}
+				if happened("agent running") && model == nil {
+					instance.Done(say("Instance started", ""))
+					model = u.Step(say("Getting the model ready", ""))
+				}
+				if h.Boot.Image != nil {
+					happened("vLLM image pulled")
+				}
+				if h.Boot.Weights != nil {
+					happened("weights in S3")
+				}
+				if model == nil {
+					continue
+				}
+				switch {
+				case h.Mirror != nil:
+					model.Progress("copying the weights", h.Mirror.Copied, h.Mirror.Total)
+				case h.Boot.Weights != nil && h.Boot.Image != nil:
+					model.Detail("loading the model")
+				case h.Boot.Weights != nil:
+					model.Detail("pulling the vLLM image")
+				default:
+					model.Detail("fetching the weights and the vLLM image")
 				}
 			}
 			switch {
 			case st.State == wake.Ready:
-				step("model ready")
+				happened("model ready")
+				if model == nil {
+					instance.Done(say("Model ready", ""))
+				} else {
+					model.Done(say("Model ready", ""))
+				}
 				return nil
 			case st.State == wake.Cold:
 				return errors.New("the instance turned itself off while starting: see `vramless logs`")
 			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(start) > time.Minute:
 				if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
 					noCapacity = true
-					fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
+					u.Alertf("AWS can't start an instance yet, and keeps trying: %s", msg)
 				}
 			}
 		}
@@ -866,10 +983,13 @@ func lastFailure(ctx context.Context, clients *awsx.Clients, stack string, since
 	return ""
 }
 
-func printClientSetup(out io.Writer, d deployment) {
-	fmt.Fprintf(out, "\nReady. Point any OpenAI-compatible client at:\n  base URL  %s\n  model     %s\n",
-		gatewayBaseURL(d.stack.Gateway.Listen), servedName(d.model))
-	fmt.Fprintf(out, "Its API key is in SSM. To put it in this shell:\n  export %s=$(aws ssm get-parameter --region %s --name %s --with-decryption --query Parameter.Value --output text)\n",
+func printClientSetup(u *ui.UI, d deployment) {
+	u.Linef("")
+	u.Box(sayer(u)("Ready", "Ready. Point any OpenAI-compatible client at"),
+		"base URL  "+gatewayBaseURL(d.stack.Gateway.Listen),
+		"model     "+servedName(d.model),
+		"API key   in SSM; this puts it in your shell:")
+	u.Linef("  export %s=$(aws ssm get-parameter --region %s --name %s --with-decryption --query Parameter.Value --output text)",
 		envAPIKey, d.stack.Region, awsx.APIKeyParam(d.name))
 }
 

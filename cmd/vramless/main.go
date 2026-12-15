@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,19 +22,46 @@ func main() {
 	}
 }
 
-func newRootCmd() *cobra.Command {
+const rootLong = `Run open coding models on a scale-to-zero GPU in your own AWS account.
+
+These are the four commands for every day. "vramless help --all" lists the
+others, which are for scripts and for looking under the hood.`
+
+func newRootCmd() *cobra.Command { return buildRoot(models.Load, realCloudEnv()) }
+
+// buildRoot is newRootCmd with the catalog and the environment given, which
+// the tests change.
+func buildRoot(load catalogLoader, env cloudEnv) *cobra.Command {
+	// The commands are listed in the order a person uses them.
+	cobra.EnableCommandSorting = false
 	root := &cobra.Command{
 		Use:           "vramless",
 		Short:         "Run open coding models on a scale-to-zero GPU in your own AWS account",
+		Long:          rootLong,
 		Version:       version.Get().String(),
+		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runBare(cmd.Root(), cmd.OutOrStdout(), env)
+		},
 	}
-	env := realCloudEnv()
-	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load),
-		newUpCmd(models.Load, env), newDownCmd(env), newStatusCmd(models.Load, env), newLogsCmd(env),
-		newServeCmd(models.Load, new(net.ListenConfig).Listen, env),
-		newCostCmd(models.Load, time.Now), newOpencodeCmd(models.Load, env.opencodeEnv))
+	root.CompletionOptions.HiddenDefaultCmd = true
+	root.SetHelpCommand(newHelpCmd(root))
+	// Cobra lists a command named help even when it is hidden: only the four
+	// everyday commands belong in --help.
+	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), `(or .IsAvailableCommand (eq .Name "help"))`, `.IsAvailableCommand`))
+
+	everyday := []*cobra.Command{newInitCmd(load, env), newUpCmd(load, env), newDownCmd(env), newStatusCmd(load, env)}
+	others := []*cobra.Command{
+		newLogsCmd(env), newServeCmd(load, new(net.ListenConfig).Listen, env), newModelsCmd(load),
+		newCostCmd(load, time.Now), newOpencodeCmd(load, env.opencodeEnv), newVersionCmd(),
+	}
+	for _, c := range others {
+		c.Hidden = true
+	}
+	root.AddCommand(everyday...)
+	root.AddCommand(others...)
 	return root
 }
 

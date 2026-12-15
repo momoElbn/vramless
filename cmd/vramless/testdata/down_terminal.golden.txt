@@ -1,0 +1,7 @@
+
+  vramless  dev  ·  ca-central-1
+
+  ✓ Gateway stopped
+  ✓ Instance off
+
+  Nothing was deleted · `vramless up` starts it again · `vramless down --remove` deletes the setup

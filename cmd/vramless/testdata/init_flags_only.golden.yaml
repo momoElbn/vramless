@@ -1,0 +1,16 @@
+# Vramless configuration. Unknown keys are rejected; see PLAN.md, Contracts: Config.
+stacks:
+  dev:
+    region: ca-central-1
+    mode: solo
+    model: dev-tiny
+    idle_timeout: 30m
+    max_uptime: 12h
+    cold_policy: wait
+    wait_timeout: 10m
+    fallback: "off"
+    gateway:
+      listen: 127.0.0.1:4141
+    telemetry:
+      otlp_endpoint: ""
+    session_gap: 30m

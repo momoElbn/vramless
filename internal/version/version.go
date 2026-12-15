@@ -10,6 +10,7 @@ package version
 
 import (
 	"fmt"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 )
@@ -70,4 +71,25 @@ func (i Info) String() string {
 		commit += "-dirty"
 	}
 	return fmt.Sprintf("%s (commit %s, %s, %s)", i.Version, commit, i.GoVersion, i.Platform)
+}
+
+// pseudoVersion matches what the Go toolchain makes of a build between tags,
+// such as v0.0.0-20261215161337-28921b9613f6+dirty.
+var pseudoVersion = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}`)
+
+// Short is the version for a headline: a release as it is, any other build as
+// "dev" and the first seven characters of its commit, "+dirty" if the tree had
+// uncommitted changes.
+func (i Info) Short() string {
+	if i.Version != "dev" && !pseudoVersion.MatchString(i.Version) {
+		return i.Version
+	}
+	out := "dev"
+	if i.Commit != "" {
+		out += " " + i.Commit[:min(len(i.Commit), 7)]
+	}
+	if i.Modified {
+		out += "+dirty"
+	}
+	return out
 }

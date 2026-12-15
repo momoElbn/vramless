@@ -17,6 +17,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -54,10 +55,19 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, r.stack.Model)
+	u := env.output(out)
+	if u.Pretty() {
+		u.Header(r.name, r.stack.Model, r.stack.Region)
+	} else {
+		fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, r.stack.Model)
+	}
 
 	var found problems
 	row := func(label, format string, args ...any) {
+		if u.Pretty() {
+			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-8s", label)), fmt.Sprintf(format, args...))
+			return
+		}
 		fmt.Fprintf(out, "%-9s %s\n", label+":", fmt.Sprintf(format, args...))
 	}
 
@@ -76,11 +86,17 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 
 	clients, err := env.aws(ctx, r.stack.Region)
 	if err == nil {
-		_, err = awsx.Account(ctx, clients.STS)
+		// The same check as in init and up, with the same fix.
+		_, cred := awsx.Credentials(ctx, clients, false)
+		if cred.Failed() {
+			err = fmt.Errorf("%s: %s", cred.Name, cred.Problem)
+			found.add(err.Error(), cred.Fix)
+		}
+	} else {
+		found.add(err.Error(), "check your AWS configuration, then `aws sso login` (or `aws configure`)")
 	}
 	if err != nil {
 		row("GPU", "unknown")
-		found.add(err.Error(), "aws sso login (or aws configure)")
 		clients = nil
 	}
 
@@ -111,10 +127,20 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	}
 
 	if len(found) > 0 {
-		fmt.Fprintln(out, "\nProblems:")
+		fmt.Fprintln(out)
+		if u.Pretty() {
+			for _, p := range found {
+				u.Fail("", p.what, p.fix)
+			}
+			return nil
+		}
+		fmt.Fprintln(out, "Problems:")
 		for _, p := range found {
 			fmt.Fprintf(out, "  - %s\n    Fix: %s\n", p.what, p.fix)
 		}
+	}
+	if u.Pretty() {
+		fmt.Fprintln(out)
 	}
 	return nil
 }
@@ -164,7 +190,7 @@ func gpuStatus(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.C
 	for _, i := range st.Instances {
 		if i.Health != nil && i.Health.Mirror != nil && i.Health.Mirror.Total > 0 {
 			m := i.Health.Mirror
-			row("Weights", "copying into the bucket: %d%% (%s of %s)", min(m.Copied, m.Total)*100/m.Total, size(m.Copied), size(m.Total))
+			row("Weights", "copying into the bucket: %d%% (%s of %s)", min(m.Copied, m.Total)*100/m.Total, ui.Size(m.Copied), ui.Size(m.Total))
 			break
 		}
 	}

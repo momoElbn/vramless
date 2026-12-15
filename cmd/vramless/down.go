@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -21,6 +20,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/ui"
 )
 
 type downOptions struct {
@@ -59,10 +59,14 @@ ask first; --yes answers.`,
 func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOptions) error {
 	out := cmd.OutOrStdout()
 	env.timing = env.timing.withDefaults()
+	u := env.output(out)
+	defer u.Stop()
+	say := sayer(u)
 	r, err := env.loadStack(o.stack)
 	if err != nil {
 		return err
 	}
+	u.Header(r.name, r.stack.Region)
 	if o.remove {
 		question := fmt.Sprintf("Delete the AWS setup of stack %s in %s (network, instance group, role, logs and API key)? The weights bucket is kept.", r.name, r.stack.Region)
 		if o.purge {
@@ -78,10 +82,10 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		if err := services.Remove(ctx, r.name); err != nil {
 			return fmt.Errorf("stop the gateway: %w", err)
 		}
-		fmt.Fprintln(out, "The gateway is stopped.")
+		u.Donef("%s", say("Gateway stopped", "The gateway is stopped."))
 	}
 
-	clients, err := env.aws(ctx, r.stack.Region)
+	clients, err := env.awsClients(ctx, r.stack.Region)
 	if err != nil {
 		return err
 	}
@@ -98,23 +102,25 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		if err := awsx.SetDesired(ctx, clients.ASG, group, 0); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "The instance is off, or shutting down.")
+		u.Donef("%s", say("Instance off", "The instance is off, or shutting down."))
 		if err := endUptime(ctx, r.name, env.now()); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the usage database was not updated: %v\n", err)
 		}
 	case errors.Is(err, awsx.ErrNotFound):
 		if !o.remove {
-			fmt.Fprintf(out, "Nothing is deployed for stack %s in %s.\n", r.name, r.stack.Region)
+			u.Notef("Nothing is deployed for stack %s in %s.", r.name, r.stack.Region)
 			return nil
 		}
 	default:
 		return err
 	}
 	if !o.remove {
-		fmt.Fprintln(out, "Nothing was deleted: `vramless up` starts it again, and `vramless down --remove` deletes the setup.")
+		u.Linef("")
+		u.Notef("%s", say("Nothing was deleted · `vramless up` starts it again · `vramless down --remove` deletes the setup",
+			"Nothing was deleted: `vramless up` starts it again, and `vramless down --remove` deletes the setup."))
 		return nil
 	}
-	return remove(ctx, out, env, clients, r, account, deployed, o.purge)
+	return remove(ctx, u, env, clients, r, account, deployed, o.purge)
 }
 
 // endUptime records that the stack's instances stopped now.
@@ -159,7 +165,7 @@ func otherStacks(ctx context.Context, c awsx.AutoScaling, stack string) ([]strin
 	}
 }
 
-func remove(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, r stackRef, account string, deployed, purge bool) error {
+func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, r stackRef, account string, deployed, purge bool) error {
 	bucket := awsx.Bucket{S3: clients.S3, Name: awsx.BucketName(account, r.stack.Region), Account: account}
 	// Decided before anything is destroyed: the bucket is shared.
 	if purge {
@@ -168,7 +174,7 @@ func remove(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clie
 			return err
 		}
 		if len(others) > 0 {
-			fmt.Fprintf(out, "Keeping the bucket %s: stack %s uses it too. Purge it from the last stack.\n", bucket.Name, strings.Join(others, ", "))
+			u.Notef("Keeping the bucket %s: stack %s uses it too. Purge it from the last stack.", bucket.Name, strings.Join(others, ", "))
 			purge = false
 		}
 	}
@@ -180,9 +186,10 @@ func remove(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clie
 	if err != nil {
 		return err
 	}
+	destroyed := false
 	switch {
 	case hasState:
-		if err := destroy(ctx, out, env, r, bucket, purge); err != nil {
+		if destroyed, err = destroy(ctx, u, env, r, bucket, purge); err != nil {
 			return fmt.Errorf("%w (Terraform's output is in %s; run the command again)", err, tf.LogPath(r.dir))
 		}
 	case deployed:
@@ -201,33 +208,48 @@ func remove(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clie
 	if err != nil {
 		return err
 	}
+	say := sayer(u)
+	if destroyed && !u.Pretty() {
+		u.Linef("The AWS setup of stack %s is deleted.", r.name)
+	}
 	if purge && exists {
+		step := u.Step(say("Deleting the weights bucket", "Deleting "+bucket.Name+"..."))
 		if err := bucket.Empty(ctx); err != nil {
+			step.Fail(say("The weights bucket could not be deleted", "The bucket could not be emptied."))
 			return err
 		}
 		if err := bucket.Delete(ctx); err != nil {
+			step.Fail(say("The weights bucket could not be deleted", "The bucket could not be deleted."))
 			return err
 		}
+		step.Done(say("Weights bucket deleted", "The bucket "+bucket.Name+" is deleted, with the weights."))
 		exists = false
+	} else if !destroyed {
+		u.Notef("Nothing to delete: stack %s isn't set up in %s.", r.name, r.stack.Region)
 	}
-	fmt.Fprintf(out, "The AWS setup of stack %s is deleted.\n", r.name)
 	if exists {
-		fmt.Fprintf(out, "The bucket %s is kept, with the weights; S3 bills their storage. `vramless down --purge` deletes it.\n", bucket.Name)
+		u.Linef("")
+		u.Notef("%s", sayer(u)("The weights bucket stays; S3 bills its storage · `vramless down --purge` deletes it",
+			fmt.Sprintf("The bucket %s is kept, with the weights; S3 bills their storage. `vramless down --purge` deletes it.", bucket.Name)))
 	}
 	return nil
 }
 
-func destroy(ctx context.Context, out io.Writer, env cloudEnv, r stackRef, bucket awsx.Bucket, purge bool) error {
-	runner, err := env.terraform(ctx, r.home, r.name, out)
+// destroy deletes what the stack's Terraform state holds, and says whether
+// there was anything. An empty state is removed, so that the stack reads as
+// not set up.
+func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket awsx.Bucket, purge bool) (bool, error) {
+	say := sayer(u)
+	runner, err := env.terraform(ctx, r.home, r.name, u.Details())
 	if err != nil {
-		return err
+		return false, err
 	}
 	resources, err := runner.Resources(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(resources) == 0 {
-		return nil
+		return false, tf.RemoveState(r.dir)
 	}
 	var bucketResources []string
 	for _, a := range resources {
@@ -241,20 +263,28 @@ func destroy(ctx context.Context, out io.Writer, env cloudEnv, r stackRef, bucke
 		// Terraform can't delete a bucket with objects in it.
 		exists, err := bucket.Exists(ctx)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if exists {
-			fmt.Fprintf(out, "Emptying %s...\n", bucket.Name)
+			empty := u.Step(say("Emptying the weights bucket", "Emptying "+bucket.Name+"..."))
 			if err := bucket.Empty(ctx); err != nil {
-				return err
+				empty.Fail(say("The weights bucket could not be emptied", "The bucket could not be emptied."))
+				return false, err
 			}
+			empty.Done(say("Weights bucket emptied", ""))
 		}
 	default:
 		// Out of the state, so that destroying leaves it alone.
 		if err := runner.Forget(ctx, bucketResources); err != nil {
-			return err
+			return false, err
 		}
 	}
-	fmt.Fprintln(out, "Deleting the AWS setup (terraform destroy); this takes a few minutes...")
-	return runner.Destroy(ctx)
+	step := u.Step(say("Deleting the AWS setup", "Deleting the AWS setup (terraform destroy); this takes a few minutes..."))
+	step.Detail("a few minutes")
+	if err := runner.Destroy(ctx); err != nil {
+		step.Fail(say("The AWS setup could not be deleted", "The AWS setup could not be deleted."))
+		return false, err
+	}
+	step.Done(say("AWS setup deleted", ""))
+	return true, tf.RemoveState(r.dir)
 }

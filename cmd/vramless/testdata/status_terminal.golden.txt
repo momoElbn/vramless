@@ -1,0 +1,9 @@
+
+  vramless  dev  ·  dev-tiny  ·  ca-central-1
+
+  GPU      not deployed
+  Gateway  not installed
+  Today    0.00 h of GPU time ($0.0000), 0 request(s), 0 answered by Bedrock
+
+  ✗ Stack dev isn't deployed in ca-central-1
+    → vramless up

@@ -1,0 +1,8 @@
+Everyday commands:
+  vramless init    Check your AWS account and choose your settings
+  vramless up      Create what is missing, wake the GPU and open opencode
+  vramless down    Stop the gateway and turn the GPU off
+  vramless status  Show the GPU, the gateway, today's GPU time and what to fix
+
+Next: vramless init   (check your AWS account and choose your settings, once)
+More: vramless help --all

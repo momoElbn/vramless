@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	quotatypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
+	"github.com/aws/smithy-go"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+)
+
+func (h *harness) init(stdin string, args ...string) (string, error) {
+	h.t.Helper()
+	return h.run(newInitCmd(h.load, h.env), stdin, args...)
+}
+
+func (h *harness) configFile() string {
+	h.t.Helper()
+	data, err := os.ReadFile(filepath.Join(h.home, ".vramless", "config.yaml"))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func TestInitWithFlagsOnlyWritesTheConfig(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.init("", "--fallback", "off", "--idle-timeout", "30m")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Setting up stack dev in ca-central-1", "Checking the account:", "AWS credentials: account ********9012",
+		"opencode: version 2.3.2", "Model: dev-tiny, the only one that can be deployed yet.",
+		"Without a fallback, requests wait for the GPU (cold_policy: wait).", "Saved ", "model dev-tiny, fallback off, idle timeout 30m", "Next: vramless up")
+	golden(t, "init_flags_only.golden.yaml", h.configFile())
+	if h.cloud.BedrockAnswers != 0 {
+		t.Error("init called Bedrock with the fallback off")
+	}
+	if m := h.cloud.Mutations(); len(m) != 0 {
+		t.Errorf("init changed AWS: %v", m)
+	}
+}
+
+func TestInitKeepsTheOtherStacksAndAnswers(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks:\n  work:\n    model: dev-tiny\n    idle_timeout: 45m\n    fallback: off\n    cold_policy: wait\n")
+	if out, err := h.init("", "--yes", "--stack", "dev", "--fallback", "off"); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, h.configFile(), "work:", "idle_timeout: 45m", "dev:", "idle_timeout: 15m")
+	// Run again for the other stack: --yes keeps what is there.
+	if out, err := h.init("", "--yes", "--stack", "work"); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, h.configFile(), "idle_timeout: 45m", `fallback: "off"`)
+}
+
+func TestInitWithoutATerminalNamesTheFlagsItNeeds(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.init("")
+	if err == nil {
+		t.Fatalf("init without a terminal and without flags succeeded:\n%s", out)
+	}
+	for _, want := range []string{"no terminal to ask on", "--fallback", "--idle-timeout", "--yes"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "--model") {
+		t.Errorf("error %q asks for --model, but only one model can be deployed", err)
+	}
+	if c := h.cloud.Calls(); len(c) != 0 || h.configFile() != "" {
+		t.Errorf("it checked AWS (%v) or wrote a config before failing", c)
+	}
+
+	// With two models to choose from, --model is a needed flag too.
+	h.load = gpuCatalog(t)
+	_, err = h.init("", "--fallback", "off")
+	if err == nil || !strings.Contains(err.Error(), "--model") || !strings.Contains(err.Error(), "--idle-timeout") || strings.Contains(err.Error(), "--fallback") {
+		t.Errorf("error = %v, want --model and --idle-timeout, not --fallback", err)
+	}
+}
+
+func TestInitRefusesWhatItCantUse(t *testing.T) {
+	h := newHarness(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--model", "nope", "--yes"}, "--model nope"},
+		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use sonnet or off"},
+		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
+		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
+	} {
+		if out, err := h.init("", tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("init %v: err = %v, want %q\n%s", tc.args, err, tc.want, out)
+		}
+	}
+	if h.configFile() != "" {
+		t.Error("a refused init wrote the config")
+	}
+}
+
+func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
+	// Without --yes and without a terminal: not asked, not called.
+	h := newHarness(t)
+	out, err := h.init("", "--fallback", "sonnet", "--idle-timeout", "15m")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
+	if h.cloud.BedrockAnswers != 0 {
+		t.Error("Bedrock was called without a yes")
+	}
+	contains(t, h.configFile(), "fallback: sonnet", "cold_policy: fallback")
+
+	// With --yes: one call, and it passes.
+	h = newHarness(t)
+	out, err = h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Bedrock fallback (ca.anthropic.claude-sonnet-5-5): answers from ca-central-1", "go to Bedrock (ca.anthropic.claude-sonnet-5-5)")
+	if h.cloud.BedrockAnswers != 1 {
+		t.Errorf("%d Bedrock calls, want 1", h.cloud.BedrockAnswers)
+	}
+
+	// With a terminal and a no: skipped.
+	h = newHarness(t)
+	h.env.terminal = func(io.Reader) bool { return true }
+	out, err = h.init("1\nn\n15m\n")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	if h.cloud.BedrockAnswers != 0 {
+		t.Error("Bedrock was called after a no")
+	}
+	contains(t, out, "Check that Bedrock answers? This makes one request of one token, which AWS bills. [Y/n]")
+}
+
+func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
+	throttled := &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Too many requests"}
+
+	// No flag for the fallback: it goes off, with the reason and the way back.
+	h := newHarness(t)
+	h.cloud.Errors["Converse"] = throttled
+	out, err := h.init("", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "tokens-per-minute quota", "servicequotas/home/services/bedrock", "--fallback off", "Without a fallback, requests wait for the GPU")
+	contains(t, h.configFile(), `fallback: "off"`, "cold_policy: wait")
+
+	// The person asked for sonnet: it stays, with the warning.
+	h = newHarness(t)
+	h.cloud.Errors["Converse"] = throttled
+	out, err = h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "tokens-per-minute quota")
+	contains(t, h.configFile(), "fallback: sonnet")
+
+	// Asked on a terminal: the person decides, and the default is to turn it off.
+	h = newHarness(t)
+	h.env.terminal = func(io.Reader) bool { return true }
+	h.cloud.Errors["Converse"] = throttled
+	out, err = h.init("1\ny\n\n15m\n")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Turn the fallback off for now? [Y/n]")
+	contains(t, h.configFile(), `fallback: "off"`)
+}
+
+func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
+	h := newHarness(t)
+	h.env.terminal = func(io.Reader) bool { return true }
+	h.load = gpuCatalog(t)
+	// Model (2: dev-tiny), fallback (2: off), idle timeout.
+	out, err := h.init("2\n2\n20m\n")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Which model?", "qwen4-35b (on a GPU)", "dev-tiny (small, on a CPU: to try Vramless)",
+		"Answer from Bedrock while the GPU is off?", "How long may the GPU idle before it turns off? [15m]:")
+	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 20m")
+
+	// A wrong duration asks again.
+	h = newHarness(t)
+	h.env.terminal = func(io.Reader) bool { return true }
+	out, err = h.init("2\nsoon\n1h\n") // fallback off, then the timeout
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "write a duration with a unit")
+	contains(t, h.configFile(), "idle_timeout: 1h")
+}
+
+func TestInitOffersTheCPUModelWhileTheGPUQuotaIsPending(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	h.cloud.Quotas["L-3819A6DF"] = 0
+	created := time.Date(2026, 12, 13, 14, 46, 0, 0, time.UTC)
+	h.cloud.QuotaRequests = map[string][]quotatypes.RequestedServiceQuotaChange{"L-3819A6DF": {
+		{Status: quotatypes.RequestStatusCaseOpened, DesiredValue: aws.Float64(8), Created: &created},
+	}}
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "your request for 8 vCPUs is still open (CASE_OPENED since 2026-12-13)", "--model dev-tiny",
+		"so dev-tiny, which runs on a CPU, is the default meanwhile")
+	contains(t, h.configFile(), "model: dev-tiny")
+
+	// The quota is fine: the default stays the real model.
+	h = newHarness(t)
+	h.load = gpuCatalog(t)
+	h.cloud.Quotas["L-3819A6DF"] = 32
+	if out, err := h.init("", "--yes", "--fallback", "off"); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, h.configFile(), "model: qwen4-35b")
+}
+
+func TestInitStopsOnWhatCantBeWorkedAround(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Errors["GetCallerIdentity"] = errors.New("the SSO session has expired")
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err == nil || !strings.Contains(err.Error(), "1 check(s) failed") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	contains(t, out, "the SSO session has expired", "Fix: sign in with `aws sso login`")
+	if h.configFile() != "" {
+		t.Error("init wrote the config after a failed check")
+	}
+}
+
+func TestInitWarnsAboutOpencode(t *testing.T) {
+	h := newHarness(t)
+	h.env.look = func(string) (string, error) { return "", errors.New("not found") }
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err != nil {
+		t.Fatalf("a missing opencode stopped init: %v\n%s", err, out)
+	}
+	contains(t, out, "warn  opencode: it isn't installed", "install opencode 2.x", "vramless up --no-code")
+
+	h = newHarness(t)
+	h.env.run = func(context.Context, string, ...string) ([]byte, error) { return []byte("1.9.0\n"), nil }
+	out, err = h.init("", "--yes", "--fallback", "off")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "warn  opencode:", "install opencode 2.x")
+}
+
+func TestInitNamesTheFixWhenTheProfileCantBeLoaded(t *testing.T) {
+	h := newHarness(t)
+	h.env.aws = func(context.Context, string) (*awsx.Clients, error) {
+		return nil, errors.New("AWS configuration: failed to get shared config profile, nope")
+	}
+	out, err := h.init("", "--yes", "--fallback", "off")
+	if err == nil {
+		t.Fatalf("init succeeded:\n%s", out)
+	}
+	for _, want := range []string{"failed to get shared config profile", "AWS_PROFILE", "aws configure sso"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	if h.configFile() != "" {
+		t.Error("init wrote the config")
+	}
+}

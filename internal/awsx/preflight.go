@@ -2,14 +2,19 @@ package awsx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
+	quotatypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
+	"github.com/aws/smithy-go"
 )
 
 // Requirements are what a stack needs from the account and region.
@@ -21,6 +26,9 @@ type Requirements struct {
 	// Service is set when the gateway will run as a user service, which can't
 	// see credentials exported in the shell.
 	Service bool
+	// BedrockModelID, when set, adds the one-token Bedrock call through that
+	// model or inference profile. It is billed, so the caller asks first.
+	BedrockModelID string
 }
 
 // Check is one result of the preflight.
@@ -35,6 +43,9 @@ type Check struct {
 	Warning bool
 	// Detail says what was found, for a check that passed.
 	Detail string
+	// Pending is set on a quota check that failed while a request to raise the
+	// quota is still open: the person can only wait, or use a CPU meanwhile.
+	Pending bool
 }
 
 // Failed reports whether the check must be fixed before going on.
@@ -51,35 +62,109 @@ func quotaURL(region, code string) string {
 	return "https://" + region + ".console.aws.amazon.com/servicequotas/home/services/ec2/quotas/" + code + "?region=" + region
 }
 
-// Preflight checks that the credentials work and that the region can run the
-// stack: it offers one of the instance types and the account's Spot quota
-// covers it. It only reads. It returns the account ID when the credentials
-// work; without them the other checks are skipped.
+// Preflight is the one list of checks, run by init, up and status: the
+// credentials work, the region offers one of the instance types, the account's
+// Spot quota covers it, and, when req asks for it, Bedrock answers. It only
+// reads, apart from the Bedrock call. It returns the account ID when the
+// credentials work; without them the other checks are skipped.
 func Preflight(ctx context.Context, c *Clients, req Requirements) (account string, checks []Check) {
-	account, err := Account(ctx, c.STS)
-	if err != nil {
-		return "", []Check{{
-			Name:    "AWS credentials",
-			Problem: err.Error(),
-			Fix:     "sign in with `aws sso login`, or set up a profile with `aws configure` (AWS_PROFILE picks one)",
-		}}
-	}
-	cred := Check{Name: "AWS credentials", Detail: "account ********" + last4(account)}
-	if req.Service && c.CredentialsFromEnv(ctx) {
-		cred.Problem = "they come from AWS_ACCESS_KEY_ID in this shell, which the gateway (a user service) can't see"
-		cred.Fix = "put them in a profile (`aws configure sso`, or `aws configure`), unset the variables and set AWS_PROFILE"
-	}
+	account, cred := Credentials(ctx, c, req.Service)
 	checks = append(checks, cred)
+	if account == "" {
+		return "", checks
+	}
 
 	offered, check := offerings(ctx, c, req.InstanceTypes)
 	checks = append(checks, check)
-	if check.Failed() {
-		return account, checks
+	if !check.Failed() {
+		if len(offered) == 0 {
+			offered = req.InstanceTypes // the offerings could not be read
+		}
+		checks = append(checks, quota(ctx, c, offered, req.GPU))
 	}
-	if len(offered) == 0 {
-		offered = req.InstanceTypes // the offerings could not be read
+	if req.BedrockModelID != "" {
+		checks = append(checks, BedrockCheck(ctx, c, req.BedrockModelID))
 	}
-	return account, append(checks, quota(ctx, c, offered, req.GPU))
+	return account, checks
+}
+
+// Credentials checks that the AWS credentials work, and returns the account ID
+// (empty when they don't). With service set, credentials that exist only as
+// variables in the shell fail the check: the gateway, a user service, can't
+// see them.
+func Credentials(ctx context.Context, c *Clients, service bool) (account string, check Check) {
+	account, err := Account(ctx, c.STS)
+	if err != nil {
+		return "", Check{
+			Name:    "AWS credentials",
+			Problem: err.Error(),
+			Fix:     "sign in with `aws sso login`, or set up a profile with `aws configure` (AWS_PROFILE picks one)",
+		}
+	}
+	check = Check{Name: "AWS credentials", Detail: "account ********" + last4(account)}
+	if service && c.CredentialsFromEnv(ctx) {
+		check.Problem = "they come from AWS_ACCESS_KEY_ID in this shell, which the gateway (a user service) can't see"
+		check.Fix = "put them in a profile (`aws configure sso`, or `aws configure`), unset the variables and set AWS_PROFILE"
+	}
+	return account, check
+}
+
+// BedrockCheck makes the one-token call the fallback will make: Converse, one
+// output token. A failure never stops init: the fallback just can't answer,
+// and the check says why and what to do.
+func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
+	check := Check{Name: "Bedrock fallback (" + modelID + ")"}
+	if c.Bedrock == nil {
+		check.Problem, check.Fix, check.Warning = "this build has no Bedrock client", "report this as a bug", true
+		return check
+	}
+	_, err := c.Bedrock.Converse(ctx, &bedrockruntime.ConverseInput{
+		ModelId: aws.String(modelID),
+		Messages: []bedrocktypes.Message{{
+			Role:    bedrocktypes.ConversationRoleUser,
+			Content: []bedrocktypes.ContentBlock{&bedrocktypes.ContentBlockMemberText{Value: "Reply with OK."}},
+		}},
+		InferenceConfig: &bedrocktypes.InferenceConfiguration{MaxTokens: aws.Int32(1)},
+	})
+	if err == nil {
+		check.Detail = "answers from " + c.Region
+		return check
+	}
+	check.Warning = true
+	off := "; or keep the fallback off (`--fallback off`)"
+	switch {
+	case hasCode(err, "ThrottlingException", "ServiceQuotaExceededException"):
+		check.Problem = "no quota: the account's tokens-per-minute quota for this model is probably 0"
+		check.Fix = "request an increase at " + bedrockQuotaURL(c.Region) + " (it can take days)" + off
+	case hasCode(err, "AccessDeniedException"):
+		check.Problem = "this account can't call the model yet"
+		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + ", and allow bedrock:InvokeModel on it and its inference profile" + off
+	case hasCode(err, "ResourceNotFoundException", "ValidationException", "ModelNotReadyException"):
+		check.Problem = "the model isn't available to this account in " + c.Region
+		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + off
+	default:
+		check.Problem = "the call failed: " + apiMessage(err)
+		check.Fix = "run `scripts/preflight.sh " + c.Region + "` for the details" + off
+	}
+	return check
+}
+
+// apiMessage is what AWS said, without the SDK's operation and request ID
+// around it.
+func apiMessage(err error) string {
+	var api smithy.APIError
+	if errors.As(err, &api) && api.ErrorMessage() != "" {
+		return api.ErrorMessage()
+	}
+	return err.Error()
+}
+
+func bedrockQuotaURL(region string) string {
+	return "https://" + region + ".console.aws.amazon.com/servicequotas/home/services/bedrock/quotas?region=" + region
+}
+
+func bedrockAccessURL(region string) string {
+	return "https://" + region + ".console.aws.amazon.com/bedrock/home?region=" + region + "#/modelaccess"
 }
 
 func last4(s string) string {
@@ -167,6 +252,17 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	if have < float64(need) {
 		check.Problem = fmt.Sprintf("it is %.0f vCPUs in %s and the instance needs %d", have, c.Region, need)
 		check.Fix = "request an increase at " + quotaURL(c.Region, code) + " (it can take days), or use `--model dev-tiny` on a CPU meanwhile"
+		// An open request means the person already asked: say so, and don't
+		// tell them to ask again.
+		if open, ok := openRequest(ctx, c.Quotas, code); ok {
+			check.Pending = true
+			since := ""
+			if open.Created != nil {
+				since = " since " + open.Created.Format("2006-01-02")
+			}
+			check.Problem += fmt.Sprintf("; your request for %.0f vCPUs is still open (%s%s)", aws.ToFloat64(open.DesiredValue), open.Status, since)
+			check.Fix = "wait for AWS's answer (it can take days), or use `--model dev-tiny` on a CPU meanwhile; the request is at " + quotaURL(c.Region, code)
+		}
 		return check
 	}
 	check.Detail = fmt.Sprintf("%.0f vCPUs, %d needed", have, need)
@@ -191,4 +287,21 @@ func quotaValue(ctx context.Context, q Quotas, code string) (float64, error) {
 		return 0, fmt.Errorf("quota %s has no value", code)
 	}
 	return *def.Quota.Value, nil
+}
+
+// openRequest returns the account's request to raise a quota that AWS hasn't
+// answered yet.
+func openRequest(ctx context.Context, q Quotas, code string) (quotatypes.RequestedServiceQuotaChange, bool) {
+	out, err := q.ListRequestedServiceQuotaChangeHistoryByQuota(ctx, &servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput{
+		ServiceCode: aws.String("ec2"), QuotaCode: aws.String(code),
+	})
+	if err != nil {
+		return quotatypes.RequestedServiceQuotaChange{}, false
+	}
+	for _, r := range out.RequestedQuotas {
+		if r.Status == quotatypes.RequestStatusPending || r.Status == quotatypes.RequestStatusCaseOpened {
+			return r, true
+		}
+	}
+	return quotatypes.RequestedServiceQuotaChange{}, false
 }

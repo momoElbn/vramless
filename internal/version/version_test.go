@@ -100,3 +100,21 @@ func stub(t *testing.T, ldflag string, bi *debug.BuildInfo) {
 	Version = ldflag
 	readBuildInfo = func() (*debug.BuildInfo, bool) { return bi, bi != nil }
 }
+
+func TestInfoShort(t *testing.T) {
+	for _, tc := range []struct {
+		info Info
+		want string
+	}{
+		{Info{Version: "v0.1.0", Commit: "28921b9613f6"}, "v0.1.0"},
+		{Info{Version: "v0.1.0-rc.1", Modified: true}, "v0.1.0-rc.1"},
+		{Info{Version: "v0.0.0-20261215161337-28921b9613f6+dirty", Commit: "28921b9613f6", Modified: true}, "dev 28921b9+dirty"},
+		{Info{Version: "v0.1.1-0.20261215161337-28921b9613f6", Commit: "28921b9613f6"}, "dev 28921b9"},
+		{Info{Version: "dev"}, "dev"},
+		{Info{Version: "dev", Commit: "abc"}, "dev abc"},
+	} {
+		if got := tc.info.Short(); got != tc.want {
+			t.Errorf("%+v: Short() = %q, want %q", tc.info, got, tc.want)
+		}
+	}
+}
