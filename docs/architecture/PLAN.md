@@ -54,7 +54,7 @@ vramless/
 │   ├── dev/                     # docker-compose for a local CPU backend
 │   └── observability/           # compose + dashboards
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
-├── bench/   (harness, scenarios, results/*.json)
+├── bench/   (overhead, coldstart, context; internal/live for the ones that use a deployed stack; results/*.json)
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
@@ -171,16 +171,19 @@ models:
     served_name: vramless/qwen4-35b
     gpu_profile: rtxpro6000-96g
     vllm_image: vllm/vllm-openai:qwen4@sha256:<digest>
-    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, auto,   # up to 1M
-                --kv-cache-dtype, nvfp4,                     # Blackwell/Ada/Hopper; ~8 GiB per 1M-token session
+    # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
+    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
+                --disable-flashinfer-autotune, --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
-                --load-format, runai_streamer]
+                --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
+                --language-model-only, --load-format, runai_streamer]
+    context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
     fallback: sonnet
   - id: qwen4-35b-budget                   # selected by --budget
-    hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release; a community AWQ/GPTQ/NVFP4 quant
+    hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release: a community W4A16 build with Qwen's FP8 n-gram table
     gpu_profile: l4-24g
-    vllm_args: [--max-model-len, <measured in Phase 9>, --kv-cache-dtype, nvfp4, ...same parsers...]
+    vllm_args: [--max-model-len, <measured; auto until then>, --kv-cache-dtype, fp8, --language-model-only, ...same parsers...]   # an L4 has no FP4
     max_concurrency: 1
   - id: dev-tiny
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
@@ -201,14 +204,14 @@ fallbacks:
 # opt-in with a warning. `--fallback off` keeps every request in ca-central-1.
 
 gpu_profiles:
-  rtxpro6000-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }   # add g7e.4xlarge once the quota is 16 vCPUs
-  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM needed for the N-gram table; L4 supports NVFP4 KV, A10G (g5) does not
+  rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
+  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM for the N-gram table (vLLM keeps it in host RAM); its FP8 needs SM89+ (L4), not the A10G (g5)
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
 Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `vllm_image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
-- A model's `context` and `max_output` are set together, with `max_output` below `context`.
+- A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and `--max-model-len` takes the same value, so that the server and opencode agree.
 - Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
@@ -635,11 +638,14 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - GPU AMI parameter; Docker with `--gpus all`;
   - the vLLM image pinned by digest (`vllm/vllm-openai:qwen4` or a nightly ≥ 0.36);
   - catalog args including `--load-format runai_streamer` reading the S3 prefix with the instance role.
+  - A GPU's vLLM gets `VLLM_ENGINE_READY_TIMEOUT_S=3600`: a first start can compile kernels for longer than vLLM's 600 s (the recipe's known issues). The agent's boot timeout still applies.
 - Measure the context `qwen4-35b` serves and set its `context` and `max_output` in the catalog, so opencode is told its limits.
-- Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw.
-- Spot price lookup (`internal/pricing` from Phase 8B; `DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost.
-- `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp).
+  - The context is measured by `go run ./bench/context -stack <stack> -write` with the model up: vLLM's `--max-model-len auto` takes the largest context the GPU's cache holds and reports it in `/v1/models`; the tool writes `bench/results/context-<model>-<date>.json` and the catalog.
+- Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw. The `GPU state` line of a GPU turning READY carries the instance, type and zone, and `boot_s`: each boot step in seconds after the launch; each request's line has its `cold_wait_ms`.
+- Spot price lookup (`internal/pricing` from Phase 8B; `DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost. A row gets the price in effect at its instance's launch, looked up once per instance; without one it stays NULL and `cost` counts its hours as unpriced.
+- `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp). It drives the group itself and sends the first request straight to the agent, so the gateway's wait timeout doesn't cut a long start short. Each cycle also records whether the boot copied weights (`mirrored`), the agent's `uptime_s` before it went off, and the billed time from the launch to the end of the termination.
 - `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog (also as `context`, with a `max_output`) and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
+  - The script uses the stack in `VRAMLESS_STACK` (default `dev`): two stacks' gateways would share `127.0.0.1:4141`. Until the context is measured, `up --budget` says so, and opencode is told no limit.
 
 **Done when**
 - [ ] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.
