@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -37,6 +38,7 @@ type EC2 interface {
 	DescribeSecurityGroupRules(context.Context, *ec2.DescribeSecurityGroupRulesInput, ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupRulesOutput, error)
 	AuthorizeSecurityGroupIngress(context.Context, *ec2.AuthorizeSecurityGroupIngressInput, ...func(*ec2.Options)) (*ec2.AuthorizeSecurityGroupIngressOutput, error)
 	RevokeSecurityGroupIngress(context.Context, *ec2.RevokeSecurityGroupIngressInput, ...func(*ec2.Options)) (*ec2.RevokeSecurityGroupIngressOutput, error)
+	DescribeSpotPriceHistory(context.Context, *ec2.DescribeSpotPriceHistoryInput, ...func(*ec2.Options)) (*ec2.DescribeSpotPriceHistoryOutput, error)
 }
 
 // AutoScaling is what Vramless does with the stack's group.
@@ -45,6 +47,15 @@ type AutoScaling interface {
 	DescribeScalingActivities(context.Context, *autoscaling.DescribeScalingActivitiesInput, ...func(*autoscaling.Options)) (*autoscaling.DescribeScalingActivitiesOutput, error)
 	SetDesiredCapacity(context.Context, *autoscaling.SetDesiredCapacityInput, ...func(*autoscaling.Options)) (*autoscaling.SetDesiredCapacityOutput, error)
 	UpdateAutoScalingGroup(context.Context, *autoscaling.UpdateAutoScalingGroupInput, ...func(*autoscaling.Options)) (*autoscaling.UpdateAutoScalingGroupOutput, error)
+}
+
+// PricingRegion is where the AWS Price List API answers. It serves the prices
+// of every region; nothing but the price query goes there.
+const PricingRegion = "us-east-1"
+
+// Pricing is what Vramless reads from the AWS Price List.
+type Pricing interface {
+	GetProducts(context.Context, *pricing.GetProductsInput, ...func(*pricing.Options)) (*pricing.GetProductsOutput, error)
 }
 
 // SSM is what Vramless does with Parameter Store.
@@ -94,6 +105,8 @@ type Clients struct {
 	Quotas  Quotas
 	Logs    Logs
 	Bedrock Bedrock
+	// Pricing reads the AWS Price List, in PricingRegion.
+	Pricing Pricing
 	// Credentials are what the clients sign with. CredentialSource says where
 	// they came from.
 	Credentials aws.CredentialsProvider
@@ -117,6 +130,7 @@ func Load(ctx context.Context, region string) (*Clients, error) {
 		Quotas:      servicequotas.NewFromConfig(cfg),
 		Logs:        cloudwatchlogs.NewFromConfig(cfg),
 		Bedrock:     bedrockruntime.NewFromConfig(cfg),
+		Pricing:     pricing.NewFromConfig(cfg, func(o *pricing.Options) { o.Region = PricingRegion }),
 		Credentials: cfg.Credentials,
 	}, nil
 }
