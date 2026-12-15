@@ -1,0 +1,894 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"net"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/opencode"
+	"github.com/momoElbn/vramless/internal/service"
+	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/wake"
+	"github.com/momoElbn/vramless/internal/wake/asg"
+)
+
+const (
+	// budgetModel is what --budget selects.
+	budgetModel = "qwen4-35b-budget"
+	// cpuProfile is the GPU profile without a GPU. A GPU model's weights are
+	// mirrored on one of its instance types.
+	cpuProfile = "cpu"
+	// envOpencodeConfig is opencode's inline config, merged over its files for
+	// that one process.
+	envOpencodeConfig = "OPENCODE_CONFIG_CONTENT"
+)
+
+// timing is how often and how long the commands poll; zero means the default.
+type timing struct {
+	fast, slow time.Duration // the GPU's state
+	ip         time.Duration // the public address
+	step       time.Duration // other waits, such as for an instance to stop
+	boot       time.Duration // the longest wait for the model to be ready
+	mirror     time.Duration // the longest wait for the weights
+	gateway    time.Duration // the longest wait for the gateway to answer
+}
+
+func (t timing) withDefaults() timing {
+	for _, d := range []struct {
+		v   *time.Duration
+		def time.Duration
+	}{
+		{&t.fast, asg.DefaultFast}, {&t.slow, asg.DefaultSlow}, {&t.ip, awsx.UpdateInterval},
+		// The agent gives up on a boot after an hour.
+		{&t.step, 5 * time.Second}, {&t.boot, 65 * time.Minute}, {&t.mirror, time.Hour}, {&t.gateway, 30 * time.Second},
+	} {
+		if *d.v <= 0 {
+			*d.v = d.def
+		}
+	}
+	return t
+}
+
+type upOptions struct {
+	stack, model, fallback string
+	budget                 bool
+	yes, noCode, dryRun    bool
+}
+
+func newUpCmd(load catalogLoader, env cloudEnv) *cobra.Command {
+	var o upOptions
+	cmd := &cobra.Command{
+		Use:   "up",
+		Short: "Create what is missing, wake the GPU and open opencode",
+		Long: `Start a coding session. "up" creates whatever is missing of the stack in your
+AWS account, starts the gateway as a user service, wakes the GPU, waits until
+the model is ready and opens opencode on it. Run again, it skips what already
+exists.
+
+The GPU turns itself off after idle_timeout without a request; "vramless down"
+turns it off at once.
+
+opencode is started with the API key and the Vramless model in its own
+environment only: your default model and your shell are left alone.
+
+--model and --fallback are saved in the stack's config, so that the next "up"
+and the gateway use them. --dry-run shows what would be created and what is
+billed, and changes nothing in AWS.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return runUp(ctx, cmd, load, env, o)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
+	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
+	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.fallback, "fallback", "", "Bedrock fallback: sonnet or off")
+	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
+	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
+	f.BoolVar(&o.dryRun, "dry-run", false, "show the plan and what is billed, without applying")
+	return cmd
+}
+
+// deployment is everything `up` decided before touching AWS.
+type deployment struct {
+	stackRef
+	model   catalog.Model
+	profile catalog.GPUProfile
+	catalog *catalog.Catalog
+	// configChanged is set when the flags changed the stack's config.
+	configChanged bool
+}
+
+func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
+
+// prepare reads the config and applies the flags to the stack, creating it
+// when it is new.
+func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (deployment, error) {
+	var d deployment
+	var err error
+	if o.budget {
+		if o.model != "" && o.model != budgetModel {
+			return d, errors.New("--budget selects its own model: give --budget or --model, not both")
+		}
+		o.model = budgetModel
+	}
+	if d.path, err = config.DefaultPath(); err != nil {
+		return d, err
+	}
+	if d.cfg, err = config.Load(d.path); err != nil {
+		return d, err
+	}
+	d.name = env.stackName(o.stack)
+	before, known := d.cfg.Stacks[d.name]
+	s := before
+	if !known {
+		s = config.Defaults()
+		fmt.Fprintf(out, "New stack %q, with the default settings.\n", d.name)
+	}
+	if o.model != "" {
+		s.Model = o.model
+	}
+	if o.fallback != "" {
+		s.Fallback = o.fallback
+		if o.fallback == config.FallbackOff && s.ColdPolicy == config.ColdFallback {
+			s.ColdPolicy = config.ColdWait
+			fmt.Fprintln(out, "Without a fallback, requests wait for the GPU (cold_policy: wait).")
+		}
+	}
+	d.cfg.Stacks[d.name] = s
+	if err := d.cfg.Validate(); err != nil {
+		return d, err
+	}
+	d.configChanged = !known || !reflect.DeepEqual(before, s)
+	if d.stack, err = env.current(d.cfg, d.name); err != nil {
+		return d, err
+	}
+	if d.stack.Mode != config.ModeSolo {
+		return d, fmt.Errorf("stack %q has mode %s: only solo stacks can be brought up so far", d.name, d.stack.Mode)
+	}
+	if d.home, err = env.home(); err != nil {
+		return d, fmt.Errorf("find home directory: %w", err)
+	}
+	d.dir = tf.StackDir(d.home, d.name)
+
+	if d.catalog, err = load(); err != nil {
+		return d, err
+	}
+	if d.model, err = findModel(load, d.stack.Model); err != nil {
+		return d, fmt.Errorf("stack %q: %w", d.name, err)
+	}
+	if !d.model.Enabled() {
+		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
+	}
+	if d.stack.Fallback != config.FallbackOff {
+		if _, ok := d.catalog.Fallbacks[d.stack.Fallback]; !ok {
+			return d, fmt.Errorf("fallback %q is not in the catalog: use %s or off", d.stack.Fallback,
+				strings.Join(slices.Sorted(maps.Keys(d.catalog.Fallbacks)), ", "))
+		}
+	}
+	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
+	return d, nil
+}
+
+// vars are the Terraform inputs of the deployment. The /32 rule is not one of
+// them: the CLI and the gateway own it.
+func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.Vars {
+	m := d.model
+	// vllm.args is everything after `vllm serve` but --host and --port.
+	args := []string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/",
+		"--served-model-name", servedName(m)}
+	if servedName(m) != m.ID {
+		args = append(args, m.ID)
+	}
+	return tf.Vars{
+		Stack:           d.name,
+		Region:          d.stack.Region,
+		VramlessVersion: releaseVersion(),
+		GPUProfile:      m.GPUProfile,
+		InstanceTypes:   d.profile.InstanceTypes,
+		RootGB:          d.profile.RootGB,
+		ModelRepo:       m.HFRepo,
+		ModelRevision:   m.Revision,
+		ServedName:      servedName(m),
+		VLLMImage:       m.VLLMImage,
+		VLLMArgs:        append(args, m.VLLMArgs...),
+		AgentSHA256:     agentSHA,
+		IdleTimeout:     d.stack.IdleTimeout.String(),
+		MaxUptime:       d.stack.MaxUptime.String(),
+		CreateBucket:    createBucket,
+	}
+}
+
+// mirrorMarker is the object written once a model's weights are all mirrored.
+func mirrorMarker(m catalog.Model) string {
+	return "models/" + m.HFRepo + "/" + m.Revision + ".complete"
+}
+
+// accountFile records which account a stack's Terraform state belongs to.
+const accountFile = "account"
+
+// checkSameTarget refuses to plan a stack over the state of another region or
+// account: Terraform would lose track of what it created there.
+func checkSameTarget(d deployment, account string) error {
+	deployed, hasState, err := tf.Deployed(d.dir)
+	if err != nil || !hasState {
+		return err
+	}
+	if deployed.Region != "" && deployed.Region != d.stack.Region {
+		return fmt.Errorf("stack %q is deployed in %s, not %s: run `VRAMLESS_REGION=%s vramless down --remove` first",
+			d.name, deployed.Region, d.stack.Region, deployed.Region)
+	}
+	old, err := os.ReadFile(filepath.Join(d.dir, accountFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if was := strings.TrimSpace(string(old)); was != account {
+		return fmt.Errorf("stack %q is deployed in the AWS account ********%s, and these credentials belong to another one: switch back with AWS_PROFILE, or run `vramless down --remove` with that account first",
+			d.name, was[max(len(was)-4, 0):])
+	}
+	return nil
+}
+
+func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env cloudEnv, o upOptions) error {
+	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	env.timing = env.timing.withDefaults()
+	d, err := prepare(load, env, o, out)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", d.name, d.stack.Region, d.model.ID)
+
+	// What can be checked on this machine comes before anything in AWS.
+	services := env.services(d.home)
+	var opencodePath string
+	if !o.dryRun {
+		if !services.Supported() {
+			return service.ErrUnsupported
+		}
+		if !o.noCode {
+			if opencodePath, err = checkOpencode(ctx, env.opencodeEnv); err != nil {
+				return err
+			}
+		}
+	}
+	agentData, _, agentErr := env.agentBinary()
+	if agentErr != nil && !o.dryRun {
+		return agentErr
+	}
+
+	clients, err := env.aws(ctx, d.stack.Region)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "Checking the account:")
+	account, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
+		InstanceTypes: d.profile.InstanceTypes, GPU: d.gpu(), Service: !o.dryRun,
+	})
+	if err := reportChecks(out, checks); err != nil {
+		return err
+	}
+	if err := checkSameTarget(d, account); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(out, "\nPlanning the AWS setup (terraform plan)...")
+	runner, err := env.terraform(ctx, d.home, d.name, out)
+	if err != nil {
+		return err
+	}
+	resources, err := runner.Resources(ctx)
+	if err != nil {
+		return err
+	}
+	bucket := awsx.Bucket{S3: clients.S3, Name: awsx.BucketName(account, d.stack.Region), Account: account}
+	exists, err := bucket.Exists(ctx)
+	if err != nil {
+		return err
+	}
+	// A bucket this stack made stays in its state; one that is there already,
+	// from another stack or kept by `down --remove`, is only used.
+	inState := slices.ContainsFunc(resources, func(a string) bool { return strings.HasPrefix(a, "aws_s3_bucket.models") })
+	agentSHA := ""
+	if agentErr == nil {
+		agentSHA = awsx.SHA256(agentData)
+	}
+	plan, err := runner.Plan(ctx, d.vars(bucket.Name, inState || !exists, agentSHA))
+	if err != nil {
+		return fmt.Errorf("%w (Terraform's output is in %s)", err, tf.LogPath(d.dir))
+	}
+
+	groupName := awsx.GroupName(d.name)
+	running := false
+	group, err := awsx.DescribeGroup(ctx, clients.ASG, groupName)
+	switch {
+	case err == nil:
+		running = group.Desired > 0 && len(group.Live()) > 0
+	case !errors.Is(err, awsx.ErrNotFound):
+		return err
+	}
+	mirrored := false
+	if exists {
+		if mirrored, err = bucket.Has(ctx, mirrorMarker(d.model)); err != nil {
+			return err
+		}
+	}
+
+	printPlan(out, plan)
+	printCost(out, d, mirrored)
+
+	if o.dryRun {
+		printSteps(out, d, mirrored, services, o.noCode)
+		if agentErr != nil {
+			fmt.Fprintf(out, "\nNote: %v\n", agentErr)
+		}
+		fmt.Fprintln(out, "\nDry run: nothing was created, started or changed in AWS.")
+		return nil
+	}
+
+	// A GPU that already runs what is wanted costs nothing more to use.
+	if plan.Changes() || !running {
+		question := "Start the instance?"
+		if plan.Changes() {
+			question = "Create this and start the instance?"
+		}
+		fmt.Fprintln(out)
+		if err := env.confirm(cmd.InOrStdin(), out, o.yes, question); err != nil {
+			return err
+		}
+	}
+	if d.configChanged {
+		if err := config.Save(d.path, d.cfg); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Saved %s\n", d.path)
+	}
+
+	// The gateway would wake the GPU under our feet while it is replaced.
+	mirrorFirst := d.gpu() && !mirrored
+	if mirrorFirst || (running && plan.Changes()) {
+		if err := services.Remove(ctx, d.name); err != nil {
+			return err
+		}
+	}
+
+	key, created, err := awsx.EnsureAPIKey(ctx, clients.SSM, d.name, releaseVersion())
+	if err != nil {
+		return err
+	}
+	if created {
+		fmt.Fprintf(out, "Made an API key, stored in SSM as %s\n", awsx.APIKeyParam(d.name))
+	}
+
+	if plan.Changes() {
+		fmt.Fprintln(out, "Creating the AWS setup (terraform apply); this takes a few minutes...")
+		if err := os.WriteFile(filepath.Join(d.dir, accountFile), []byte(account+"\n"), 0o600); err != nil {
+			return err
+		}
+		if err := runner.Apply(ctx); err != nil {
+			return fmt.Errorf("%w (Terraform's output is in %s; run `vramless up` again, or `vramless down --remove` to undo)", err, tf.LogPath(d.dir))
+		}
+		fmt.Fprintln(out, "AWS setup is up to date.")
+	}
+
+	tags := awsx.Tags(d.name, releaseVersion())
+	tagging := url.Values{}
+	for k, v := range tags {
+		tagging.Set(k, v)
+	}
+	agentKey := "agent/" + releaseVersion() + "/vramless-agent"
+	uploaded, err := bucket.Upload(ctx, agentKey, agentData, tagging.Encode())
+	if err != nil {
+		return err
+	}
+	if uploaded {
+		fmt.Fprintf(out, "Uploaded the agent to s3://%s/%s\n", bucket.Name, agentKey)
+	}
+
+	sg, err := awsx.SecurityGroup(ctx, clients.EC2, d.name)
+	if err != nil {
+		return err
+	}
+	ip, err := env.publicIP(ctx)
+	if err != nil {
+		return err
+	}
+	changed, err := awsx.AllowOnly(ctx, clients.EC2, sg, ip, tags)
+	if err != nil {
+		return err
+	}
+	if changed {
+		fmt.Fprintf(out, "Port 443 is open to %s/32 only.\n", ip)
+	}
+
+	if err := replaceOutdated(ctx, out, env, clients, groupName); err != nil {
+		return err
+	}
+	if mirrorFirst {
+		if err := mirrorWeights(ctx, out, env, clients, bucket, d); err != nil {
+			return err
+		}
+	}
+
+	fmt.Fprintln(out, "\nConnecting opencode...")
+	if err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, false, out, errOut); err != nil {
+		if !o.noCode {
+			return err
+		}
+		fmt.Fprintf(errOut, "warning: opencode's config was not changed: %v\n", err)
+	}
+	if err := startGateway(ctx, out, env, services, d); err != nil {
+		return err
+	}
+	if err := wakeAndWait(ctx, out, env, clients, d); err != nil {
+		return err
+	}
+
+	if o.noCode {
+		printClientSetup(out, d)
+		return nil
+	}
+	fmt.Fprintln(out, "\nOpening opencode...")
+	environ, err := opencodeEnviron(env.environ(), key, "vramless/"+servedName(d.model))
+	if err != nil {
+		fmt.Fprintf(errOut, "warning: %v\n", err)
+	}
+	// --standalone: a private server, which gets this environment. The
+	// background service keeps the one it was started with.
+	if err := env.launch(ctx, opencodePath, []string{"--standalone"}, environ, cmd.InOrStdin(), out, errOut); err != nil {
+		return fmt.Errorf("opencode: %w", err)
+	}
+	fmt.Fprintf(out, "\nThe GPU turns itself off after %s without a request; `vramless down` turns it off now.\n", d.stack.IdleTimeout)
+	return nil
+}
+
+// checkOpencode returns the path of an opencode `up` can open.
+func checkOpencode(ctx context.Context, env opencodeEnv) (string, error) {
+	v, err := opencode.DetectVersion(ctx, env.look, env.run)
+	if errors.Is(err, opencode.ErrNotInstalled) {
+		return "", fmt.Errorf("%w: install opencode %d.x (https://opencode.ai/docs), or use --no-code", err, opencode.SupportedMajor)
+	}
+	if err != nil {
+		return "", fmt.Errorf("find the opencode version: %w", err)
+	}
+	if err := v.Check(); err != nil {
+		return "", fmt.Errorf("%w; install opencode %d.x, or use --no-code", err, opencode.SupportedMajor)
+	}
+	return env.look("opencode")
+}
+
+// opencodeEnviron is environ with the API key and the model for one opencode
+// process. The model goes in its inline config, which wins over its files and
+// changes none of them.
+func opencodeEnviron(environ []string, key, model string) ([]string, error) {
+	var out []string
+	inline, existing := map[string]any{}, ""
+	for _, kv := range environ {
+		switch name, value, _ := strings.Cut(kv, "="); name {
+		case envAPIKey:
+		case envOpencodeConfig:
+			existing = value
+		default:
+			out = append(out, kv)
+		}
+	}
+	var warning error
+	if existing != "" && json.Unmarshal([]byte(existing), &inline) != nil {
+		// Theirs is left as it is; only the model selection is lost.
+		return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+existing),
+			fmt.Errorf("%s isn't plain JSON, so the model isn't selected: pick %s in opencode with /models", envOpencodeConfig, model)
+	}
+	if inline == nil {
+		inline = map[string]any{}
+	}
+	inline["model"] = model
+	data, err := json.Marshal(inline)
+	if err != nil {
+		return nil, fmt.Errorf("opencode config: %w", err)
+	}
+	return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+string(data)), warning
+}
+
+func reportChecks(out io.Writer, checks []awsx.Check) error {
+	failed := 0
+	for _, c := range checks {
+		switch {
+		case c.Problem == "":
+			fmt.Fprintf(out, "  ok    %s: %s\n", c.Name, c.Detail)
+		case c.Warning:
+			fmt.Fprintf(out, "  warn  %s: %s\n        %s\n", c.Name, c.Problem, c.Fix)
+		default:
+			failed++
+			fmt.Fprintf(out, "  FAIL  %s: %s\n        Fix: %s\n", c.Name, c.Problem, c.Fix)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d check(s) failed; fix them and run `vramless up` again", failed)
+	}
+	return nil
+}
+
+func printPlan(out io.Writer, p tf.Plan) {
+	if !p.Changes() {
+		fmt.Fprintln(out, "The AWS setup is already there; nothing to create.")
+		return
+	}
+	fmt.Fprintf(out, "Plan: %d to create, %d to change, %d to delete\n", len(p.Create), len(p.Update), len(p.Delete))
+	for _, group := range []struct {
+		sign      string
+		addresses []string
+	}{{"+", p.Create}, {"~", p.Update}, {"-", p.Delete}} {
+		for _, a := range slices.Sorted(slices.Values(group.addresses)) {
+			fmt.Fprintf(out, "  %s %s\n", group.sign, a)
+		}
+	}
+}
+
+// printCost says what AWS bills, without prices: none are measured yet.
+func printCost(out io.Writer, d deployment, mirrored bool) {
+	fmt.Fprintf(out, "\nAWS bills your account:\n")
+	fmt.Fprintf(out, "  while the instance runs:  a Spot %s, its public IPv4 address and its %d GiB disk\n",
+		strings.Join(d.profile.InstanceTypes, " or "), d.profile.RootGB)
+	fmt.Fprintf(out, "  while it is off:          the model weights in S3, CloudWatch logs and SSM parameters\n")
+	fmt.Fprintf(out, "It turns itself off after %s without a request, and after %s at the latest.\n",
+		d.stack.IdleTimeout, d.stack.MaxUptime)
+	if !mirrored {
+		fmt.Fprintf(out, "The first start copies %s from Hugging Face into your bucket.\n", d.model.HFRepo)
+	}
+	if d.stack.Fallback != config.FallbackOff {
+		fmt.Fprintln(out, "There is no Bedrock fallback yet: while the GPU is off, requests wait or get 503, as cold_policy says.")
+	}
+}
+
+func printSteps(out io.Writer, d deployment, mirrored bool, services service.Manager, noCode bool) {
+	steps := []string{
+		"make the API key in SSM, if it has none",
+		"terraform apply",
+		"upload vramless-agent to the models bucket",
+		"open port 443 to this machine's public address only",
+	}
+	if d.gpu() && !mirrored {
+		steps = append(steps, "copy the model's weights into the bucket on a short-lived CPU instance")
+	}
+	steps = append(steps, "add the vramless provider to opencode's config")
+	if services.Supported() {
+		steps = append(steps, "install and start the gateway ("+services.Path(d.name)+")")
+	} else {
+		steps = append(steps, "install the gateway as a user service (not possible on this system)")
+	}
+	steps = append(steps, "wake the instance and wait for the model")
+	if !noCode {
+		steps = append(steps, "open opencode")
+	}
+	fmt.Fprintln(out, "\nSteps:")
+	for i, s := range steps {
+		fmt.Fprintf(out, "  %d. %s\n", i+1, s)
+	}
+}
+
+// replaceOutdated turns off an instance made from an older launch template,
+// so that the wake starts one with the current settings.
+func replaceOutdated(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, name string) error {
+	g, err := awsx.DescribeGroup(ctx, clients.ASG, name)
+	if err != nil {
+		return err
+	}
+	outdated := slices.ContainsFunc(g.Live(), func(i awsx.Instance) bool { return i.TemplateVersion != g.TemplateVersion })
+	if !outdated {
+		return nil
+	}
+	fmt.Fprintln(out, "The running instance has the old settings; turning it off first...")
+	return turnOff(ctx, env, clients, name)
+}
+
+// turnOff sets the group to 0 and waits until no instance is starting or
+// serving.
+func turnOff(ctx context.Context, env cloudEnv, clients *awsx.Clients, name string) error {
+	if err := awsx.SetDesired(ctx, clients.ASG, name, 0); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, env.timing.boot)
+	defer cancel()
+	for {
+		g, err := awsx.DescribeGroup(ctx, clients.ASG, name)
+		if err != nil {
+			return err
+		}
+		if len(g.Live()) == 0 {
+			return nil
+		}
+		if err := sleep(ctx, env.timing.step); err != nil {
+			return fmt.Errorf("waiting for %s to stop: %w", name, err)
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// mirrorWeights fills the bucket on a CPU instance from the same group and
+// launch template, so that no GPU time goes into a download. The group gets
+// its own instance types back, and is at 0, however this ends.
+func mirrorWeights(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, bucket awsx.Bucket, d deployment) (err error) {
+	name := awsx.GroupName(d.name)
+	cpu, ok := d.catalog.GPUProfiles[cpuProfile]
+	if !ok {
+		return errors.New("the catalog has no cpu profile to mirror the weights on")
+	}
+	fmt.Fprintf(out, "Copying %s into the bucket on a CPU instance (%s)...\n", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))
+	if err := turnOff(ctx, env, clients, name); err != nil {
+		return err
+	}
+	group, err := awsx.DescribeGroup(ctx, clients.ASG, name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Also after Ctrl-C: nothing may stay on.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		off := awsx.SetDesired(cleanup, clients.ASG, name, 0)
+		restore := awsx.SetInstanceTypes(cleanup, clients.ASG, group, group.InstanceTypes)
+		if cleanupErr := errors.Join(off, restore); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("%w; run `vramless down`, then `vramless up` again", cleanupErr))
+		}
+	}()
+	if err := awsx.SetInstanceTypes(ctx, clients.ASG, group, cpu.InstanceTypes); err != nil {
+		return err
+	}
+	if err := awsx.SetDesired(ctx, clients.ASG, name, 1); err != nil {
+		return err
+	}
+	deadline, cancel := context.WithTimeout(ctx, env.timing.mirror)
+	defer cancel()
+	// The agent says how far the copy has got; without it the wait still
+	// works, with no bar.
+	src, srcErr := asg.New(asg.Config{
+		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
+		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	bar := newWeightsBar(out, env.now)
+	defer bar.finish()
+	start, noCapacity := env.now(), false
+	for polls := 0; ; polls++ {
+		done, err := bucket.Has(deadline, mirrorMarker(d.model))
+		if err != nil {
+			return err
+		}
+		if done {
+			bar.finish()
+			fmt.Fprintln(out, "The weights are in the bucket.")
+			return nil
+		}
+		if srcErr == nil {
+			if st, err := src.Poll(deadline); err == nil {
+				for _, i := range st.Instances {
+					if i.Health != nil && i.Health.Mirror != nil {
+						bar.update(*i.Health.Mirror)
+					}
+				}
+			}
+		}
+		g, err := awsx.DescribeGroup(deadline, clients.ASG, name)
+		if err != nil {
+			return err
+		}
+		if g.Desired == 0 && polls > 2 {
+			return errors.New("the instance turned itself off before the weights were copied: see `vramless logs`")
+		}
+		if len(g.Live()) == 0 && !noCapacity {
+			if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
+				noCapacity = true
+				bar.finish()
+				fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
+			}
+		}
+		if err := sleep(deadline, env.timing.step); err != nil {
+			return fmt.Errorf("copy the weights: %w; see `vramless logs`, and run `vramless up` again to resume", err)
+		}
+	}
+}
+
+// startGateway installs the gateway as a user service and waits until it
+// answers.
+func startGateway(ctx context.Context, out io.Writer, env cloudEnv, services service.Manager, d deployment) error {
+	exe, err := env.executable()
+	if err != nil {
+		return fmt.Errorf("find the vramless binary: %w", err)
+	}
+	spec := service.Spec{
+		Stack:      d.name,
+		Executable: exe,
+		Env:        serviceEnv(env, d),
+		LogPath:    gatewayLog(d.dir),
+	}
+	if err := services.Install(ctx, spec); err != nil {
+		return fmt.Errorf("install the gateway: %w", err)
+	}
+	baseURL := gatewayBaseURL(d.stack.Gateway.Listen)
+	deadline, cancel := context.WithTimeout(ctx, env.timing.gateway)
+	defer cancel()
+	for {
+		name, err := env.gatewayStack(deadline, baseURL)
+		if err == nil && name == d.name && services.Running(deadline, d.name) {
+			fmt.Fprintf(out, "The gateway runs on %s\n", baseURL)
+			return nil
+		}
+		if err := sleep(deadline, min(env.timing.step, 500*time.Millisecond)); err != nil {
+			return fmt.Errorf("the gateway did not come up on %s; see `vramless logs`, and check that nothing else listens there", baseURL)
+		}
+	}
+}
+
+func gatewayLog(dir string) string { return filepath.Join(dir, "gateway.log") }
+
+// serviceEnv is what the gateway service needs from this shell: which stack,
+// and which AWS profile. Never a key.
+func serviceEnv(env cloudEnv, d deployment) map[string]string {
+	out := map[string]string{config.EnvStack: d.name}
+	for _, k := range []string{
+		config.EnvRegion, "AWS_PROFILE", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CA_BUNDLE",
+		"PATH", // for a credential_process in the AWS profile
+		"HTTPS_PROXY", "NO_PROXY",
+	} {
+		// A proxy URL with credentials in it stays out of the file.
+		if v := env.getenv(k); v != "" && !strings.Contains(v, "@") {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// wakeAndWait sets the group to 1 and follows the boot until the model
+// answers.
+func wakeAndWait(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	src, err := asg.New(asg.Config{
+		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
+		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
+		Logger: slog.New(slog.DiscardHandler), // the steps are printed instead
+	})
+	if err != nil {
+		return err
+	}
+	// A GPU that is up already needs no wake.
+	if st, err := src.Poll(ctx); err == nil && st.State == wake.Ready {
+		fmt.Fprintln(out, "The model is ready.")
+		return nil
+	}
+	if err := src.Wake(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "\nWaking the instance. The first start takes longest: the image and the weights are downloaded.")
+
+	start := env.now()
+	since := func() time.Duration { return env.now().Sub(start).Round(time.Second) }
+	deadline, cancel := context.WithTimeout(ctx, env.timing.boot)
+	defer cancel()
+	seen := map[string]bool{}
+	bar := newWeightsBar(out, env.now)
+	defer bar.finish()
+	step := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			bar.finish()
+			fmt.Fprintf(out, "  %-7s %s\n", since(), name)
+		}
+	}
+	failures, noCapacity := 0, false
+	for {
+		st, err := src.Poll(deadline)
+		if err != nil {
+			if failures++; failures >= 10 {
+				return fmt.Errorf("follow the boot: %w", err)
+			}
+		} else {
+			failures = 0
+			for _, i := range st.Instances {
+				step(fmt.Sprintf("instance %s launched (%s, %s)", i.ID, i.Type, i.AZ))
+				if h := i.Health; h != nil {
+					step("agent running")
+					if h.Boot.Image != nil {
+						step("vLLM image pulled")
+					}
+					if h.Mirror != nil {
+						bar.update(*h.Mirror)
+					}
+					if h.Boot.Weights != nil {
+						step("weights in S3")
+					}
+				}
+			}
+			switch {
+			case st.State == wake.Ready:
+				step("model ready")
+				return nil
+			case st.State == wake.Cold:
+				return errors.New("the instance turned itself off while starting: see `vramless logs`")
+			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(start) > time.Minute:
+				if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
+					noCapacity = true
+					fmt.Fprintf(out, "  AWS can't start an instance yet, and keeps trying: %s\n", msg)
+				}
+			}
+		}
+		if err := sleep(deadline, env.timing.fast); err != nil {
+			if ctx.Err() != nil {
+				return errors.New("stopped waiting; the instance keeps starting: `vramless status` follows it, `vramless down` turns it off")
+			}
+			return fmt.Errorf("the model wasn't ready within %s: see `vramless logs`; `vramless down` turns the instance off", env.timing.boot)
+		}
+	}
+}
+
+// lastFailure is why the group last failed to launch an instance, since then.
+func lastFailure(ctx context.Context, clients *awsx.Clients, stack string, since time.Time) string {
+	acts, err := awsx.Activities(ctx, clients.ASG, awsx.GroupName(stack))
+	if err != nil {
+		return ""
+	}
+	for _, a := range acts {
+		if a.Status == "Failed" && a.Start.After(since.Add(-time.Minute)) {
+			return a.Message
+		}
+	}
+	return ""
+}
+
+func printClientSetup(out io.Writer, d deployment) {
+	fmt.Fprintf(out, "\nReady. Point any OpenAI-compatible client at:\n  base URL  %s\n  model     %s\n",
+		gatewayBaseURL(d.stack.Gateway.Listen), servedName(d.model))
+	fmt.Fprintf(out, "Its API key is in SSM. To put it in this shell:\n  export %s=$(aws ssm get-parameter --region %s --name %s --with-decryption --query Parameter.Value --output text)\n",
+		envAPIKey, d.stack.Region, awsx.APIKeyParam(d.name))
+}
+
+// gatewayStack asks the gateway at baseURL which stack it serves.
+func gatewayStack(ctx context.Context, baseURL string) (string, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	u.Path = "/healthz"
+	host, _, err := net.SplitHostPort(u.Host)
+	if err != nil || host == "" {
+		return "", fmt.Errorf("gateway address %q", u.Host)
+	}
+	var body struct {
+		Stack string `json:"stack"`
+	}
+	if err := getJSON(ctx, u.String(), &body); err != nil {
+		return "", err
+	}
+	return body.Stack, nil
+}

@@ -217,6 +217,17 @@ func (s *SQLite) AddUptime(ctx context.Context, u Uptime) error {
 	return nil
 }
 
+// EndUptime implements Store.
+func (s *SQLite) EndUptime(ctx context.Context, stack, instanceID string, end time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE uptime SET "end" = MAX(start, ?) WHERE stack = ? AND instance_id = ? AND "end" IS NULL`,
+		end.UnixMilli(), stack, instanceID)
+	if err != nil {
+		return fmt.Errorf("meter: end uptime: %w", err)
+	}
+	return nil
+}
+
 // Uptimes implements Store.
 func (s *SQLite) Uptimes(ctx context.Context, f Filter) ([]Uptime, error) {
 	var conds []string

@@ -1,0 +1,252 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"debug/elf"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"golang.org/x/term"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/service"
+	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/internal/version"
+)
+
+// cloudEnv is what the commands that reach AWS, opencode and the service
+// manager use; the real one in the binary, fakes in tests.
+type cloudEnv struct {
+	opencodeEnv
+
+	goos       string
+	uid        int
+	executable func() (string, error)
+	environ    func() []string
+
+	// aws builds the clients of a region.
+	aws func(ctx context.Context, region string) (*awsx.Clients, error)
+	// terraform installs Terraform if needed and opens the stack's directory.
+	terraform func(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error)
+	// serviceRun runs launchctl or systemctl.
+	serviceRun service.RunFunc
+	publicIP   func(ctx context.Context) (netip.Addr, error)
+	// gatewayStack asks the gateway at baseURL which stack it serves.
+	gatewayStack func(ctx context.Context, baseURL string) (string, error)
+	// launch runs a program attached to the terminal, with env as its whole
+	// environment.
+	launch func(ctx context.Context, path string, args, env []string, in io.Reader, out, errOut io.Writer) error
+	// terminal reports whether the command can ask its user a question.
+	terminal func(io.Reader) bool
+
+	// agentPort and timing are changed by tests; zero means the defaults.
+	agentPort int
+	timing    timing
+}
+
+func realCloudEnv() cloudEnv {
+	return cloudEnv{
+		opencodeEnv: realOpencodeEnv(),
+		goos:        runtime.GOOS,
+		uid:         os.Getuid(),
+		executable:  os.Executable,
+		environ:     os.Environ,
+		aws:         awsx.Load,
+		terraform:   openTerraform,
+		serviceRun:  service.Exec,
+		publicIP: func(ctx context.Context) (netip.Addr, error) {
+			return awsx.PublicIP(ctx, http.DefaultClient, awsx.CheckIPURL)
+		},
+		gatewayStack: gatewayStack,
+		launch:       launchAttached,
+		terminal: func(r io.Reader) bool {
+			f, ok := r.(*os.File)
+			return ok && term.IsTerminal(int(f.Fd()))
+		},
+	}
+}
+
+func openTerraform(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error) {
+	bin, err := tf.Install(ctx, tf.BinDir(home), out)
+	if err != nil {
+		return nil, err
+	}
+	return tf.Open(ctx, tf.Options{Exec: bin, Dir: tf.StackDir(home, stack)})
+}
+
+// launchAttached runs the program until it exits. Ctrl-C belongs to it: this
+// process catches the signal and ignores it meanwhile.
+func launchAttached(ctx context.Context, path string, args, env []string, in io.Reader, out, errOut io.Writer) error {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	defer signal.Stop(interrupts)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), path, args...)
+	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, in, out, errOut
+	return cmd.Run()
+}
+
+func (e cloudEnv) services(home string) service.Manager {
+	return service.Manager{GOOS: e.goos, Home: home, ConfigHome: e.getenv("XDG_CONFIG_HOME"), UID: e.uid, Run: e.serviceRun}
+}
+
+// stackRef is the stack a command works on.
+type stackRef struct {
+	name  string
+	stack config.Stack // with VRAMLESS_REGION applied
+	cfg   *config.Config
+	path  string // the config file
+	home  string
+	dir   string // ~/.vramless/stacks/<name>
+}
+
+// stackName is --stack, else VRAMLESS_STACK, else "dev".
+func (e cloudEnv) stackName(flag string) string {
+	switch {
+	case flag != "":
+		return flag
+	case e.getenv(config.EnvStack) != "":
+		return e.getenv(config.EnvStack)
+	}
+	return config.DefaultStackName
+}
+
+// current applies VRAMLESS_REGION to the named stack.
+func (e cloudEnv) current(cfg *config.Config, name string) (config.Stack, error) {
+	_, s, err := cfg.Current(func(k string) string {
+		if k == config.EnvStack {
+			return name
+		}
+		return e.getenv(k)
+	})
+	return s, err
+}
+
+// loadStack reads the config and the stack --stack or VRAMLESS_STACK names.
+// A stack that is deployed is looked for in the region it was deployed to,
+// unless VRAMLESS_REGION says otherwise.
+func (e cloudEnv) loadStack(flag string) (stackRef, error) {
+	var r stackRef
+	var err error
+	if r.path, err = config.DefaultPath(); err != nil {
+		return r, err
+	}
+	if r.cfg, err = config.Load(r.path); err != nil {
+		return r, err
+	}
+	if r.home, err = e.home(); err != nil {
+		return r, fmt.Errorf("find home directory: %w", err)
+	}
+	r.name = e.stackName(flag)
+	if r.stack, err = e.current(r.cfg, r.name); err != nil {
+		return r, err
+	}
+	r.dir = tf.StackDir(r.home, r.name)
+	deployed, _, err := tf.Deployed(r.dir)
+	if err != nil {
+		return r, err
+	}
+	if deployed.Region != "" && e.getenv(config.EnvRegion) == "" {
+		r.stack.Region = deployed.Region
+	}
+	return r, nil
+}
+
+// confirm asks a yes/no question before something billed or destructive.
+// --yes answers it; without a terminal nothing is asked and the flag is named.
+func (e cloudEnv) confirm(in io.Reader, out io.Writer, yes bool, question string) error {
+	if yes {
+		return nil
+	}
+	if !e.terminal(in) {
+		return errors.New("this needs a confirmation and there is no terminal to ask on: pass --yes")
+	}
+	fmt.Fprintf(out, "%s [y/N] ", question)
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read the answer: %w", err)
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return nil
+	}
+	return errors.New("cancelled; nothing was changed")
+}
+
+var notInTag = regexp.MustCompile(`[^A-Za-z0-9._+-]+`)
+
+// releaseVersion is this binary's version as it goes into the vramless:version
+// tag and the agent's object key.
+func releaseVersion() string {
+	v := notInTag.ReplaceAllString(version.Get().Version, "-")
+	if len(v) > 128 {
+		v = v[:128]
+	}
+	return v
+}
+
+// envAgentBinary points at the agent to upload, for builds laid out otherwise.
+const envAgentBinary = "VRAMLESS_AGENT_BINARY"
+
+// agentBinary reads the linux/amd64 vramless-agent that goes with this binary:
+// $VRAMLESS_AGENT_BINARY, else next to vramless (`make build` puts it in
+// bin/linux-amd64/).
+func (e cloudEnv) agentBinary() (data []byte, path string, err error) {
+	var candidates []string
+	if p := e.getenv(envAgentBinary); p != "" {
+		candidates = []string{p}
+	} else {
+		exe, err := e.executable()
+		if err != nil {
+			return nil, "", fmt.Errorf("find the vramless binary: %w", err)
+		}
+		dir := filepath.Dir(exe)
+		candidates = []string{filepath.Join(dir, "linux-amd64", "vramless-agent"), filepath.Join(dir, "vramless-agent-linux-amd64")}
+	}
+	for _, path = range candidates {
+		data, err = os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("read the agent: %w", err)
+		}
+		f, err := elf.Open(path)
+		if err != nil || f.Machine != elf.EM_X86_64 {
+			return nil, "", fmt.Errorf("%s is not a linux/amd64 binary; build it with `make agent`", path)
+		}
+		return data, path, f.Close()
+	}
+	return nil, "", fmt.Errorf("the agent binary is missing (looked for %s): build it with `make agent`, or set %s",
+		strings.Join(candidates, " and "), envAgentBinary)
+}
+
+// getJSON decodes the answer of a GET into v.
+func getJSON(ctx context.Context, url string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(v)
+}

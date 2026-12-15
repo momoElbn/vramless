@@ -1,0 +1,16 @@
+# Written by `vramless up`; `vramless down` removes it.
+[Unit]
+Description=Vramless gateway of stack dev
+
+[Service]
+ExecStart="/home/a b/bin/vram$$less" serve
+Environment="AWS_PROFILE=me & \"you\" <100%%>"
+Environment="PATH=/usr/local/bin:/usr/bin"
+Environment="VRAMLESS_STACK=dev"
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/a b/.vramless/stacks/dev/gateway.log
+StandardError=append:/home/a b/.vramless/stacks/dev/gateway.log
+
+[Install]
+WantedBy=default.target

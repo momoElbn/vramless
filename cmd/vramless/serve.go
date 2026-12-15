@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 
 	"github.com/momoElbn/vramless/internal/api"
 	"github.com/momoElbn/vramless/internal/auth"
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -24,6 +27,7 @@ import (
 	"github.com/momoElbn/vramless/internal/telemetry"
 	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
+	"github.com/momoElbn/vramless/internal/wake/asg"
 )
 
 // envAPIKey holds the stack's API key: clients must send it, and the
@@ -37,34 +41,45 @@ const shutdownGrace = 5 * time.Second
 // the binary.
 type listenFunc func(ctx context.Context, network, addr string) (net.Listener, error)
 
-func newServeCmd(load catalogLoader, listen listenFunc) *cobra.Command {
+func newServeCmd(load catalogLoader, listen listenFunc, env cloudEnv) *cobra.Command {
 	var backendURL, certSHA256 string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the OpenAI-compatible gateway in the foreground",
 		Long: `Run the OpenAI-compatible gateway in the foreground, on the current stack's
 gateway.listen address (127.0.0.1:4141 by default). Ctrl-C stops it.
+"vramless up" runs it for you as a user service.
 
-VRAMLESS_API_KEY must be set. Every /v1/* request must send it as
-"Authorization: Bearer <key>", and the gateway sends it to the backend.
+Every /v1/* request must send the stack's API key as
+"Authorization: Bearer <key>", and the gateway sends it to the backend. The key
+is VRAMLESS_API_KEY, or else the one in SSM.
 
-For now the gateway forwards requests to --backend-url, any
-OpenAI-compatible base URL such as http://127.0.0.1:8000/v1 for a local
-vLLM, which it treats as always ready: there is no GPU to wake (Phase 8)
-and no Bedrock fallback (Phase 10) yet. --backend-cert-sha256 pins the
-backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
+The gateway serves the stack that "vramless up" deployed: it wakes the GPU when
+a request arrives, follows it, and keeps its security group open to this
+machine's public address. It needs AWS credentials.
+
+With --backend-url it forwards to that OpenAI-compatible base URL instead, such
+as http://127.0.0.1:8000/v1 for a local vLLM, which it treats as always ready.
+No AWS is used and VRAMLESS_API_KEY must be set. --backend-cert-sha256 pins
+that backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
 instead of checking it against CAs.
 
+There is no Bedrock fallback yet.
+
 Every completion request is recorded in ~/.vramless/usage.db (see
-"vramless cost"). Logs are JSON lines on stderr. GET /metrics serves
-Prometheus metrics, without the key. Set telemetry.otlp_endpoint in the
-config (an OTLP/HTTP base URL, such as http://127.0.0.1:4318) to export one
-trace span per request.`,
+"vramless cost"). Logs are JSON lines on stderr. GET /healthz and GET /metrics
+(Prometheus) need no key. Set telemetry.otlp_endpoint in the config (an
+OTLP/HTTP base URL, such as http://127.0.0.1:4318) to export one trace span per
+request.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			key := os.Getenv(envAPIKey)
-			clientAuth, err := auth.NewSolo(key)
-			if err != nil {
+			local := backendURL != ""
+			switch {
+			case certSHA256 != "" && !local:
+				return errors.New("--backend-cert-sha256 pins the certificate of --backend-url: give both")
+			case local && key == "":
+				_, err := auth.NewSolo(key)
 				return fmt.Errorf("gateway: %w; without it any program or web page could use the gateway", err)
 			}
 			path, err := config.DefaultPath()
@@ -83,11 +98,37 @@ trace span per request.`,
 			if err != nil {
 				return fmt.Errorf("stack %q: %w", stackName, err)
 			}
-			b, err := vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256})
-			if err != nil {
-				return err
-			}
 			logger := telemetry.NewLogger(cmd.ErrOrStderr(), slog.LevelInfo)
+			// The backend is the URL given, started by hand, or the stack's GPU.
+			var (
+				b       backend.Backend
+				states  wake.StateSource = wake.Static(wake.Ready)
+				gpu     *asg.Source
+				clients *awsx.Clients
+			)
+			if local {
+				if b, err = vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256}); err != nil {
+					return err
+				}
+			} else {
+				if clients, err = env.aws(cmd.Context(), stack.Region); err != nil {
+					return err
+				}
+				// A user service can't inherit the shell's environment.
+				if key == "" {
+					key, err = awsx.ReadAPIKey(cmd.Context(), clients.SSM, stackName)
+					if errors.Is(err, awsx.ErrNotFound) {
+						return fmt.Errorf("stack %q isn't deployed in %s: run `vramless up` (%w)", stackName, stack.Region, err)
+					}
+					if err != nil {
+						return err
+					}
+				}
+			}
+			clientAuth, err := auth.NewSolo(key)
+			if err != nil {
+				return fmt.Errorf("gateway: %w", err)
+			}
 			dbPath, err := meter.DefaultPath()
 			if err != nil {
 				return err
@@ -97,6 +138,17 @@ trace span per request.`,
 				return fmt.Errorf("usage database: %w", err)
 			}
 			defer usage.Close()
+			if !local {
+				uptime := &uptimeRecorder{store: usage, stack: stackName, clients: clients, logger: logger, now: env.now}
+				if gpu, err = asg.New(asg.Config{
+					ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: stackName,
+					Port: env.agentPort, Fast: env.timing.fast, Slow: env.timing.slow,
+					Logger: logger, OnInstances: uptime.record,
+				}); err != nil {
+					return err
+				}
+				b, states = gpu.Backend(key), gpu
+			}
 			tracer, stopTracing, err := telemetry.NewTracer(cmd.Context(), stack.Telemetry.OTLPEndpoint, version.Get().Version, logger)
 			if err != nil {
 				return err
@@ -113,7 +165,7 @@ trace span per request.`,
 				// No fallback until the Bedrock backend works (Phase 10):
 				// the stub would turn every overflow and retry into a 501.
 				Fallback:       nil,
-				States:         wake.Static(wake.Ready), // the backend is started by hand
+				States:         states,
 				Models:         modelNames(model),
 				ColdPolicy:     stack.ColdPolicy,
 				WaitTimeout:    time.Duration(stack.WaitTimeout),
@@ -142,22 +194,45 @@ trace span per request.`,
 			if err != nil {
 				return fmt.Errorf("gateway: %w", err)
 			}
+			target := backendURL
+			if !local {
+				target = awsx.GroupName(stackName) + " in " + stack.Region
+			}
 			logger.Info("gateway listening",
 				slog.String("url", "http://"+ln.Addr().String()+"/v1"),
 				slog.String("stack", stackName),
-				slog.String("backend", backendURL),
+				slog.String("backend", target),
 				slog.Bool("cert_pinned", certSHA256 != ""),
 				slog.String("usage_db", dbPath),
 				slog.Bool("tracing", stack.Telemetry.OTLPEndpoint != ""))
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			if gpu != nil {
+				// Looked at once before serving, so that a running GPU is
+				// used from the first request. A failure is retried by Run.
+				if _, err := gpu.Poll(ctx); err != nil {
+					logger.Warn("check the GPU", slog.String("error", err.Error()))
+				}
+				updater := &awsx.Updater{
+					EC2: clients.EC2, Stack: stackName, IP: env.publicIP, Logger: logger,
+					Tags: awsx.Tags(stackName, releaseVersion()), Interval: env.timing.ip,
+					// The connections to the instance were made from the old
+					// network's address.
+					OnChange: gpu.NetworkChanged,
+				}
+				var wg sync.WaitGroup
+				defer wg.Wait()
+				defer stop()
+				wg.Add(2)
+				go func() { defer wg.Done(); gpu.Run(ctx) }()
+				go func() { defer wg.Done(); updater.Run(ctx) }()
+			}
 			return serveHTTP(ctx, ln, h, logger, shutdownGrace)
 		},
 	}
-	cmd.Flags().StringVar(&backendURL, "backend-url", "", "OpenAI-compatible base URL to forward requests to, ending in /v1 (required)")
+	cmd.Flags().StringVar(&backendURL, "backend-url", "", "forward requests to this OpenAI-compatible base URL, ending in /v1, instead of the stack's GPU")
 	cmd.Flags().StringVar(&certSHA256, "backend-cert-sha256", "", "pin the backend's TLS certificate: SHA-256 of its DER encoding, in hex")
-	_ = cmd.MarkFlagRequired("backend-url") // the flag exists: can't fail
 	return cmd
 }
 

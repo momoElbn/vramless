@@ -16,7 +16,7 @@ client_cidr      = "203.0.113.7/32" # your address: curl https://checkip.amazona
 
 # The catalog's cpu profile and dev-tiny.
 gpu_profile    = "cpu"
-instance_types = ["c7i.xlarge", "c6i.xlarge"]
+instance_types = ["m7i.xlarge", "m6i.xlarge"]
 root_gb        = 40
 
 model_repo     = "Qwen/Qwen2.5-Coder-1.5B-Instruct"

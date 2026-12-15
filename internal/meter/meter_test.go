@@ -209,3 +209,66 @@ func TestConcurrentStores(t *testing.T) {
 		t.Fatalf("got %d rows, %v", len(got), err)
 	}
 }
+
+func TestSyncUptime(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := t.Context()
+	run := func(id string, start time.Time) Uptime {
+		return Uptime{InstanceID: id, Type: "c7i.xlarge", AZ: "ca-central-1a", Start: start}
+	}
+	ends := map[string]time.Time{}
+	endOf := func(id string) time.Time { return ends[id] }
+	sync := func(now time.Time, running ...Uptime) map[string]Uptime {
+		t.Helper()
+		if err := SyncUptime(ctx, s, "dev", running, now, endOf); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.Uptimes(ctx, Filter{Stack: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Uptime{}
+		for _, r := range rows {
+			if _, dup := out[r.InstanceID]; dup {
+				t.Fatalf("two rows for %s", r.InstanceID)
+			}
+			out[r.InstanceID] = r
+		}
+		return out
+	}
+
+	got := sync(t0.Add(time.Minute), run("i-1", t0))
+	if r := got["i-1"]; r.Stack != "dev" || !r.Start.Equal(t0) || !r.End.IsZero() {
+		t.Fatalf("new instance: %+v", r)
+	}
+	// Still running: nothing changes.
+	got = sync(t0.Add(2*time.Minute), run("i-1", t0))
+	if !got["i-1"].End.IsZero() {
+		t.Fatalf("ended while running: %+v", got["i-1"])
+	}
+	// Replaced: the group says when the first one went.
+	ends["i-1"] = t0.Add(time.Hour)
+	got = sync(t0.Add(3*time.Hour), run("i-2", t0.Add(2*time.Hour)))
+	if !got["i-1"].End.Equal(t0.Add(time.Hour)) || !got["i-2"].End.IsZero() {
+		t.Fatalf("after a replacement: %+v", got)
+	}
+	// Gone, and nobody knows when: now.
+	got = sync(t0.Add(4 * time.Hour))
+	if !got["i-2"].End.Equal(t0.Add(4 * time.Hour)) {
+		t.Fatalf("end = %s", got["i-2"].End)
+	}
+	// An ended row stays as it is.
+	got = sync(t0.Add(5*time.Hour), run("i-2", t0.Add(2*time.Hour)))
+	if len(got) != 2 || !got["i-2"].End.Equal(t0.Add(4*time.Hour)) {
+		t.Fatalf("an ended instance was reopened: %+v", got)
+	}
+	// Another stack's rows are left alone.
+	if err := s.AddUptime(ctx, Uptime{Stack: "prod", InstanceID: "i-9", Start: t0}); err != nil {
+		t.Fatal(err)
+	}
+	sync(t0.Add(6 * time.Hour))
+	other, err := s.Uptimes(ctx, Filter{Stack: "prod"})
+	if err != nil || len(other) != 1 || !other[0].End.IsZero() {
+		t.Errorf("prod = %+v, %v", other, err)
+	}
+}

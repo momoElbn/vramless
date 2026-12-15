@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +73,27 @@ func TestModels(t *testing.T) {
 	}
 	if r := send(t, http.MethodHead, gw.URL+"/v1/models", ""); r.status != http.StatusOK {
 		t.Errorf("HEAD /v1/models = %d", r.status)
+	}
+}
+
+// /healthz says the gateway is up and which stack it serves, to anyone.
+func TestHealthz(t *testing.T) {
+	gw := newGateway(t, mock.New(mock.Config{}), func(c *Config) { c.Stack = "dev" })
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gw.URL+"/healthz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req) // without the key
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"stack":"dev","status":"ok"}` {
+		t.Errorf("HTTP %d %s", resp.StatusCode, body)
 	}
 }
 

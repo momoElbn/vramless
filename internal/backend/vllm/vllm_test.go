@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -327,5 +328,39 @@ func TestHealth(t *testing.T) {
 	srv.Close()
 	if err := b.Health(context.Background()); err == nil {
 		t.Error("Health of a closed server = nil")
+	}
+}
+
+func TestCloseIdleConnectionsMakesTheNextRequestDialAgain(t *testing.T) {
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	b := newBackend(t, Config{BaseURL: srv.URL + "/v1"})
+	chat := func() {
+		t.Helper()
+		s, err := b.Chat(context.Background(), chatReq(false, `{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		readAll(t, s)
+		_ = s.Close()
+	}
+	chat()
+	chat()
+	if got := conns.Load(); got != 1 {
+		t.Fatalf("%d connections for two requests, want the first one reused", got)
+	}
+	b.CloseIdleConnections()
+	chat()
+	if got := conns.Load(); got != 2 {
+		t.Errorf("%d connections after CloseIdleConnections, want a new one", got)
 	}
 }

@@ -1,0 +1,726 @@
+// Package awsfake is one stateful AWS account and region in memory, for tests.
+// Cloud implements every interface of awsx: an Auto Scaling group whose
+// instances appear and go with the desired capacity, a security group,
+// Parameter Store, buckets and quotas. It does only what Vramless calls.
+package awsfake
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
+	quotatypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+)
+
+// Account is the fake account's ID.
+const Account = "123456789012"
+
+// Instance is a running instance.
+type Instance struct {
+	ID, Type, AZ, State, TemplateVersion, IP string
+	Launch                                   time.Time
+}
+
+// Group is an Auto Scaling group.
+type Group struct {
+	Desired         int32
+	TemplateVersion string
+	Types           []string
+	Instances       []Instance
+}
+
+// Rule is one inbound rule of the security group.
+type Rule struct {
+	ID, CIDR string
+	Port     int32
+	Tags     map[string]string
+}
+
+// Object is an object of a bucket.
+type Object struct {
+	Data     []byte
+	Metadata map[string]string
+	Tagging  string
+}
+
+// Cloud is the fake. Set its fields before use; change them later inside
+// Update.
+type Cloud struct {
+	mu sync.Mutex
+
+	Region string
+	// Source is where the credentials say they came from.
+	Source string
+
+	Groups     map[string]*Group // by name
+	Params     map[string]string
+	ParamTags  map[string]map[string]string
+	ParamTypes map[string]string
+
+	// SecurityGroups maps a group's name to its ID.
+	SecurityGroups map[string]string
+	Rules          []Rule
+
+	Buckets map[string]map[string]Object // bucket, then key
+
+	Offered []string           // instance types the region offers
+	VCPUs   map[string]int32   // of an instance type
+	Quotas  map[string]float64 // by quota code
+
+	Activities []awsx.Activity
+	Events     []cwtypes.FilteredLogEvent
+
+	// PublicIP is the address new instances get.
+	PublicIP string
+	// Errors fails the named operation, such as "GetCallerIdentity".
+	Errors map[string]error
+	// OnDesired runs after the desired capacity changed, without the lock.
+	OnDesired func(group string, n int)
+
+	calls  []string
+	nextID int
+}
+
+// New returns a region that offers the catalog's CPU and GPU types with
+// enough quota, and holds nothing.
+func New(region string) *Cloud {
+	return &Cloud{
+		Region:         region,
+		Source:         "SharedConfigCredentials",
+		Groups:         map[string]*Group{},
+		Params:         map[string]string{},
+		ParamTags:      map[string]map[string]string{},
+		ParamTypes:     map[string]string{},
+		SecurityGroups: map[string]string{},
+		Buckets:        map[string]map[string]Object{},
+		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
+		VCPUs: map[string]int32{
+			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g6.2xlarge": 8, "g6.4xlarge": 16,
+		},
+		Quotas:   map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32},
+		PublicIP: "127.0.0.1",
+		Errors:   map[string]error{},
+	}
+}
+
+// Deploy adds what terraform apply would create for a stack: its group at 0,
+// its security group and the certificate parameter.
+func (c *Cloud) Deploy(stack string, types []string, templateVersion string) {
+	c.Update(func() {
+		name := awsx.GroupName(stack)
+		c.Groups[name] = &Group{Types: slices.Clone(types), TemplateVersion: templateVersion}
+		c.SecurityGroups[name] = "sg-" + stack
+		if _, ok := c.Params[awsx.CertParam(stack)]; !ok {
+			c.Params[awsx.CertParam(stack)] = "unset"
+		}
+	})
+}
+
+// Update changes the fields while no call reads them.
+func (c *Cloud) Update(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f()
+}
+
+// Calls returns the names of the operations called so far, with what they
+// changed, such as "SetDesiredCapacity 1".
+func (c *Cloud) Calls() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.calls)
+}
+
+// Mutations returns the calls that changed something.
+func (c *Cloud) Mutations() []string {
+	return slices.DeleteFunc(c.Calls(), func(s string) bool {
+		for _, read := range []string{"Get", "Describe", "Head", "List", "Filter"} {
+			if strings.HasPrefix(s, read) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// Group returns a copy of the named group, and false if there is none.
+func (c *Cloud) Group(name string) (Group, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g, ok := c.Groups[name]
+	if !ok {
+		return Group{}, false
+	}
+	out := *g
+	out.Types, out.Instances = slices.Clone(g.Types), slices.Clone(g.Instances)
+	return out, true
+}
+
+// CIDRs returns the addresses let in, in the order they were added.
+func (c *Cloud) CIDRs() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, r := range c.Rules {
+		out = append(out, r.CIDR)
+	}
+	return out
+}
+
+// Clients returns the fake as awsx.Clients.
+func (c *Cloud) Clients() *awsx.Clients {
+	return &awsx.Clients{
+		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c,
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return aws.Credentials{AccessKeyID: "test", SecretAccessKey: "test", Source: c.Source}, nil
+		}),
+	}
+}
+
+// begin locks, records the call and returns the error set for it.
+func (c *Cloud) begin(ctx context.Context, op string, detail ...any) (func(), error) {
+	c.mu.Lock()
+	c.calls = append(c.calls, strings.TrimSpace(op+" "+fmt.Sprintln(detail...)))
+	err := c.Errors[op]
+	if err == nil {
+		err = ctx.Err()
+	}
+	return c.mu.Unlock, err
+}
+
+func apiError(code, format string, args ...any) error {
+	return &smithy.GenericAPIError{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// --- STS ---
+
+// GetCallerIdentity implements awsx.STS.
+func (c *Cloud) GetCallerIdentity(ctx context.Context, _ *sts.GetCallerIdentityInput, _ ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
+	done, err := c.begin(ctx, "GetCallerIdentity")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &sts.GetCallerIdentityOutput{Account: aws.String(Account)}, nil
+}
+
+// --- Auto Scaling ---
+
+// DescribeAutoScalingGroups implements awsx.AutoScaling.
+func (c *Cloud) DescribeAutoScalingGroups(ctx context.Context, in *autoscaling.DescribeAutoScalingGroupsInput, _ ...func(*autoscaling.Options)) (*autoscaling.DescribeAutoScalingGroupsOutput, error) {
+	done, err := c.begin(ctx, "DescribeAutoScalingGroups")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &autoscaling.DescribeAutoScalingGroupsOutput{}
+	for _, name := range slices.Sorted(maps.Keys(c.Groups)) {
+		if len(in.AutoScalingGroupNames) > 0 && !slices.Contains(in.AutoScalingGroupNames, name) {
+			continue
+		}
+		g := c.Groups[name]
+		lt := &asgtypes.LaunchTemplate{LaunchTemplateSpecification: &asgtypes.LaunchTemplateSpecification{
+			LaunchTemplateId: aws.String("lt-" + name), LaunchTemplateName: aws.String(name), Version: aws.String(g.TemplateVersion),
+		}}
+		for _, t := range g.Types {
+			lt.Overrides = append(lt.Overrides, asgtypes.LaunchTemplateOverrides{InstanceType: aws.String(t)})
+		}
+		a := asgtypes.AutoScalingGroup{
+			AutoScalingGroupName: aws.String(name),
+			DesiredCapacity:      aws.Int32(g.Desired),
+			MixedInstancesPolicy: &asgtypes.MixedInstancesPolicy{LaunchTemplate: lt},
+		}
+		for _, i := range g.Instances {
+			a.Instances = append(a.Instances, asgtypes.Instance{
+				InstanceId:       aws.String(i.ID),
+				InstanceType:     aws.String(i.Type),
+				AvailabilityZone: aws.String(i.AZ),
+				LifecycleState:   asgtypes.LifecycleState(i.State),
+				LaunchTemplate:   &asgtypes.LaunchTemplateSpecification{Version: aws.String(i.TemplateVersion)},
+			})
+		}
+		out.AutoScalingGroups = append(out.AutoScalingGroups, a)
+	}
+	return out, nil
+}
+
+// SetDesiredCapacity implements awsx.AutoScaling: going to 1 launches an
+// instance of the first type at once, and going to 0 terminates them.
+func (c *Cloud) SetDesiredCapacity(ctx context.Context, in *autoscaling.SetDesiredCapacityInput, _ ...func(*autoscaling.Options)) (*autoscaling.SetDesiredCapacityOutput, error) {
+	name, n := aws.ToString(in.AutoScalingGroupName), aws.ToInt32(in.DesiredCapacity)
+	done, err := c.begin(ctx, "SetDesiredCapacity", n)
+	g, ok := c.Groups[name]
+	switch {
+	case err != nil:
+	case !ok:
+		err = apiError("ValidationError", "no group %s", name)
+	case n == 0:
+		for _, i := range g.Instances {
+			c.Activities = append([]awsx.Activity{{Description: "Terminating EC2 instance: " + i.ID, Status: "Successful", Start: time.Now()}}, c.Activities...)
+		}
+		g.Desired, g.Instances = 0, nil
+	default:
+		g.Desired = n
+		for len(g.Instances) < int(n) && len(g.Types) > 0 {
+			c.nextID++
+			g.Instances = append(g.Instances, Instance{
+				ID: fmt.Sprintf("i-%04d", c.nextID), Type: g.Types[0], AZ: c.Region + "a", State: "InService",
+				TemplateVersion: g.TemplateVersion, IP: c.PublicIP, Launch: time.Now(),
+			})
+		}
+	}
+	hook := c.OnDesired
+	done()
+	if err != nil {
+		return nil, err
+	}
+	if hook != nil {
+		hook(name, int(n))
+	}
+	return &autoscaling.SetDesiredCapacityOutput{}, nil
+}
+
+// UpdateAutoScalingGroup implements awsx.AutoScaling: the instance types.
+func (c *Cloud) UpdateAutoScalingGroup(ctx context.Context, in *autoscaling.UpdateAutoScalingGroupInput, _ ...func(*autoscaling.Options)) (*autoscaling.UpdateAutoScalingGroupOutput, error) {
+	var types []string
+	if p := in.MixedInstancesPolicy; p != nil && p.LaunchTemplate != nil {
+		for _, o := range p.LaunchTemplate.Overrides {
+			types = append(types, aws.ToString(o.InstanceType))
+		}
+	}
+	done, err := c.begin(ctx, "UpdateAutoScalingGroup", strings.Join(types, ","))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	g, ok := c.Groups[aws.ToString(in.AutoScalingGroupName)]
+	if !ok {
+		return nil, apiError("ValidationError", "no group")
+	}
+	if p := in.MixedInstancesPolicy; p != nil && p.LaunchTemplate != nil {
+		// As AWS does.
+		if s := p.LaunchTemplate.LaunchTemplateSpecification; s != nil && s.LaunchTemplateId != nil && s.LaunchTemplateName != nil {
+			return nil, apiError("ValidationError", "give the launch template's ID or its name, not both")
+		}
+	}
+	g.Types = types
+	return &autoscaling.UpdateAutoScalingGroupOutput{}, nil
+}
+
+// DescribeScalingActivities implements awsx.AutoScaling.
+func (c *Cloud) DescribeScalingActivities(ctx context.Context, _ *autoscaling.DescribeScalingActivitiesInput, _ ...func(*autoscaling.Options)) (*autoscaling.DescribeScalingActivitiesOutput, error) {
+	done, err := c.begin(ctx, "DescribeScalingActivities")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &autoscaling.DescribeScalingActivitiesOutput{}
+	for _, a := range c.Activities {
+		out.Activities = append(out.Activities, asgtypes.Activity{
+			Description:   aws.String(a.Description),
+			StatusCode:    asgtypes.ScalingActivityStatusCode(a.Status),
+			StatusMessage: aws.String(a.Message),
+			StartTime:     aws.Time(a.Start),
+		})
+	}
+	return out, nil
+}
+
+// --- EC2 ---
+
+// DescribeInstances implements awsx.EC2.
+func (c *Cloud) DescribeInstances(ctx context.Context, in *ec2.DescribeInstancesInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstancesOutput, error) {
+	done, err := c.begin(ctx, "DescribeInstances")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	var found []ec2types.Instance
+	for _, g := range c.Groups {
+		for _, i := range g.Instances {
+			if slices.Contains(in.InstanceIds, i.ID) {
+				found = append(found, ec2types.Instance{
+					InstanceId: aws.String(i.ID), PublicIpAddress: aws.String(i.IP), LaunchTime: aws.Time(i.Launch),
+				})
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil, apiError("InvalidInstanceID.NotFound", "no instance %v", in.InstanceIds)
+	}
+	return &ec2.DescribeInstancesOutput{Reservations: []ec2types.Reservation{{Instances: found}}}, nil
+}
+
+// DescribeInstanceTypes implements awsx.EC2.
+func (c *Cloud) DescribeInstanceTypes(ctx context.Context, in *ec2.DescribeInstanceTypesInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstanceTypesOutput, error) {
+	done, err := c.begin(ctx, "DescribeInstanceTypes")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &ec2.DescribeInstanceTypesOutput{}
+	for _, t := range in.InstanceTypes {
+		out.InstanceTypes = append(out.InstanceTypes, ec2types.InstanceTypeInfo{
+			InstanceType: t, VCpuInfo: &ec2types.VCpuInfo{DefaultVCpus: aws.Int32(c.VCPUs[string(t)])},
+		})
+	}
+	return out, nil
+}
+
+// DescribeInstanceTypeOfferings implements awsx.EC2.
+func (c *Cloud) DescribeInstanceTypeOfferings(ctx context.Context, in *ec2.DescribeInstanceTypeOfferingsInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstanceTypeOfferingsOutput, error) {
+	done, err := c.begin(ctx, "DescribeInstanceTypeOfferings")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &ec2.DescribeInstanceTypeOfferingsOutput{}
+	for _, f := range in.Filters {
+		for _, t := range f.Values {
+			if slices.Contains(c.Offered, t) {
+				out.InstanceTypeOfferings = append(out.InstanceTypeOfferings, ec2types.InstanceTypeOffering{InstanceType: ec2types.InstanceType(t)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// DescribeSecurityGroups implements awsx.EC2, filtering by group name.
+func (c *Cloud) DescribeSecurityGroups(ctx context.Context, in *ec2.DescribeSecurityGroupsInput, _ ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupsOutput, error) {
+	done, err := c.begin(ctx, "DescribeSecurityGroups")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &ec2.DescribeSecurityGroupsOutput{}
+	for _, f := range in.Filters {
+		if aws.ToString(f.Name) != "group-name" {
+			continue
+		}
+		for _, name := range f.Values {
+			if id, ok := c.SecurityGroups[name]; ok {
+				out.SecurityGroups = append(out.SecurityGroups, ec2types.SecurityGroup{GroupId: aws.String(id), GroupName: aws.String(name)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// DescribeSecurityGroupRules implements awsx.EC2.
+func (c *Cloud) DescribeSecurityGroupRules(ctx context.Context, _ *ec2.DescribeSecurityGroupRulesInput, _ ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupRulesOutput, error) {
+	done, err := c.begin(ctx, "DescribeSecurityGroupRules")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	// The egress rule terraform makes is there too.
+	out := &ec2.DescribeSecurityGroupRulesOutput{SecurityGroupRules: []ec2types.SecurityGroupRule{{
+		SecurityGroupRuleId: aws.String("sgr-egress"), IsEgress: aws.Bool(true), CidrIpv4: aws.String("0.0.0.0/0"),
+		FromPort: aws.Int32(443), ToPort: aws.Int32(443),
+	}}}
+	for _, r := range c.Rules {
+		out.SecurityGroupRules = append(out.SecurityGroupRules, ec2types.SecurityGroupRule{
+			SecurityGroupRuleId: aws.String(r.ID), IsEgress: aws.Bool(false), CidrIpv4: aws.String(r.CIDR),
+			FromPort: aws.Int32(r.Port), ToPort: aws.Int32(r.Port),
+		})
+	}
+	return out, nil
+}
+
+// AuthorizeSecurityGroupIngress implements awsx.EC2.
+func (c *Cloud) AuthorizeSecurityGroupIngress(ctx context.Context, in *ec2.AuthorizeSecurityGroupIngressInput, _ ...func(*ec2.Options)) (*ec2.AuthorizeSecurityGroupIngressOutput, error) {
+	var cidr string
+	var port int32
+	for _, p := range in.IpPermissions {
+		port = aws.ToInt32(p.FromPort)
+		for _, r := range p.IpRanges {
+			cidr = aws.ToString(r.CidrIp)
+		}
+	}
+	done, err := c.begin(ctx, "AuthorizeSecurityGroupIngress", cidr)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(c.Rules, func(r Rule) bool { return r.CIDR == cidr && r.Port == port }) {
+		return nil, apiError("InvalidPermission.Duplicate", "the rule exists")
+	}
+	tags := map[string]string{}
+	for _, spec := range in.TagSpecifications {
+		for _, t := range spec.Tags {
+			tags[aws.ToString(t.Key)] = aws.ToString(t.Value)
+		}
+	}
+	c.nextID++
+	c.Rules = append(c.Rules, Rule{ID: fmt.Sprintf("sgr-%04d", c.nextID), CIDR: cidr, Port: port, Tags: tags})
+	return &ec2.AuthorizeSecurityGroupIngressOutput{}, nil
+}
+
+// RevokeSecurityGroupIngress implements awsx.EC2.
+func (c *Cloud) RevokeSecurityGroupIngress(ctx context.Context, in *ec2.RevokeSecurityGroupIngressInput, _ ...func(*ec2.Options)) (*ec2.RevokeSecurityGroupIngressOutput, error) {
+	done, err := c.begin(ctx, "RevokeSecurityGroupIngress", len(in.SecurityGroupRuleIds))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	c.Rules = slices.DeleteFunc(c.Rules, func(r Rule) bool { return slices.Contains(in.SecurityGroupRuleIds, r.ID) })
+	return &ec2.RevokeSecurityGroupIngressOutput{}, nil
+}
+
+// --- Parameter Store ---
+
+// GetParameter implements awsx.SSM. A SecureString comes back only decrypted
+// when asked for.
+func (c *Cloud) GetParameter(ctx context.Context, in *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+	name := aws.ToString(in.Name)
+	done, err := c.begin(ctx, "GetParameter", name)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	v, ok := c.Params[name]
+	if !ok {
+		return nil, apiError("ParameterNotFound", "no parameter %s", name)
+	}
+	if c.ParamTypes[name] == string(ssmtypes.ParameterTypeSecureString) && !aws.ToBool(in.WithDecryption) {
+		v = "encrypted"
+	}
+	return &ssm.GetParameterOutput{Parameter: &ssmtypes.Parameter{Name: in.Name, Value: aws.String(v)}}, nil
+}
+
+// PutParameter implements awsx.SSM.
+func (c *Cloud) PutParameter(ctx context.Context, in *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+	name := aws.ToString(in.Name)
+	done, err := c.begin(ctx, "PutParameter", name) // never the value
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := c.Params[name]; ok && !aws.ToBool(in.Overwrite) {
+		return nil, apiError("ParameterAlreadyExists", "%s exists", name)
+	}
+	c.Params[name], c.ParamTypes[name] = aws.ToString(in.Value), string(in.Type)
+	tags := map[string]string{}
+	for _, t := range in.Tags {
+		tags[aws.ToString(t.Key)] = aws.ToString(t.Value)
+	}
+	c.ParamTags[name] = tags
+	return &ssm.PutParameterOutput{}, nil
+}
+
+// DeleteParameter implements awsx.SSM.
+func (c *Cloud) DeleteParameter(ctx context.Context, in *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+	name := aws.ToString(in.Name)
+	done, err := c.begin(ctx, "DeleteParameter", name)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := c.Params[name]; !ok {
+		return nil, apiError("ParameterNotFound", "no parameter %s", name)
+	}
+	delete(c.Params, name)
+	return &ssm.DeleteParameterOutput{}, nil
+}
+
+// --- S3 ---
+
+// bucket returns the named bucket. The lock is held.
+func (c *Cloud) bucket(name, owner *string) (map[string]Object, error) {
+	if o := aws.ToString(owner); o != Account {
+		return nil, apiError("AccessDenied", "expected bucket owner %q", o)
+	}
+	b, ok := c.Buckets[aws.ToString(name)]
+	if !ok {
+		return nil, apiError("NotFound", "no bucket %s", aws.ToString(name))
+	}
+	return b, nil
+}
+
+// HeadBucket implements awsx.S3.
+func (c *Cloud) HeadBucket(ctx context.Context, in *s3.HeadBucketInput, _ ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
+	done, err := c.begin(ctx, "HeadBucket")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.bucket(in.Bucket, in.ExpectedBucketOwner); err != nil {
+		return nil, err
+	}
+	return &s3.HeadBucketOutput{}, nil
+}
+
+// HeadObject implements awsx.S3.
+func (c *Cloud) HeadObject(ctx context.Context, in *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
+	key := aws.ToString(in.Key)
+	done, err := c.begin(ctx, "HeadObject", key)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := b[key]
+	if !ok {
+		return nil, apiError("NotFound", "no object %s", key)
+	}
+	return &s3.HeadObjectOutput{Metadata: o.Metadata}, nil
+}
+
+// PutObject implements awsx.S3.
+func (c *Cloud) PutObject(ctx context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	key := aws.ToString(in.Key)
+	data, readErr := io.ReadAll(in.Body)
+	done, err := c.begin(ctx, "PutObject", key)
+	defer done()
+	if err == nil {
+		err = readErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	b[key] = Object{Data: data, Metadata: in.Metadata, Tagging: aws.ToString(in.Tagging)}
+	return &s3.PutObjectOutput{}, nil
+}
+
+// ListObjectVersions implements awsx.S3, two objects a page.
+func (c *Cloud) ListObjectVersions(ctx context.Context, in *s3.ListObjectVersionsInput, _ ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error) {
+	done, err := c.begin(ctx, "ListObjectVersions")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	out := &s3.ListObjectVersionsOutput{}
+	for _, key := range slices.Sorted(maps.Keys(b)) {
+		if len(out.Versions) == 2 {
+			break
+		}
+		out.Versions = append(out.Versions, s3types.ObjectVersion{Key: aws.String(key), VersionId: aws.String("null")})
+	}
+	return out, nil
+}
+
+// DeleteObjects implements awsx.S3.
+func (c *Cloud) DeleteObjects(ctx context.Context, in *s3.DeleteObjectsInput, _ ...func(*s3.Options)) (*s3.DeleteObjectsOutput, error) {
+	done, err := c.begin(ctx, "DeleteObjects", len(in.Delete.Objects))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range in.Delete.Objects {
+		delete(b, aws.ToString(o.Key))
+	}
+	return &s3.DeleteObjectsOutput{}, nil
+}
+
+// ListMultipartUploads implements awsx.S3: there are none.
+func (c *Cloud) ListMultipartUploads(ctx context.Context, _ *s3.ListMultipartUploadsInput, _ ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error) {
+	done, err := c.begin(ctx, "ListMultipartUploads")
+	defer done()
+	return &s3.ListMultipartUploadsOutput{}, err
+}
+
+// AbortMultipartUpload implements awsx.S3.
+func (c *Cloud) AbortMultipartUpload(ctx context.Context, _ *s3.AbortMultipartUploadInput, _ ...func(*s3.Options)) (*s3.AbortMultipartUploadOutput, error) {
+	done, err := c.begin(ctx, "AbortMultipartUpload")
+	defer done()
+	return &s3.AbortMultipartUploadOutput{}, err
+}
+
+// DeleteBucket implements awsx.S3.
+func (c *Cloud) DeleteBucket(ctx context.Context, in *s3.DeleteBucketInput, _ ...func(*s3.Options)) (*s3.DeleteBucketOutput, error) {
+	done, err := c.begin(ctx, "DeleteBucket")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > 0 {
+		return nil, apiError("BucketNotEmpty", "the bucket has objects")
+	}
+	delete(c.Buckets, aws.ToString(in.Bucket))
+	return &s3.DeleteBucketOutput{}, nil
+}
+
+// --- Service Quotas and CloudWatch Logs ---
+
+// GetServiceQuota implements awsx.Quotas.
+func (c *Cloud) GetServiceQuota(ctx context.Context, in *servicequotas.GetServiceQuotaInput, _ ...func(*servicequotas.Options)) (*servicequotas.GetServiceQuotaOutput, error) {
+	code := aws.ToString(in.QuotaCode)
+	done, err := c.begin(ctx, "GetServiceQuota", code)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	v, ok := c.Quotas[code]
+	if !ok {
+		return nil, apiError("NoSuchResourceException", "no quota %s", code)
+	}
+	return &servicequotas.GetServiceQuotaOutput{Quota: &quotatypes.ServiceQuota{Value: aws.Float64(v)}}, nil
+}
+
+// GetAWSDefaultServiceQuota implements awsx.Quotas: AWS's default is 0 here.
+func (c *Cloud) GetAWSDefaultServiceQuota(ctx context.Context, _ *servicequotas.GetAWSDefaultServiceQuotaInput, _ ...func(*servicequotas.Options)) (*servicequotas.GetAWSDefaultServiceQuotaOutput, error) {
+	done, err := c.begin(ctx, "GetAWSDefaultServiceQuota")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &servicequotas.GetAWSDefaultServiceQuotaOutput{Quota: &quotatypes.ServiceQuota{Value: aws.Float64(0)}}, nil
+}
+
+// FilterLogEvents implements awsx.Logs.
+func (c *Cloud) FilterLogEvents(ctx context.Context, in *cloudwatchlogs.FilterLogEventsInput, _ ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.FilterLogEventsOutput, error) {
+	done, err := c.begin(ctx, "FilterLogEvents", aws.ToString(in.LogGroupName))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	out := &cloudwatchlogs.FilterLogEventsOutput{}
+	for _, e := range c.Events {
+		if aws.ToInt64(e.Timestamp) >= aws.ToInt64(in.StartTime) {
+			out.Events = append(out.Events, e)
+		}
+	}
+	return out, nil
+}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/opencode"
 )
@@ -68,11 +71,9 @@ environment it was started with. In a shell where VRAMLESS_API_KEY is exported,
 run "opencode --standalone", or first run "opencode service restart".
 
 Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another version the command stops and prints the block.
-This command is temporary: "vramless up" will do it in Phase 8.`,
+"vramless up" does this itself; the command is for using the gateway without AWS.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
-
 			path, err := config.DefaultPath()
 			if err != nil {
 				return err
@@ -89,60 +90,12 @@ This command is temporary: "vramless up" will do it in Phase 8.`,
 			if err != nil {
 				return fmt.Errorf("stack %q: %w", stackName, err)
 			}
-			p := opencode.Provider{
-				BaseURL:     gatewayBaseURL(stack.Gateway.Listen),
-				Model:       servedName(model),
-				DisplayName: model.ID + " (Vramless)",
-				Context:     model.Context,
-				Output:      model.MaxOutput,
-			}
-
-			v, err := opencode.DetectVersion(cmd.Context(), env.look, env.run)
-			switch {
-			case errors.Is(err, opencode.ErrNotInstalled):
-				fmt.Fprintf(errOut, "warning: opencode is not on PATH, so its version, and with it the config schema, was not checked (Vramless writes the schema of opencode %d.x)\n", opencode.SupportedMajor)
-			case err != nil:
-				return fmt.Errorf("find the opencode version: %w", err)
-			default:
-				if err := v.Check(); err != nil {
-					return fmt.Errorf("%w; add this to opencode's config yourself if it still accepts it:\n%s", err, p.JSON())
-				}
-			}
-
-			var target string
-			if project {
-				cwd, err := env.cwd()
-				if err != nil {
-					return fmt.Errorf("find the current directory: %w", err)
-				}
-				target = opencode.ProjectPath(cwd)
-			} else {
-				home, err := env.home()
-				if err != nil {
-					return fmt.Errorf("find home directory: %w", err)
-				}
-				target = opencode.GlobalPath(env.getenv, home)
-			}
-
-			res, err := opencode.Apply(target, p, env.now())
-			switch {
-			case errors.Is(err, opencode.ErrHasComments):
-				return fmt.Errorf("%w; add this to it yourself:\n%s", err, p.JSON())
-			case err != nil:
+			out := cmd.OutOrStdout()
+			if err := configureOpencode(cmd.Context(), env, stack, model, project, out, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
-
-			switch {
-			case res.Created:
-				fmt.Fprintf(out, "Created %s\n", res.Path)
-			case res.Changed:
-				fmt.Fprintf(out, "Updated %s\nBackup:  %s\n", res.Path, res.Backup)
-			default:
-				fmt.Fprintf(out, "%s already has the vramless provider; nothing to do.\n", res.Path)
-			}
-			fmt.Fprintf(out, "Model:   vramless/%s (%s)\nGateway: %s\n", p.Model, p.DisplayName, p.BaseURL)
 			if env.getenv(envAPIKey) == "" {
-				fmt.Fprintf(out, "Note:    %s is not set in this shell; opencode needs it, and so does \"vramless serve\".\n", envAPIKey)
+				fmt.Fprintf(out, "Note:    %s is not set in this shell; opencode needs it, and so does \"vramless serve --backend-url\".\n", envAPIKey)
 			}
 			return nil
 		},
@@ -163,4 +116,62 @@ func gatewayBaseURL(listen string) string {
 		host = "127.0.0.1"
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/v1"
+}
+
+// configureOpencode merges the provider block of the stack's gateway and model
+// into opencode's global config, or the project's.
+func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack, model catalog.Model, project bool, out, errOut io.Writer) error {
+	p := opencode.Provider{
+		BaseURL:     gatewayBaseURL(stack.Gateway.Listen),
+		Model:       servedName(model),
+		DisplayName: model.ID + " (Vramless)",
+		Context:     model.Context,
+		Output:      model.MaxOutput,
+	}
+
+	v, err := opencode.DetectVersion(ctx, env.look, env.run)
+	switch {
+	case errors.Is(err, opencode.ErrNotInstalled):
+		fmt.Fprintf(errOut, "warning: opencode is not on PATH, so its version, and with it the config schema, was not checked (Vramless writes the schema of opencode %d.x)\n", opencode.SupportedMajor)
+	case err != nil:
+		return fmt.Errorf("find the opencode version: %w", err)
+	default:
+		if err := v.Check(); err != nil {
+			return fmt.Errorf("%w; add this to opencode's config yourself if it still accepts it:\n%s", err, p.JSON())
+		}
+	}
+
+	var target string
+	if project {
+		cwd, err := env.cwd()
+		if err != nil {
+			return fmt.Errorf("find the current directory: %w", err)
+		}
+		target = opencode.ProjectPath(cwd)
+	} else {
+		home, err := env.home()
+		if err != nil {
+			return fmt.Errorf("find home directory: %w", err)
+		}
+		target = opencode.GlobalPath(env.getenv, home)
+	}
+
+	res, err := opencode.Apply(target, p, env.now())
+	switch {
+	case errors.Is(err, opencode.ErrHasComments):
+		return fmt.Errorf("%w; add this to it yourself:\n%s", err, p.JSON())
+	case err != nil:
+		return err
+	}
+
+	switch {
+	case res.Created:
+		fmt.Fprintf(out, "Created %s\n", res.Path)
+	case res.Changed:
+		fmt.Fprintf(out, "Updated %s\nBackup:  %s\n", res.Path, res.Backup)
+	default:
+		fmt.Fprintf(out, "%s already has the vramless provider; nothing to do.\n", res.Path)
+	}
+	fmt.Fprintf(out, "Model:   vramless/%s (%s)\nGateway: %s\n", p.Model, p.DisplayName, p.BaseURL)
+	return nil
 }

@@ -9,8 +9,11 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 const (
@@ -171,5 +174,103 @@ func TestMirrorStopsWithItsContext(t *testing.T) {
 	cancel()
 	if err := testMirror(t, newFakeHub(modelFiles), newFakeStore()).run(ctx); err == nil {
 		t.Error("run succeeded with a cancelled context")
+	}
+}
+
+// snapshotStore records the mirror's progress each time something is stored.
+type snapshotStore struct {
+	*fakeStore
+	m *mirror
+
+	mu    sync.Mutex
+	seen  []Progress
+	empty int // stores that saw no copy running
+}
+
+func (s *snapshotStore) record() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.m.progress.snapshot(); p != nil {
+		s.seen = append(s.seen, *p)
+	} else {
+		s.empty++
+	}
+}
+
+func (s *snapshotStore) PutObject(ctx context.Context, in *s3.PutObjectInput, opts ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	s.record()
+	return s.fakeStore.PutObject(ctx, in, opts...)
+}
+
+func (s *snapshotStore) UploadPart(ctx context.Context, in *s3.UploadPartInput, opts ...func(*s3.Options)) (*s3.UploadPartOutput, error) {
+	s.record()
+	return s.fakeStore.UploadPart(ctx, in, opts...)
+}
+
+func totalSize() (n int64) {
+	for _, body := range modelFiles {
+		n += int64(len(body))
+	}
+	return n
+}
+
+func TestMirrorReportsItsProgress(t *testing.T) {
+	store := &snapshotStore{fakeStore: newFakeStore()}
+	m := testMirror(t, newFakeHub(modelFiles), store.fakeStore)
+	m.store, store.m = store, m
+	if m.progress.snapshot() != nil {
+		t.Error("progress before the copy started")
+	}
+	if err := m.run(t.Context()); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if len(store.seen) == 0 {
+		t.Fatal("no progress seen while storing")
+	}
+	var last int64
+	for _, p := range store.seen {
+		if p.Total != totalSize() {
+			t.Errorf("total = %d, want %d", p.Total, totalSize())
+		}
+		if p.Copied < last || p.Copied > p.Total {
+			t.Errorf("copied = %d after %d, of %d", p.Copied, last, p.Total)
+		}
+		last = p.Copied
+	}
+	if store.seen[len(store.seen)-1].Copied == 0 {
+		t.Error("nothing counted as copied")
+	}
+	if m.progress.snapshot() != nil {
+		t.Error("progress after the copy ended")
+	}
+}
+
+func TestMirrorCountsTheFilesThatAreThere(t *testing.T) {
+	store := &snapshotStore{fakeStore: newFakeStore()}
+	big := modelFiles["model-00001.safetensors"]
+	store.objects[testPrefix+"/model-00001.safetensors"] = []byte(big)
+	m := testMirror(t, newFakeHub(modelFiles), store.fakeStore)
+	m.store, store.m = store, m
+	if err := m.run(t.Context()); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	for _, p := range store.seen {
+		if p.Copied < int64(len(big)) {
+			t.Errorf("copied = %d, want at least the %d bytes that were there", p.Copied, len(big))
+		}
+	}
+}
+
+func TestMirrorTakesBackWhatAFailedAttemptCounted(t *testing.T) {
+	hub := newFakeHub(modelFiles)
+	hub.cut["model-00001.safetensors"] = true
+	m := testMirror(t, hub, newFakeStore())
+	m.progress.begin(totalSize(), 0)
+	f := hubFile{Path: "model-00001.safetensors", Size: int64(len(modelFiles["model-00001.safetensors"]))}
+	if err := m.copyFile(t.Context(), f); err == nil {
+		t.Fatal("a cut download succeeded")
+	}
+	if got := m.progress.copied.Load(); got != 0 {
+		t.Errorf("copied = %d after a failed attempt, want 0", got)
 	}
 }

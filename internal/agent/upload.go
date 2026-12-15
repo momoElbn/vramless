@@ -42,7 +42,7 @@ func (m *mirror) copyWithRetry(ctx context.Context, f hubFile) error {
 	}
 }
 
-func (m *mirror) copyFile(ctx context.Context, f hubFile) error {
+func (m *mirror) copyFile(ctx context.Context, f hubFile) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	segments := strings.Split(f.Path, "/")
@@ -57,7 +57,13 @@ func (m *mirror) copyFile(ctx context.Context, f hubFile) error {
 	}
 	defer resp.Body.Close()
 
-	body := &checkedReader{r: resp.Body, want: f, sum: sha256.New(), stall: stall, timeout: m.stall}
+	body := &checkedReader{r: resp.Body, want: f, sum: sha256.New(), stall: stall, timeout: m.stall, progress: &m.progress}
+	// A file that is tried again is read again from its start.
+	defer func() {
+		if err != nil {
+			m.progress.add(-body.n)
+		}
+	}()
 	key := m.prefix() + "/" + f.Path
 	size := max(m.partSize, (f.Size+maxParts-1)/maxParts)
 	if f.Size <= size {
@@ -197,6 +203,8 @@ type checkedReader struct {
 	n       int64
 	stall   *time.Timer
 	timeout time.Duration
+	// progress, when set, counts the bytes read.
+	progress *progress
 }
 
 func (c *checkedReader) Read(p []byte) (int, error) {
@@ -205,6 +213,9 @@ func (c *checkedReader) Read(p []byte) (int, error) {
 		c.stall.Reset(c.timeout)
 		c.n += int64(n)
 		c.sum.Write(p[:n])
+		if c.progress != nil {
+			c.progress.add(int64(n))
+		}
 	}
 	switch {
 	case c.n > c.want.Size:
