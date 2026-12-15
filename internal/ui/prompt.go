@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +30,8 @@ type Prompter interface {
 	Confirm(ctx context.Context, question string, def bool) (bool, error)
 	// Select asks for one of options; def is the Value chosen on Enter.
 	Select(ctx context.Context, title string, options []Option, def string) (string, error)
+	// Pick asks for one of a few short options, shown on one line.
+	Pick(ctx context.Context, title string, options []Option, def string) (string, error)
 	// Input asks for a line of text; def is what Enter takes. A validate that
 	// returns an error asks again.
 	Input(ctx context.Context, title, def string, validate func(string) error) (string, error)
@@ -95,6 +96,16 @@ func (p *huhPrompter) Select(ctx context.Context, title string, options []Option
 	return v, err
 }
 
+func (p *huhPrompter) Pick(ctx context.Context, title string, options []Option, def string) (string, error) {
+	opts := make([]huh.Option[string], len(options))
+	for i, o := range options {
+		opts[i] = huh.NewOption(o.Label, o.Value)
+	}
+	v := def
+	err := p.run(ctx, huh.NewSelect[string]().Title(title).Options(opts...).Inline(true).Value(&v))
+	return v, err
+}
+
 func (p *huhPrompter) Input(ctx context.Context, title, def string, validate func(string) error) (string, error) {
 	v := def
 	in := huh.NewInput().Title(title).Value(&v)
@@ -108,24 +119,38 @@ func (p *huhPrompter) Input(ctx context.Context, title, def string, validate fun
 // linePrompter asks with plain lines: for a terminal that can't draw the
 // arrow-key prompts, and for tests.
 type linePrompter struct {
-	in  *bufio.Reader
+	in  io.Reader
 	out io.Writer
 }
 
 // NewLinePrompter asks in plain text on out and reads the answers from in.
+// It reads no further than each answer's end, so that the next prompter on
+// the same input gets the next answer.
 func NewLinePrompter(in io.Reader, out io.Writer) Prompter {
-	return &linePrompter{in: bufio.NewReader(in), out: out}
+	return &linePrompter{in: in, out: out}
 }
 
 func (p *linePrompter) line() (string, error) {
-	s, err := p.in.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("read the answer: %w", err)
+	var b strings.Builder
+	one := make([]byte, 1)
+	for {
+		n, err := p.in.Read(one)
+		if n == 1 {
+			if one[0] == '\n' {
+				return strings.TrimSpace(b.String()), nil
+			}
+			b.WriteByte(one[0])
+		}
+		if errors.Is(err, io.EOF) {
+			if b.Len() == 0 {
+				return "", ErrCancelled // the input ended
+			}
+			return strings.TrimSpace(b.String()), nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("read the answer: %w", err)
+		}
 	}
-	if err != nil && s == "" {
-		return "", ErrCancelled // the input ended
-	}
-	return strings.TrimSpace(s), nil
 }
 
 func (p *linePrompter) Confirm(_ context.Context, question string, def bool) (bool, error) {
@@ -174,6 +199,10 @@ func (p *linePrompter) Select(_ context.Context, title string, options []Option,
 		}
 		fmt.Fprintf(p.out, "Type a number from 1 to %d.\n", len(options))
 	}
+}
+
+func (p *linePrompter) Pick(ctx context.Context, title string, options []Option, def string) (string, error) {
+	return p.Select(ctx, title, options, def)
 }
 
 func (p *linePrompter) Input(_ context.Context, title, def string, validate func(string) error) (string, error) {

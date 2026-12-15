@@ -33,12 +33,24 @@ var bannerWidth = func() int {
 
 // UI writes to one output.
 type UI struct {
-	out io.Writer
-	env Env
+	out     io.Writer
+	env     Env
+	verbose bool
+	now     func() time.Time
+
+	mu     sync.Mutex // one line at a time, and the running step's redraw
+	active *Step      // the step whose line redraws, in the compact view
 }
 
 // New returns a UI for out, which env describes.
 func New(out io.Writer, env Env) *UI { return &UI{out: out, env: env} }
+
+func (u *UI) clock() time.Time {
+	if u.now != nil {
+		return u.now()
+	}
+	return time.Now()
+}
 
 // Env returns what the UI knows about its output.
 func (u *UI) Env() Env { return u.env }
@@ -75,7 +87,9 @@ func (u *UI) Headline(version string) {
 }
 
 // Linef writes one line.
-func (u *UI) Linef(format string, args ...any) { fmt.Fprintf(u.out, format+"\n", args...) }
+func (u *UI) Linef(format string, args ...any) {
+	u.print(func() { fmt.Fprintf(u.out, format+"\n", args...) })
+}
 
 // marks says how a result starts. A pipe, a log file and a terminal that
 // can't show the symbols get the words in the columns the commands have always
@@ -87,61 +101,69 @@ func (u *UI) marks() (ok, warn, fail, indent string) {
 	return "  ok    ", "  warn  ", "  FAIL  ", "        "
 }
 
+// capital starts s with a capital, as a line of the compact view does.
+func capital(s string) string {
+	if s == "" || strings.HasPrefix(s, "opencode") { // a name written in lower case
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
+}
+
 // Pass writes the result of a check that passed.
 func (u *UI) Pass(name, detail string) {
 	ok, _, _, _ := u.marks()
-	fmt.Fprintf(u.out, "%s%s: %s\n", ok, name, detail)
+	if u.Pretty() {
+		name = capital(name)
+	}
+	u.print(func() {
+		if u.Pretty() {
+			fmt.Fprintf(u.out, "%s%s  %s\n", ok, name, u.Dim(detail))
+			return
+		}
+		fmt.Fprintf(u.out, "%s%s: %s\n", ok, name, detail)
+	})
 }
 
 // Warn writes a problem that doesn't stop the command.
 func (u *UI) Warn(name, problem, fix string) {
 	_, warn, _, indent := u.marks()
-	fmt.Fprintf(u.out, "%s%s: %s\n%s%s\n", warn, name, problem, indent, fix)
+	if u.Pretty() {
+		name = capital(name)
+	}
+	u.print(func() {
+		if u.Pretty() {
+			fmt.Fprintf(u.out, "%s%s: %s\n%s%s\n", u.Bold(warn), name, problem, indent, u.Dim("→ "+fix))
+			return
+		}
+		fmt.Fprintf(u.out, "%s%s: %s\n%s%s\n", warn, name, problem, indent, fix)
+	})
 }
 
-// Fail writes a problem that does, and what to do about it.
+// Fail writes a problem that does, and what to do about it. An empty name
+// leaves the problem on its own.
 func (u *UI) Fail(name, problem, fix string) {
 	_, _, fail, indent := u.marks()
-	fmt.Fprintf(u.out, "%s%s: %s\n%sFix: %s\n", fail, name, problem, indent, fix)
+	if name != "" {
+		problem = name + ": " + problem
+	}
+	if u.Pretty() {
+		problem = capital(problem)
+	}
+	u.print(func() {
+		if u.Pretty() {
+			fmt.Fprintf(u.out, "%s%s\n%s%s\n", u.Bold(fail), problem, indent, "→ "+fix)
+			return
+		}
+		fmt.Fprintf(u.out, "%s%s\n%sFix: %s\n", fail, problem, indent, fix)
+	})
 }
 
 var frames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 // Spin says what a long step is doing and returns the function that says how
-// it ended. On a terminal the line shows a spinner until then and is replaced
-// by the result; elsewhere the two are two lines.
+// it ended: a Step, for the callers that need no more.
 func (u *UI) Spin(doing string) (done func(result string)) {
-	if !u.env.Terminal || !u.env.UTF8 {
-		fmt.Fprintln(u.out, doing)
-		return func(result string) {
-			if result != "" {
-				fmt.Fprintln(u.out, result)
-			}
-		}
-	}
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
-		for i := 0; ; i++ {
-			fmt.Fprintf(u.out, "\r%s %s\x1b[K", u.Accent(frames[i%len(frames)]), doing)
-			select {
-			case <-stop:
-				return
-			case <-tick.C:
-			}
-		}
-	}()
-	var once sync.Once
-	return func(result string) {
-		once.Do(func() {
-			close(stop)
-			<-stopped
-			if result == "" {
-				result = doing
-			}
-			fmt.Fprintf(u.out, "\r%s %s\x1b[K\n", u.Accent("✓"), result)
-		})
-	}
+	s := u.Step(doing)
+	return s.Done
 }

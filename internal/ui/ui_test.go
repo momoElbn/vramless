@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/ui/uitest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -170,24 +172,101 @@ func TestResultLines(t *testing.T) {
 	}
 }
 
-func TestSpinOnAPipeIsTwoLines(t *testing.T) {
+func TestStepsOnAPipeAreSentences(t *testing.T) {
 	var out bytes.Buffer
-	done := New(&out, Env{}).Spin("Creating the AWS setup; this takes a few minutes...")
-	done("The AWS setup is up to date.")
-	if want := "Creating the AWS setup; this takes a few minutes...\nThe AWS setup is up to date.\n"; out.String() != want {
-		t.Errorf("out = %q", out.String())
+	u := New(&out, Env{})
+	s := u.Step("Creating the AWS setup")
+	s.Detail("not shown")
+	s.Progress("copying the weights", 50, 100)
+	u.Detailf("a detail for logs")
+	s.Done("The AWS setup is up to date.")
+	u.Step("Done already.").Hide()
+	want := "Creating the AWS setup...\n  copying the weights: 50% (50 B of 100 B)\na detail for logs\nThe AWS setup is up to date.\nDone already.\n"
+	if out.String() != want {
+		t.Errorf("out = %q\nwant %q", out.String(), want)
 	}
 }
 
-func TestSpinOnATerminalEndsWithAMark(t *testing.T) {
-	var out syncBuffer
-	done := New(&out, Env{Terminal: true, UTF8: true}).Spin("Waiting")
-	time.Sleep(250 * time.Millisecond)
-	done("Done")
-	done("again") // a second call changes nothing
-	got := out.String()
-	if !strings.Contains(got, "\r⠋ Waiting") || !strings.HasSuffix(got, "\r✓ Done\x1b[K\n") || strings.Contains(got, "again") {
+func TestStepsOnATerminal(t *testing.T) {
+	var out bytes.Buffer
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	u := New(&out, Env{Terminal: true, UTF8: true, Width: 100})
+	u.SetClock(func() time.Time { return now })
+
+	s := u.Step("Starting the instance")
+	s.Detail("m7i.xlarge · ca-central-1a")
+	u.Detailf("i-0123 launched") // only for logs
+	now = now.Add(70 * time.Second)
+	s.Done("Instance started")
+
+	s = u.Step("Getting the model ready")
+	s.Progress("copying the weights", 1<<30, 4<<30)
+	got := uitest.Screen(out.String())
+	if last := got[len(got)-1]; !strings.Contains(last, "copying the weights  ━━━━━") || !strings.Contains(last, "25%  1.0 GiB of 4.0 GiB") {
+		t.Errorf("the running step reads %q", last)
+	}
+	u.Alertf("AWS can't start an instance yet")
+	now = now.Add(time.Second)
+	s.Done("Model ready")
+	u.Step("Nothing to do").Hide()
+	u.Donef("Gateway on 127.0.0.1:4141")
+
+	want := []string{
+		"  ✓ Instance started  1m 10s",
+		"  ! AWS can't start an instance yet",
+		"  ✓ Model ready",
+		"  ✓ Gateway on 127.0.0.1:4141",
+	}
+	if got := uitest.Screen(out.String()); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("screen:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if strings.Contains(out.String(), "i-0123") {
+		t.Error("the compact view printed a detail")
+	}
+}
+
+func TestStepsNeverWrapOnANarrowTerminal(t *testing.T) {
+	var out bytes.Buffer
+	u := New(&out, Env{Terminal: true, UTF8: true, Width: 30})
+	s := u.Step("Getting the model ready for you")
+	s.Progress("copying the weights", 1, 4)
+	line := uitest.Screen(out.String())[0]
+	if n := len([]rune(line)); n >= 30 {
+		t.Errorf("%d columns on a terminal of 30: %q", n, line)
+	}
+	s.Done("")
+}
+
+func TestVerboseShowsTheDetailsOnATerminal(t *testing.T) {
+	var out bytes.Buffer
+	u := New(&out, Env{Terminal: true, UTF8: true, Width: 100})
+	u.SetVerbose(true)
+	s := u.Step("Starting the instance")
+	u.Detailf("i-0123 launched")
+	s.Done("Instance started")
+	if got := out.String(); got != "Starting the instance...\ni-0123 launched\nInstance started\n" {
 		t.Errorf("out = %q", got)
+	}
+}
+
+func TestBox(t *testing.T) {
+	var out bytes.Buffer
+	New(&out, Env{}).Box("Estimated cost", "about $1 a month", "not included: S3")
+	if got := out.String(); got != "Estimated cost:\n  about $1 a month\n  not included: S3\n" {
+		t.Errorf("plain box = %q", got)
+	}
+	out.Reset()
+	New(&out, Env{Terminal: true, UTF8: true, Width: 80}).Box("Estimated cost", "about $1 a month")
+	golden(t, "box-utf8.golden", out.String())
+}
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		42 * time.Second: "42s", 185 * time.Second: "3m 05s", 62 * time.Minute: "1h 02m", 1500 * time.Millisecond: "2s",
+	} {
+		if got := Duration(d); got != want {
+			t.Errorf("Duration(%v) = %q, want %q", d, got, want)
+		}
 	}
 }
 
@@ -328,19 +407,18 @@ func TestLinePrompter(t *testing.T) {
 	})
 }
 
-// syncBuffer is a buffer the spinner's goroutine and the test can share.
-type syncBuffer struct {
-	mu  chan struct{}
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) lock() func() {
-	if b.mu == nil {
-		b.mu = make(chan struct{}, 1)
+func TestStepProgressSaysHowLongIsLeft(t *testing.T) {
+	var out bytes.Buffer
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	u := New(&out, Env{Terminal: true, UTF8: true, Width: 140})
+	u.SetClock(func() time.Time { return now })
+	s := u.Step("Getting the model ready")
+	s.Progress("copying the weights", 0, 100<<20)
+	now = now.Add(20 * time.Second)
+	s.Progress("copying the weights", 40<<20, 100<<20) // 2 MiB/s, 60 MiB to go
+	lines := uitest.Screen(out.String())
+	if last := lines[len(lines)-1]; !strings.Contains(last, "40%  40.0 MiB of 100.0 MiB · 2.0 MiB/s · 30s left") {
+		t.Errorf("the bar reads %q", last)
 	}
-	b.mu <- struct{}{}
-	return func() { <-b.mu }
+	s.Done("Model ready")
 }
-
-func (b *syncBuffer) Write(p []byte) (int, error) { defer b.lock()(); return b.buf.Write(p) }
-func (b *syncBuffer) String() string              { defer b.lock()(); return b.buf.String() }
