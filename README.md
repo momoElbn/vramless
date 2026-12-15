@@ -49,7 +49,7 @@ bin/vramless up --model qwen4-35b --dry-run   # the plan, the estimate; changes 
 bin/vramless up --model qwen4-35b             # the first run copies the weights from Hugging Face into your bucket, then starts the GPU
 ```
 
-Later starts read the weights from the bucket. `--budget` serves a 4-bit build on a smaller GPU (an L4); `scripts/check-budget-model.sh` measures the context it gets there.
+Later starts read the weights from the bucket. `--budget`, the same model at 4-bit on a much cheaper GPU (an L4) through llama.cpp, isn't available yet.
 
 ## Development
 

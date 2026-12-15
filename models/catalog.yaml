@@ -30,23 +30,11 @@ models:
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
-    # 4-bit routed experts (AutoRound W4A16, group 128) with Qwen's FP8 n-gram
-    # table: the smallest GPU footprint of the 4-bit builds on 2026-12-15.
-    # Its card lists vLLM on Intel GPUs, not CUDA: scripts/check-budget-model.sh
-    # finds out whether it serves on an L4, and with how much context.
-    hf_repo: chwar102145/Qwen4-35B-A3B-W4A16-G128-AutoRound-FP8PLE
-    revision: f4322b88fca77605e650378866362ff287e672eb
-    vllm_image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
-    served_name: vramless/qwen4-35b-budget
+    # Not deployable yet: Phase 9B serves it with llama.cpp, from Unsloth's
+    # 4-bit GGUF. vLLM keeps every weight on the GPU, and on an L4 the 4-bit
+    # builds of Qwen4 leave no room for the cache; llama.cpp keeps the experts
+    # that don't fit in host RAM and reads the n-gram table from disk.
     gpu_profile: l4-24g
-    # No MTP head and no vision encoder, to leave room for the cache. An L4
-    # (Ada) has no FP4: the cache is FP8. --max-model-len auto becomes the
-    # measured context.
-    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, auto,
-                --disable-flashinfer-autotune, --kv-cache-dtype, fp8,
-                --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
-                --language-model-only,
-                --load-format, runai_streamer]
     max_concurrency: 1
 
   - id: dev-tiny
@@ -75,5 +63,5 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM for the N-gram table; its FP8 needs SM89+ (L4), not the A10G (g5)
+  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # an L4 each; Phase 9B sets the types and order for llama.cpp
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

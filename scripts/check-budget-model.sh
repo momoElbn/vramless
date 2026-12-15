@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Finds out whether the budget model (qwen4-35b-budget) serves on its L4, and
-# with how much context, then writes it down (PLAN.md, Phase 9):
+# with how much context, then writes it down. It needs the budget model
+# pinned, which Phase 9B does; 9B also turns it into a sweep for llama.cpp,
+# where a longer context costs speed (PLAN.md, Phase 9B):
 # models/catalog.yaml gets its --max-model-len, context and max_output, and
 # the measurement goes to bench/results/budget-context-<date>.json.
 #

@@ -46,14 +46,15 @@ func TestMaxOutput(t *testing.T) {
 	}
 }
 
-// The measured context goes into the shipped catalog, for both models that
-// measure it, and only into the model it is for. The numbers are made up.
+// The measured context goes into the shipped catalog, and only into the
+// model it is for. The numbers are made up. (The budget model measures its
+// context from Phase 9B, which serves it with llama.cpp.)
 func TestSetContextOnTheCatalog(t *testing.T) {
 	data, err := os.ReadFile("../../../models/catalog.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, model := range []string{"qwen4-35b", "qwen4-35b-budget"} {
+	for _, model := range []string{"qwen4-35b"} {
 		out, err := setContext(string(data), model, 12345, "bench/results/test.json")
 		if err != nil {
 			t.Fatalf("%s: %v", model, err)

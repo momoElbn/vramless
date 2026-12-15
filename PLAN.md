@@ -178,10 +178,9 @@ models:
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
     fallback: sonnet
-  - id: qwen4-35b-budget                   # selected by --budget
-    hf_repo: <4-bit NVIDIA checkpoint, chosen in Phase 9>   # no official 4-bit release: a community W4A16 build with Qwen's FP8 n-gram table
+  - id: qwen4-35b-budget                   # selected by --budget; served by llama.cpp from Phase 9B
+    hf_repo: <unsloth/Qwen4-35B-A3B-GGUF, Phase 9B>   # the 4-bit GGUF (UD-Q4_K_XL) and its 4-bit n-gram table
     gpu_profile: l4-24g
-    vllm_args: [--max-model-len, <measured; auto until then>, --kv-cache-dtype, fp8, --language-model-only, ...same parsers...]   # an L4 has no FP4
     max_concurrency: 1
   - id: dev-tiny
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
@@ -203,7 +202,7 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # 32+ GiB host RAM for the N-gram table (vLLM keeps it in host RAM); its FP8 needs SM89+ (L4), not the A10G (g5)
+  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # an L4 each; Phase 9B sets the types and their order for llama.cpp
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
@@ -642,8 +641,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw. The `GPU state` line of a GPU turning READY carries the instance, type and zone, and `boot_s`: each boot step in seconds after the launch; each request's line has its `cold_wait_ms`.
 - Spot price lookup (`internal/pricing` from Phase 8B; `DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost. A row gets the price in effect at its instance's launch, looked up once per instance; without one it stays NULL and `cost` counts its hours as unpriced.
 - `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp). It drives the group itself and sends the first request straight to the agent, so the gateway's wait timeout doesn't cut a long start short. Each cycle also records whether the boot copied weights (`mirrored`), the agent's `uptime_s` before it went off, and the billed time from the launch to the end of the termination.
-- `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog (also as `context`, with a `max_output`) and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
-  - The script uses the stack in `VRAMLESS_STACK` (default `dev`): two stacks' gateways would share `127.0.0.1:4141`. Until the context is measured, `up --budget` says so, and opencode is told no limit.
+- `--budget` moved to Phase 9B. No 4-bit build of Qwen4 leaves an L4 room for the cache under vLLM, which keeps every weight on the GPU: the smallest, 4-bit experts with an FP8 n-gram table, needs about 21 GiB of the L4's 24 GB before any context. The catalog keeps `qwen4-35b-budget` unpinned, so `up --budget` refuses it and says so. What Phase 9 built for it stays: `up --budget` prints the measured context before applying, or says it isn't measured (opencode is then told no limit), and `scripts/check-budget-model.sh` measures it with the stack in `VRAMLESS_STACK` (default `dev`; two stacks' gateways would share `127.0.0.1:4141`).
 
 **Done when**
 - [ ] Unit tests for the Spot price lookup (fake EC2) and the uptime → cost calculation.
@@ -654,9 +652,45 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] `bench/results/coldstart-<date>.json` has at least 5 cold starts with the full breakdown.
 - [ ] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
 - [ ] No Hugging Face traffic on boots after the first (agent log).
-- [ ] `--budget` on g6.2xlarge serves opencode with its measured context; the context figure is committed.
 
 **Cost cap:** $25.
+
+---
+
+### Phase 9B — The budget tier: Qwen4 at 4-bit on an L4, with llama.cpp
+
+**Goal:** `vramless up --budget` serves the same model, Qwen4 35B-A3B, at 4-bit on one L4 Spot instance, a much cheaper GPU than the g7e, with a long context. Its measured speed, context and price decide whether solo mode's default moves to it (VRAMLESS.md, D18).
+
+**Why llama.cpp:** vLLM keeps every weight on the GPU, so no 4-bit Qwen4 leaves an L4 room for the cache (Phase 9). llama.cpp splits the model: the GPU keeps the dense part, the KV cache and as many experts as fit (`--fit`, with a GPU cache for the others, `--moe-cache-mib`); the CPU computes the experts left in host RAM; the n-gram table is read from disk on demand (`--lazy-mode`). It is the ggml-org project (MIT), with official server images, its own Qwen4 GGUF and Qwen4 support (`qwen4exp`, the Qwen4 chat template and tool-call parser). Strata, built on parts of llama.cpp and tuned for the same split, is not used: it is three months old and run by one person. It can become a second engine only if a committed benchmark on the same instance shows it faster, with its image pinned like any other.
+
+**Changes**
+- **Catalog:**
+  - `engine: vllm | llamacpp` (default `vllm`). `vllm_image` and `vllm_args` become `image` and `args` for both engines; the Terraform inputs (`engine_image`, `engine_args`) and the on-instance unit (`vramless-engine.service`) follow.
+  - `files`: the patterns of the repository's files to mirror. The Unsloth repository holds every quantization; the budget model mirrors one, `UD-Q4_K_XL/*` (the model and its 4-bit n-gram table), plus the MTP sidecar if drafting pays.
+  - `qwen4-35b-budget`: `unsloth/Qwen4-35B-A3B-GGUF` at a pinned revision; `ghcr.io/ggml-org/llama.cpp:server-cuda` (or `server-cuda13`) pinned by digest, a build with the Qwen4 fixes; args starting from `--jinja --fit on -c <context> --parallel 1 --metrics`, an 8-bit KV cache, and the expert, lazy-read and drafting options the measurement keeps. The PR records each arg and why.
+- **Weights on the instance:** llama.cpp reads local files, not S3. The user data mounts the instance's NVMe instance store (every g6 has one; it is wiped when the instance stops, which suits a copy) at `/opt/vramless/models`, else a directory on the root volume. The agent copies the mirrored files there from S3 before it creates the weights-ready file; the `weights` boot time and `mirror` progress cover the copy. The n-gram table is read from that disk.
+- **On the instance:** either engine is a container that publishes `127.0.0.1:8000` with `/v1`, `/health` (llama.cpp answers 503 while it loads) and `/metrics` (llama.cpp's `--metrics`). The agent's readiness and `/agent/metrics` use them unchanged. vLLM-only settings (`VLLM_ENGINE_READY_TIMEOUT_S`, the Run:ai streamer) stay on vLLM.
+- **Profile `l4-24g`:** g6.4xlarge first (16 vCPUs for the experts the CPU computes, 64 GiB of RAM, a 600 GB instance store), then g6.2xlarge and gr6.4xlarge. Each fits the 16-vCPU G Spot quota.
+- **Context is chosen, not just measured:** with llama.cpp a longer context leaves fewer experts on the GPU, so answers get slower. `scripts/check-budget-model.sh` becomes a sweep: for 131,072, 262,144, 524,288 and 1,048,576 tokens it starts the model, measures prefill on a 16k prompt and decode speed, and writes `bench/results/budget-context-<date>.json`. The PR picks the context from that file and says why; `-write` sets it in the catalog (`-c`, `context`, `max_output` by the existing rule).
+- **`up --budget`:** says it serves Qwen4 at 4-bit on an L4 through llama.cpp, with the measured context; the cost box already uses the profile's Spot prices.
+- **Tool calls:** the opencode conformance checks of Phase 5 run against llama.cpp's Qwen4 parser (the gateway passes tools through untouched).
+
+**Done when**
+- [ ] Catalog tests: `engine`, `image`, `args` and `files` parse and validate; a `llamacpp` model needs `files`; vLLM entries behave as before.
+- [ ] Mirror tests (fake Hugging Face and S3): only the files matching `files` are copied, and the `.complete` list names them.
+- [ ] Agent tests: the copy from S3 to the local directory (fake S3, a temp dir) with its progress, and readiness from a fake llama.cpp `/health` that answers 503, then 200.
+- [ ] Terraform plan tests: the engine unit for each engine, and the instance-store mount.
+- [ ] `up --budget --dry-run` golden output.
+
+**🟠 Live checks**
+- [ ] `up --budget` on g6.4xlarge: opencode completes the three Phase 9 tasks with tool calls working.
+- [ ] The context sweep is committed, and the catalog's context comes from it.
+- [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
+- [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.
+
+**Needs:** Phase 9 merged.
+
+**Cost cap:** $10.
 
 ---
 
@@ -781,7 +815,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `concurrency`: 1, 4, 8 and 16 sessions;
   - `prefix-cache`: on vs off;
   - `batching`: `--max-num-seqs` 16 / 64 / 256;
-  - `quantization`: FP8 on g7e vs 4-bit on l4-24g, for the `--budget` profile.
+  - `quantization`: FP8 on g7e with vLLM vs 4-bit on l4-24g with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
 - Metrics per run:
   - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;
   - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;
@@ -968,6 +1002,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 | 8 CPU end-to-end | $5 |
 | 8B Guided setup | $2 |
 | 9 GPU | $25 |
+| 9B Budget on llama.cpp | $10 |
 | 10 Fallback + chaos | $15 |
 | 11 Cost + release | $10 |
 | 12 Team on ASG | $10 |
@@ -977,6 +1012,6 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 | 18 Observability | $5 |
 | 19 Evals | $20 |
 | 20 Canary | $15 |
-| **Total** | **≈ $183** |
+| **Total** | **≈ $193** |
 
 AWS credits can cover these. A Budget alert is the backstop.

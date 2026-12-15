@@ -402,10 +402,28 @@ func TestUpShowsHowFarTheWeightsAreCopied(t *testing.T) {
 }
 
 // --budget says the context it will get before anything is applied: measured,
-// or not yet. The numbers are made up.
+// or not yet. The pin and the numbers are made up: the shipped budget model
+// isn't pinned until Phase 9B.
 func TestUpBudgetSaysItsContext(t *testing.T) {
+	budget := func(context, maxOutput int) catalogLoader {
+		return func() (*catalog.Catalog, error) {
+			c, err := models.Load()
+			if err != nil {
+				return nil, err
+			}
+			for i := range c.Models {
+				if c.Models[i].ID == budgetModel {
+					c.Models[i].HFRepo = "Test/Qwen4-35B-A3B-4bit"
+					c.Models[i].Revision = strings.Repeat("e", 40)
+					c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("f", 64)
+					c.Models[i].Context, c.Models[i].MaxOutput = context, maxOutput
+				}
+			}
+			return c, nil
+		}
+	}
 	h := newHarness(t)
-	h.load = models.Load
+	h.load = budget(0, 0)
 	out, err := h.up("--budget", "--dry-run")
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
@@ -416,17 +434,18 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	}
 
 	h = newHarness(t)
-	h.load = func() (*catalog.Catalog, error) {
-		c, err := models.Load()
-		if err != nil {
-			return nil, err
-		}
-		for i := range c.Models {
-			if c.Models[i].ID == "qwen4-35b-budget" {
-				c.Models[i].Context, c.Models[i].MaxOutput = 20480, 5120
-			}
-		}
-		return c, nil
-	}
+	h.load = budget(20480, 5120)
 	contains(t, h.mustUp("--budget", "--dry-run"), "The budget model serves 20,480 tokens of context on g6.2xlarge or g6.4xlarge, as measured, with up to 5,120 per answer.")
+}
+
+// Until Phase 9B pins it, the shipped budget model refuses to deploy and
+// says what to use instead.
+func TestUpBudgetIsNotDeployableYet(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	out, err := h.up("--budget", "--dry-run")
+	if err == nil {
+		t.Fatalf("up --budget deployed an unpinned model:\n%s", out)
+	}
+	contains(t, err.Error(), "model qwen4-35b-budget can't be deployed yet")
 }
