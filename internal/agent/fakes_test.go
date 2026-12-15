@@ -433,7 +433,7 @@ type testAgent struct {
 
 func testConfig(t *testing.T) Config {
 	t.Helper()
-	return Config{
+	return Config{ //nolint:gosec // G101: parameter names, not credentials
 		Stack: "dev", Region: "ca-central-1", Bucket: "vramless-123456789012-ca-central-1-models",
 		Model: "dev-tiny", ModelRepo: testRepo, ModelRevision: testRevision,
 		IdleTimeout: 15 * time.Minute, MaxUptime: 12 * time.Hour, LogGroup: testGroup,
