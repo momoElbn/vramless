@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -48,4 +52,25 @@ func TestStatusOnATerminal(t *testing.T) {
 	h.onATerminal()
 	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n")
 	golden(t, "status_terminal.golden.txt", seen(t, h, h.status()))
+}
+
+// What was run on 2026-12-15: removing twice, then purging, said nothing on
+// a terminal, and the next up didn't greet a stack it set up again.
+func TestRemoveAndPurgeOnATerminal(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	h.onATerminal()
+	contains(t, seen(t, h, h.mustDown("--remove", "--yes")), "✓ AWS setup deleted")
+	if _, err := os.Stat(filepath.Join(h.home, ".vramless/stacks/dev/terraform.tfstate")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the emptied Terraform state is still there: %v", err)
+	}
+	contains(t, seen(t, h, h.mustDown("--remove", "--yes")), "Nothing to delete: stack dev isn't set up in ca-central-1.")
+	purged := seen(t, h, h.mustDown("--purge", "--yes"))
+	contains(t, purged, "✓ Weights bucket deleted")
+	if strings.Contains(purged, "Nothing to delete") || strings.Contains(purged, "bucket stays") {
+		t.Errorf("purge says:\n%s", purged)
+	}
+	if got := seen(t, h, h.mustUp("--yes", "--no-code")); !strings.Contains(got, "██╗") {
+		t.Errorf("setting the stack up again doesn't greet it:\n%s", got)
+	}
 }

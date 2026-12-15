@@ -82,7 +82,10 @@ func (u *UI) Details() io.Writer {
 func (u *UI) Notef(format string, args ...any) {
 	u.print(func() {
 		if u.Pretty() {
-			fmt.Fprintf(u.out, "  %s\n", u.Dim(fmt.Sprintf(format, args...)))
+			// Blank lines before the note stay blank, without the indent.
+			text := fmt.Sprintf(format, args...)
+			trimmed := strings.TrimLeft(text, "\n")
+			fmt.Fprintf(u.out, "%s  %s\n", text[:len(text)-len(trimmed)], u.Dim(trimmed))
 			return
 		}
 		fmt.Fprintf(u.out, format+"\n", args...)

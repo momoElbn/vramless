@@ -422,3 +422,11 @@ func TestStepProgressSaysHowLongIsLeft(t *testing.T) {
 	}
 	s.Done("Model ready")
 }
+
+func TestNoteKeepsBlankLinesBlank(t *testing.T) {
+	var out bytes.Buffer
+	New(&out, Env{Terminal: true, UTF8: true, Width: 80}).Notef("\nDry run: nothing was created.")
+	if got := out.String(); got != "\n  Dry run: nothing was created.\n" {
+		t.Errorf("got %q", got)
+	}
+}

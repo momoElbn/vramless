@@ -71,6 +71,9 @@ func askUsage(ctx context.Context, u *ui.UI, p ui.Prompter, o upOptions, interac
 		}
 	}
 	if interactive {
+		if !u.Pretty() {
+			u.Linef("") // after the plan in --verbose
+		}
 		u.Donef("You code with AI %s a week, about %s a day", plural(use.daysPerWeek, "day"), plural(use.hoursPerDay, "hour"))
 	}
 	return use, nil

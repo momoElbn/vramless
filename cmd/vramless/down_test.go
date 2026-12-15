@@ -76,8 +76,8 @@ func TestDownRemoveKeepsTheBucket(t *testing.T) {
 		t.Errorf("group %v, key %v, bucket %v, destroys %d", group, key, bucket, h.destroys)
 	}
 
-	// Run again, it finds nothing left to destroy.
-	h.mustDown("--remove", "--yes")
+	// Run again, it finds nothing left to destroy, and says so.
+	contains(t, h.mustDown("--remove", "--yes"), "Nothing to delete: stack dev isn't set up in ca-central-1.")
 
 	// The next up reuses the bucket instead of creating it.
 	h.mustUp("--yes")
@@ -89,6 +89,7 @@ func TestDownRemoveKeepsTheBucket(t *testing.T) {
 	if _, _, bucket := h.deployed(); bucket {
 		t.Errorf("the bucket is still there:\n%s", out)
 	}
+	contains(t, out, "is deleted, with the weights")
 }
 
 func TestDownPurge(t *testing.T) {

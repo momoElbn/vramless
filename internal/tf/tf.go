@@ -110,6 +110,15 @@ func Deployed(dir string) (v Vars, hasState bool, err error) {
 	return v, hasState, nil
 }
 
+// RemoveState deletes the stack's Terraform state, once a destroy left it
+// empty, so that the stack reads as not set up. Terraform's backups stay.
+func RemoveState(dir string) error {
+	if err := os.Remove(filepath.Join(dir, stateFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the empty Terraform state: %w", err)
+	}
+	return nil
+}
+
 // Install returns the path of the pinned Terraform in binDir, downloading it
 // (checksum and signature verified) when it isn't there.
 func Install(ctx context.Context, binDir string, out io.Writer) (string, error) {

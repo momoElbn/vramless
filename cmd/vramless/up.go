@@ -281,7 +281,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 	// The first setup gets the headline, as a welcome; every later session
 	// the one-line header, so that the steps stay on screen.
-	if _, hasState, err := tf.Deployed(d.dir); err == nil && !hasState && u.Pretty() {
+	// What was last applied is written by an apply and deleted by
+	// `down --remove`: without it, this up sets the stack up.
+	if applied, _, err := tf.Deployed(d.dir); err == nil && applied.Stack == "" && u.Pretty() {
 		u.Headline(version.Get().Short())
 		u.Notef("Setting up stack %s · %s · %s", d.name, d.model.ID, d.stack.Region)
 		u.Linef("")

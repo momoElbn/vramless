@@ -186,9 +186,10 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	if err != nil {
 		return err
 	}
+	destroyed := false
 	switch {
 	case hasState:
-		if err := destroy(ctx, u, env, r, bucket, purge); err != nil {
+		if destroyed, err = destroy(ctx, u, env, r, bucket, purge); err != nil {
 			return fmt.Errorf("%w (Terraform's output is in %s; run the command again)", err, tf.LogPath(r.dir))
 		}
 	case deployed:
@@ -207,19 +208,24 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	if err != nil {
 		return err
 	}
+	say := sayer(u)
+	if destroyed && !u.Pretty() {
+		u.Linef("The AWS setup of stack %s is deleted.", r.name)
+	}
 	if purge && exists {
+		step := u.Step(say("Deleting the weights bucket", "Deleting "+bucket.Name+"..."))
 		if err := bucket.Empty(ctx); err != nil {
+			step.Fail(say("The weights bucket could not be deleted", "The bucket could not be emptied."))
 			return err
 		}
 		if err := bucket.Delete(ctx); err != nil {
+			step.Fail(say("The weights bucket could not be deleted", "The bucket could not be deleted."))
 			return err
 		}
+		step.Done(say("Weights bucket deleted", "The bucket "+bucket.Name+" is deleted, with the weights."))
 		exists = false
-	}
-	if !u.Pretty() {
-		u.Linef("The AWS setup of stack %s is deleted.", r.name)
-	} else if !hasState {
-		u.Donef("AWS setup deleted")
+	} else if !destroyed {
+		u.Notef("Nothing to delete: stack %s isn't set up in %s.", r.name, r.stack.Region)
 	}
 	if exists {
 		u.Linef("")
@@ -229,18 +235,21 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	return nil
 }
 
-func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket awsx.Bucket, purge bool) error {
+// destroy deletes what the stack's Terraform state holds, and says whether
+// there was anything. An empty state is removed, so that the stack reads as
+// not set up.
+func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket awsx.Bucket, purge bool) (bool, error) {
 	say := sayer(u)
 	runner, err := env.terraform(ctx, r.home, r.name, u.Details())
 	if err != nil {
-		return err
+		return false, err
 	}
 	resources, err := runner.Resources(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(resources) == 0 {
-		return nil
+		return false, tf.RemoveState(r.dir)
 	}
 	var bucketResources []string
 	for _, a := range resources {
@@ -254,27 +263,28 @@ func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket aws
 		// Terraform can't delete a bucket with objects in it.
 		exists, err := bucket.Exists(ctx)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if exists {
 			empty := u.Step(say("Emptying the weights bucket", "Emptying "+bucket.Name+"..."))
 			if err := bucket.Empty(ctx); err != nil {
-				return err
+				empty.Fail(say("The weights bucket could not be emptied", "The bucket could not be emptied."))
+				return false, err
 			}
 			empty.Done(say("Weights bucket emptied", ""))
 		}
 	default:
 		// Out of the state, so that destroying leaves it alone.
 		if err := runner.Forget(ctx, bucketResources); err != nil {
-			return err
+			return false, err
 		}
 	}
 	step := u.Step(say("Deleting the AWS setup", "Deleting the AWS setup (terraform destroy); this takes a few minutes..."))
 	step.Detail("a few minutes")
 	if err := runner.Destroy(ctx); err != nil {
 		step.Fail(say("The AWS setup could not be deleted", "The AWS setup could not be deleted."))
-		return err
+		return false, err
 	}
 	step.Done(say("AWS setup deleted", ""))
-	return nil
+	return true, tf.RemoveState(r.dir)
 }
