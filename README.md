@@ -3,7 +3,7 @@
 > Big models, your cloud, zero idle cost.
 
 > [!WARNING]
-> **Under construction.** Nothing here works yet. The build follows [PLAN.md](PLAN.md), one phase per pull request.
+> **Under construction.** The build follows [PLAN.md](PLAN.md), one phase per pull request. `vramless up`, `down` and `status` are tested against a fake AWS only: they haven't been run on a real account yet, only the small CPU test model can be deployed, and there is no Bedrock fallback yet.
 
 Vramless runs open coding models such as Qwen4 35B-A3B on a GPU in **your own AWS account**, and you pay only while you use it. Coding agents like [opencode](https://opencode.ai) talk to it through an OpenAI-compatible API.
 
@@ -25,12 +25,27 @@ Small teams can share one GPU (team mode), and teams that already run EKS can in
 - [PLAN.md](PLAN.md): the build plan, phase by phase.
 - [docs/architecture/](docs/architecture/): diagrams.
 
+## Try it on AWS (CPU test model)
+
+This creates resources that AWS bills. Sign in to AWS with a profile (`aws sso login` or `aws configure`), have [opencode](https://opencode.ai) 2.x installed, and run on macOS or Linux (on Windows, inside WSL with systemd).
+
+```sh
+make build                              # bin/vramless, and the agent it uploads
+bin/vramless up --model dev-tiny --dry-run   # checks the account, shows the plan and what is billed; changes nothing
+bin/vramless up --model dev-tiny        # creates what is missing, wakes the instance, opens opencode
+bin/vramless status                     # the instance, the gateway, what to fix
+bin/vramless down                       # turns the instance off now; the setup stays
+bin/vramless down --remove              # deletes the setup, keeps the weights bucket (--purge deletes it too)
+```
+
+The instance turns itself off after 15 minutes without a request (`idle_timeout`), also when your laptop is closed. The gateway runs as a user service on 127.0.0.1:4141 and reads the API key from SSM; `up` gives the key to the opencode it starts and to nothing else. The first run installs a pinned Terraform into `~/.vramless/bin`.
+
 ## Development
 
 Needs Go (the version in `go.mod`), `make` and `shellcheck`. The scripts also need AWS CLI v2.
 
 ```sh
-make build        # bin/vramless and bin/vramless-agent
+make build        # bin/vramless, bin/vramless-agent, and the agent that `up` uploads
 make agent        # the static linux/amd64 agent that runs on the GPU instance (bin/linux-amd64/)
 make lint         # golangci-lint (installed into bin/tools on first run), shellcheck, docs copies
 make test         # go test -race ./...

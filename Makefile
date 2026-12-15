@@ -34,7 +34,7 @@ endef
 .PHONY: build agent lint test tf-lint tf-test e2e-local bench-overhead cloud-leaks docs docs-check
 
 ## build: build bin/vramless and bin/vramless-agent (static, no CGO)
-build:
+build: agent
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
 
 ## agent: the static linux/amd64 agent the CLI uploads to the models bucket (bin/linux-amd64/)

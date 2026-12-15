@@ -57,8 +57,8 @@ type Request struct {
 	ColdWait time.Duration
 }
 
-// Uptime is one stretch of time an instance ran. Phase 8 starts writing
-// them.
+// Uptime is one stretch of time an instance ran. The gateway writes them, and
+// SyncUptime ends them.
 type Uptime struct {
 	Stack      string
 	InstanceID string
@@ -89,6 +89,8 @@ type Store interface {
 	Requests(ctx context.Context, f Filter) ([]Request, error)
 	// AddUptime adds an uptime row.
 	AddUptime(ctx context.Context, u Uptime) error
+	// EndUptime sets the end of the stack's open row for the instance.
+	EndUptime(ctx context.Context, stack, instanceID string, end time.Time) error
 	// Uptimes returns the matching uptime rows, earliest start first.
 	Uptimes(ctx context.Context, f Filter) ([]Uptime, error)
 	Close() error

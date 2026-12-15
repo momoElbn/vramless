@@ -29,8 +29,11 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load), newServeCmd(models.Load, new(net.ListenConfig).Listen),
-		newCostCmd(models.Load, time.Now), newOpencodeCmd(models.Load, realOpencodeEnv()))
+	env := realCloudEnv()
+	root.AddCommand(newVersionCmd(), newModelsCmd(models.Load),
+		newUpCmd(models.Load, env), newDownCmd(env), newStatusCmd(models.Load, env), newLogsCmd(env),
+		newServeCmd(models.Load, new(net.ListenConfig).Listen, env),
+		newCostCmd(models.Load, time.Now), newOpencodeCmd(models.Load, env.opencodeEnv))
 	return root
 }
 

@@ -1,0 +1,109 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+)
+
+func (h *harness) status() string {
+	h.t.Helper()
+	out, err := h.run(newStatusCmd(h.load, h.env), "")
+	if err != nil {
+		h.t.Fatalf("status: %v\n%s", err, out)
+	}
+	return out
+}
+
+func TestStatus(t *testing.T) {
+	h := newHarness(t)
+	contains(t, h.status(), "GPU:      not deployed", "isn't deployed", "Fix: vramless up", "Gateway:  not installed")
+
+	h.mustUp("--model", "dev-tiny", "--yes")
+	before := len(h.cloud.Mutations())
+	out := h.status()
+	contains(t, out, "Stack dev in ca-central-1, model dev-tiny", "GPU:      READY: i-", "c7i.xlarge, ca-central-1a",
+		"Idle:     turns off in 14m0s without a request", "Gateway:  running on http://127.0.0.1:4141/v1",
+		"Today:", "h of GPU time", "0 request(s), 0 answered by Bedrock")
+	if strings.Contains(out, "Problems:") {
+		t.Errorf("a healthy stack has problems:\n%s", out)
+	}
+	if strings.Contains(out, h.apiKey()) {
+		t.Error("the key is printed")
+	}
+	if got := h.cloud.Mutations()[before:]; len(got) != 0 {
+		t.Errorf("status changed %v", got)
+	}
+
+	// The address moved and the config changed.
+	h.ip = "198.51.100.9"
+	writeConfig(t, h.home, "stacks: {dev: {model: qwen4-35b}}\n")
+	h.load = gpuCatalog(t)
+	contains(t, h.status(), "doesn't let this machine's address (198.51.100.9) in", "serves dev-tiny, not the config's qwen4-35b")
+
+	h.mustDown()
+	contains(t, h.status(), "GPU:      off", "Gateway:  not installed")
+}
+
+func TestStatusWithoutCredentials(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Errors["GetCallerIdentity"] = errors.New("the SSO session has expired")
+	contains(t, h.status(), "GPU:      unknown", "the SSO session has expired", "aws sso login")
+}
+
+func activity(message string) awsx.Activity {
+	return awsx.Activity{Description: "Launching a new EC2 instance", Status: "Failed", Message: message, Start: time.Now()}
+}
+
+func TestStatusShowsNoCapacity(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
+	h.cloud.Update(func() {
+		h.cloud.Groups["vramless-dev-gpu"].Desired = 1
+		h.cloud.Activities = append(h.cloud.Activities, activity("There is no Spot capacity available."))
+	})
+	contains(t, h.status(), "GPU:      WARMING", "AWS can't start an instance: There is no Spot capacity available.")
+}
+
+func TestLogs(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
+	dir := filepath.Join(h.home, ".vramless", "stacks", "dev")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("x", gatewayTail) + "\ngateway line\n"
+	if err := os.WriteFile(filepath.Join(dir, "gateway.log"), []byte(long), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i, m := range []string{"too old", "agent started\n", "vllm loading"} {
+		at := now.Add(-time.Minute * time.Duration(10-i))
+		if i == 0 {
+			at = now.Add(-2 * time.Hour)
+		}
+		h.cloud.Events = append(h.cloud.Events, cwtypes.FilteredLogEvent{
+			EventId: aws.String(m), Timestamp: aws.Int64(at.UnixMilli()), LogStreamName: aws.String("agent/i-1"), Message: aws.String(m),
+		})
+	}
+	out, err := h.run(newLogsCmd(h.env), "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "== gateway", "gateway line", "== instance (CloudWatch log group vramless-dev-gpu",
+		"agent/i-1 agent started\n", "agent/i-1 vllm loading")
+	if strings.Contains(out, "too old") || strings.Contains(out, "xxxx") {
+		t.Errorf("more than asked for:\n%.200s", out)
+	}
+	if !newLogsCmd(h.env).Hidden {
+		t.Error("logs should be hidden")
+	}
+}

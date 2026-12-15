@@ -132,6 +132,17 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
+	t.Run("no client address", func(t *testing.T) {
+		vars := cpuVars(nil)
+		delete(vars, "client_cidr")
+		p := m.plan(t, vars)
+		for _, r := range p.ResourceChanges {
+			if r.Type == "aws_vpc_security_group_ingress_rule" {
+				t.Errorf("%s planned although no client_cidr was given: nothing may get in", r.Address)
+			}
+		}
+	})
+
 	t.Run("existing bucket", func(t *testing.T) {
 		p := m.plan(t, cpuVars(map[string]any{"create_bucket": false}))
 		for _, r := range p.ResourceChanges {

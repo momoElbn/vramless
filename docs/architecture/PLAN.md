@@ -39,7 +39,8 @@ vramless/
 │   ├── config/     # ~/.vramless/config.yaml
 │   ├── opencode/   # read / merge / back up / write opencode config
 │   ├── tf/         # embedded Terraform, pinned binary install, state dir
-│   ├── awsx/       # AWS SDK v2 helpers: SG /32 updater, SSM, quotas, offerings
+│   ├── awsx/       # AWS SDK v2 helpers: preflight, SG /32 updater, SSM, ASG, models bucket; awsfake for tests
+│   ├── service/    # the gateway as a user service: launchd (macOS), systemd user unit (Linux)
 │   ├── agent/      # TLS proxy, idle timer, IMDS Spot watcher, HF→S3 mirror, /healthz
 │   ├── telemetry/  # slog, Prometheus, OpenTelemetry
 │   ├── ui/         # prompts, step output, headline
@@ -78,23 +79,27 @@ There are four everyday commands, and `vramless --help` shows only these. Don't 
 
 ```
 vramless init                       # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes] [--no-code]
-vramless down [--stack dev] [--remove] [--purge]
-vramless status
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes] [--no-code] [--dry-run]
+vramless down [--stack dev] [--remove] [--purge] [--yes]
+vramless status [--stack dev]
 ```
 
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback and the idle timeout. Running it again changes an answer or repeats the checks.
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
-- **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too. `down` alone never deletes anything.
+  - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
+  - `--model` and `--fallback` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
+  - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
+- **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
 - **`status`**: GPU state, instance, idle time left, uptime and $ today, fallbacks, and anything broken with the command that fixes it.
 
 Everything else is hidden from `--help` and listed by `vramless help --all`:
 
 ```
-vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service)
+vramless serve [--backend-url <url> [--backend-cert-sha256 <hex>]]   # gateway in the foreground (up installs it as a user service).
+                                    # Without --backend-url it serves the stack's GPU, with the key from SSM if VRAMLESS_API_KEY is unset
 vramless opencode configure [--project]   # only the config step of `up`; the local end-to-end uses it
 vramless cost [--since 7d] [--by session|day|model] [--json]
-vramless logs [--follow]
+vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stack's CloudWatch log group
 vramless models list
 vramless bench <scenario>
 vramless image build                # pre-baked AMI
@@ -172,7 +177,7 @@ models:
   - id: dev-tiny
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     gpu_profile: cpu
-    vllm_args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes]
+    vllm_args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
@@ -214,6 +219,7 @@ Other rules:
 - Response headers: `X-Vramless-Backend: gpu|bedrock` and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
+- `GET /healthz` → `{"status": "ok", "stack": "<stack>"}`: the gateway is up; it says nothing about the GPU. `vramless up` waits for it.
 - `GET /healthz`, `GET /metrics` (Prometheus), `GET /scaler/metrics` (team: `{"<model>": {"queued": n, "inflight": n}}`). Outside `/v1`, they need no key: Prometheus doesn't send one, and the series hold counts, never prompts or keys. The `/metrics` series are `vramless_requests_total{model,backend,status}` (`model` is `unknown` for a model the stack doesn't serve), `vramless_tokens_total{backend,type}`, `vramless_ttft_seconds{backend}` and `vramless_tokens_per_second{backend}` (histograms, streamed requests), `vramless_fallback_total{reason}` and `vramless_cold_wait_seconds` (histogram, requests that waited), plus the Go and process collectors.
 - A stream is finished only by `data: [DONE]`; a backend stream that ends without it is broken. The status line waits for the backend's first event, so an answer that fails before it gets an error status instead of a 200. A non-streamed answer that breaks midway is cut off, never ended cleanly.
 - The backend's 401 or 403 is answered with 502, because it refused the gateway's key, not the client's. Other backend errors keep their status, and their body if it is already an OpenAI error JSON.
@@ -263,7 +269,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 - `requests`: `ts` (when the request arrived), `stack`, `model` (as the client wrote it), `backend` (`gpu`, `bedrock`, or `none` when no backend answered), `prompt_tokens` and `completion_tokens` (what the backend reported in its `usage`; 0 when it reported none, such as a client that cut the stream before the final usage event), `ttft_ms` (to the first generated token of a streamed answer, to the first byte of a non-streamed one; NULL when no answer started), `duration_ms`, `status`, `session_id`, `cold_wait_ms`.
 - `status` is how the request ended: the status line, except 499 for a client that left and 502 (or 503 for `wait_timeout`) for an answer that broke after the status line went out.
-- `uptime`: `stack`, `instance_id`, `type`, `az`, `start`, `end` (NULL while running), `spot_price` (USD per hour, NULL when unknown). `stack` is not in the first draft of the table: one database serves every stack, and a cost report is per stack. Written from Phase 8.
+- `uptime`: `stack`, `instance_id`, `type`, `az`, `start`, `end` (NULL while running), `spot_price` (USD per hour, NULL when unknown). `stack` is not in the first draft of the table: one database serves every stack, and a cost report is per stack. Written from Phase 8 by the gateway when it serves a stack's GPU: a row opens at the instance's launch time and ends at the time the group's activity gives, else when it was first seen gone. `down` ends the open rows. `spot_price` stays NULL until Spot prices are looked up (Phase 9).
 - `vramless cost --json` prints a `meter.Report`; its fields are pinned by golden files in `cmd/vramless/testdata/` and `internal/meter/testdata/`. A price the catalog lacks gives a `null` cost, never 0. GPU cost covers the whole span, not each group; Phase 11 attributes it to sessions.
 
 ### Agent API (on the instance, behind TLS)
@@ -290,8 +296,8 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 A root module: the CLI applies it with its own state, one per stack. It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
 
-- **Inputs, required:** `stack`, `vramless_version` (the tag), `client_cidr` (a `/32`), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `vllm_image` (pinned by digest), `vllm_args`.
-- **Inputs, with defaults:** `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`.
+- **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `vllm_image` (pinned by digest), `vllm_args`.
+- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`.
 - **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`.
 - `vllm_args` is everything after `vllm serve` except `--host` and `--port`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `vllm_args`.
 - The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
@@ -303,11 +309,20 @@ A root module: the CLI applies it with its own state, one per stack. It is check
 User data installs Docker if the AMI lacks it, downloads the agent to `/usr/local/bin/vramless-agent`, and writes two systemd units. If it fails, or the agent keeps crashing (5 starts in 300 s), the instance sets its own group to 0.
 
 - `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`.
-- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time).\n- The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
+- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time). On a GPU stack's instance without an NVIDIA GPU it exits instead: that instance only mirrors the weights.\n- The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
+
+### On the user's machine (from Phase 8)
+
+- `~/.vramless/bin/terraform`: the pinned Terraform, installed by the CLI.
+- `~/.vramless/stacks/<stack>/`: the embedded module and its state, `stack.tfvars.json` (the variables last applied), `account` (whose state it is: `up` and `down` refuse another account or region), `terraform.log` and `gateway.log`.
+- The gateway service runs `vramless serve`: `~/Library/LaunchAgents/com.vramless.gateway.<stack>.plist` on macOS, `~/.config/systemd/user/vramless-gateway-<stack>.service` on Linux; Windows runs it inside WSL. Its file sets `VRAMLESS_STACK` and, when the shell has them, `VRAMLESS_REGION`, `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CA_BUNDLE`, `PATH`, `HTTPS_PROXY` and `NO_PROXY`. Never a key: so `up` refuses AWS credentials that exist only in the shell's variables. `down` removes the service.
+- The agent `up` uploads is the linux/amd64 binary next to the CLI, `linux-amd64/vramless-agent` (where `make build` puts it) or `vramless-agent-linux-amd64`; `VRAMLESS_AGENT_BINARY` names another.
 
 ### opencode provider block
 
 `vramless up` merges this block into opencode's config. It backs the file up first and never writes the key itself. The model's `name` is `<catalog id> (Vramless)`, and its `limit` holds the catalog's `context` and `max_output` (`output`). A model without them gets no `limit`; opencode then asks for 32,000 output tokens, which a server with less context refuses.
+
+`vramless up` selects the model for the opencode it starts, without changing the default in any file, with `OPENCODE_CONFIG_CONTENT={"model":"vramless/<served_name>"}` in that process: opencode 2.3.2 merges it over its global and project config (merged into an `OPENCODE_CONFIG_CONTENT` the shell already has).
 
 opencode 2.x resolves `{env:VRAMLESS_API_KEY}` in its background service, which keeps the environment it was started with. A service started without the key sends none (401): run `opencode --standalone`, or `opencode service restart` from a shell that has it. `vramless up` avoids this for the user: it reads the key from SSM and starts `opencode --standalone` with `VRAMLESS_API_KEY` set in that process only, never in a file.
 
@@ -490,7 +505,7 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Changes:** `deploy/terraform/solo/`
 - **Network:** VPC 10.42.0.0/16; one public subnet per available AZ (up to 3); IGW; route table; S3 gateway endpoint. **No NAT gateway.**
-- **Security group** `vramless-<stack>-gpu`: inbound 443 from `var.client_cidr`; outbound 443 to 0.0.0.0/0.
+- **Security group** `vramless-<stack>-gpu`: inbound 443 from `var.client_cidr` (Phase 8: only when it is set); outbound 443 to 0.0.0.0/0.
 - **Launch template:**
   - AMI from an SSM public parameter (variable per profile: AL2023 for `cpu`, AWS Deep Learning Base GPU AMI for GPU profiles);
   - IMDSv2 required with hop limit 2; no key pair; encrypted gp3 root volume sized from the profile;
@@ -560,9 +575,9 @@ These steps can't be done by an agent and some take days, so do them first:
 - `up` opens opencode on the Vramless model without changing the user's default model unasked. opencode 2.3.2 takes `--model` only for `opencode run`, so find the supported way.
 
 **Done when**
-- [ ] Unit tests for the SG updater (IP change → authorize new + revoke old), the ASG state source (fake AWS), and the user service files (golden files).
-- [ ] Unit tests: `serve` takes the key from a fake SSM when the variable is unset; `up` puts it in opencode's environment and nowhere else (fake exec).
-- [ ] `vramless up --dry-run` prints the plan and the cost notice without applying.
+- [x] Unit tests for the SG updater (IP change → authorize new + revoke old), the ASG state source (fake AWS), and the user service files (golden files).
+- [x] Unit tests: `serve` takes the key from a fake SSM when the variable is unset; `up` puts it in opencode's environment and nowhere else (fake exec).
+- [x] `vramless up --dry-run` prints the plan and the cost notice without applying.
 
 **🟠 Live checks** (CPU profile, `dev-tiny`, ca-central-1):
 - [ ] From a clean account, `vramless up --model dev-tiny` finishes with no manual steps and opens opencode, and a streamed reply and a forced tool call (`tool_choice: required`) come back through AWS. `dev-tiny` writes tool calls out as text, so real agent tasks wait for Phase 9.

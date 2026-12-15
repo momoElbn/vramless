@@ -124,6 +124,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("/v1/chat/completions", allow(http.MethodPost, s.completion(backend.PathChatCompletions)))
 	s.mux.Handle("/v1/completions", allow(http.MethodPost, s.completion(backend.PathCompletions)))
 	s.mux.Handle("/v1/models", allow(http.MethodGet, s.listModels))
+	s.mux.Handle("/healthz", allow(http.MethodGet, s.healthz))
 	if s.metrics != nil {
 		// Not under /v1: Prometheus doesn't send the key, and the series
 		// hold counts, never prompts or keys.
@@ -266,6 +267,15 @@ func (s *Server) listModels(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(list) // the client may have gone; nothing else to do
+}
+
+// healthz handles GET /healthz: the gateway is up, and this is its stack. It
+// needs no key, and says nothing about the GPU.
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	// The client may have gone; nothing else to do.
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "stack": s.stack})
 }
 
 // allow answers 405 to any method but method (and HEAD for GET).

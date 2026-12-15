@@ -31,6 +31,7 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
 	t.Setenv("VRAMLESS_STACK", "")
 	t.Setenv("VRAMLESS_REGION", "")
 	t.Setenv(envAPIKey, testKey)
@@ -86,7 +87,7 @@ func fetch(t *testing.T, key, method, url, body string) string {
 
 func runServe(t *testing.T, ctx context.Context, listen listenFunc, args ...string) (string, error) {
 	t.Helper()
-	cmd := newServeCmd(models.Load, listen)
+	cmd := newServeCmd(models.Load, listen, offlineEnv())
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -200,7 +201,8 @@ func TestServeErrors(t *testing.T) {
 		listen listenFunc
 		want   string
 	}{
-		{"no backend URL", "", nil, never, "backend-url"},
+		{"no AWS for the stack's GPU", "", nil, never, "no AWS in this test"},
+		{"pin without a URL", "", []string{"--backend-cert-sha256", strings.Repeat("a", 64)}, never, "--backend-url"},
 		{"bad backend URL", "", []string{"--backend-url", "ftp://x/v1"}, never, "http://"},
 		{"pin over http", "", []string{"--backend-url", "http://127.0.0.1:1/v1", "--backend-cert-sha256", strings.Repeat("a", 64)}, never, "https://"},
 		{"bad pin", "", []string{"--backend-url", "https://127.0.0.1:1/v1", "--backend-cert-sha256", "abc"}, never, "hex"},

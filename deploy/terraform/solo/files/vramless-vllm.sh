@@ -5,6 +5,13 @@ set -euo pipefail
 
 ready="${VRAMLESS_WEIGHTS_READY:-/run/vramless/weights-ready}"
 
+# `vramless up` copies a GPU model's weights on a CPU instance from this same
+# template: the agent does the copy, and there is no GPU to run vLLM on.
+if [[ $VRAMLESS_ACCELERATOR == gpu ]] && ! grep -qsx 0x10de /sys/bus/pci/devices/*/vendor; then
+  echo "no NVIDIA GPU on this instance: it only copies the weights, vLLM isn't started"
+  exit 0
+fi
+
 # Pull while the agent mirrors the weights, and tell it when the image is
 # there: the file's time is boot.image in its /healthz.
 docker image inspect "$VRAMLESS_VLLM_IMAGE" >/dev/null 2>&1 || docker pull --quiet "$VRAMLESS_VLLM_IMAGE"

@@ -33,11 +33,12 @@ variable "vramless_version" {
 }
 
 variable "client_cidr" {
-  description = "The one address allowed to reach port 443: your public IPv4 as a /32."
+  description = "An address allowed to reach port 443, as a /32. Empty, the default, lets nothing in: the CLI and its gateway own the rule, and keep it on your current address."
   type        = string
+  default     = ""
 
   validation {
-    condition     = can(cidrnetmask(var.client_cidr)) && endswith(var.client_cidr, "/32") && var.client_cidr != "0.0.0.0/32"
+    condition     = var.client_cidr == "" || (can(cidrnetmask(var.client_cidr)) && endswith(var.client_cidr, "/32") && var.client_cidr != "0.0.0.0/32")
     error_message = "client_cidr must be a single IPv4 address as a /32, such as 203.0.113.7/32."
   }
 }

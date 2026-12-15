@@ -90,7 +90,10 @@ resource "aws_security_group" "gpu" {
   tags = { Name = local.gpu_name }
 }
 
+# Only for a stack applied by hand: `vramless up` leaves client_cidr empty and
+# adds the rule itself, so that a new address doesn't need a terraform run.
 resource "aws_vpc_security_group_ingress_rule" "https" {
+  count             = var.client_cidr == "" ? 0 : 1
   security_group_id = aws_security_group.gpu.id
   description       = "HTTPS to vramless-agent from the owner"
   cidr_ipv4         = var.client_cidr

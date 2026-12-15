@@ -92,7 +92,7 @@ func New(cfg Config) (*Backend, error) {
 		if err != nil {
 			return nil, err
 		}
-		transport.TLSClientConfig = pinnedTLS(pin)
+		transport.TLSClientConfig = PinnedTLS(pin)
 	}
 
 	return &Backend{
@@ -116,9 +116,9 @@ func ParseCertSHA256(s string) ([sha256.Size]byte, error) {
 	return pin, nil
 }
 
-// pinnedTLS trusts exactly the certificate whose SHA-256 is pin, whatever
+// PinnedTLS trusts exactly the certificate whose SHA-256 is pin, whatever
 // its issuer and names.
-func pinnedTLS(pin [sha256.Size]byte) *tls.Config {
+func PinnedTLS(pin [sha256.Size]byte) *tls.Config {
 	check := func(leaf []byte) error {
 		if got := sha256.Sum256(leaf); got != pin {
 			return fmt.Errorf("%w: got %x", ErrCertMismatch, got)

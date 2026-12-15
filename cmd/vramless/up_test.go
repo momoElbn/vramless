@@ -1,0 +1,383 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/momoElbn/vramless/internal/agent"
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/awsx/awsfake"
+)
+
+var testBucket = awsx.BucketName(awsfake.Account, testRegion)
+
+func contains(t *testing.T, text string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(text, w) {
+			t.Errorf("output lacks %q:\n%s", w, text)
+		}
+	}
+}
+
+func TestUpDryRun(t *testing.T) {
+	h := newHarness(t)
+	out := h.mustUp("--dry-run", "--model", "dev-tiny")
+	contains(t, out,
+		"Stack dev in ca-central-1, model dev-tiny",
+		"ok    AWS credentials",
+		"Plan: 3 to create, 0 to change, 0 to delete",
+		"+ aws_autoscaling_group.gpu",
+		"AWS bills your account",
+		"Spot c7i.xlarge or c6i.xlarge",
+		"after 15m without a request, and after 12h at the latest",
+		"Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face",
+		"terraform apply",
+		"Dry run: nothing was created, started or changed in AWS.",
+	)
+	if strings.Contains(out, "$") {
+		t.Errorf("a price is printed, and none is measured yet:\n%s", out)
+	}
+	if h.applies != 0 || len(h.launches) != 0 || len(h.serviceCmds) != 0 {
+		t.Errorf("a dry run applied %d times, launched %v, ran %v", h.applies, h.launches, h.serviceCmds)
+	}
+	if m := h.cloud.Mutations(); len(m) != 0 {
+		t.Errorf("a dry run changed AWS: %v", m)
+	}
+	// Neither the config, the service file nor opencode's config.
+	for name := range h.files() {
+		if !strings.HasPrefix(name, ".vramless/stacks/dev/") {
+			t.Errorf("a dry run wrote %s", name)
+		}
+	}
+}
+
+// A dry run is for looking before anything else is set up.
+func TestUpDryRunOnAnyMachine(t *testing.T) {
+	h := newHarness(t)
+	h.env.goos = "windows"
+	h.env.look = func(string) (string, error) { return "", errors.New("not found") }
+	t.Setenv(envAgentBinary, "/nowhere/vramless-agent")
+	out := h.mustUp("--dry-run", "--model", "dev-tiny")
+	contains(t, out, "Plan:", "AWS bills your account", "the agent binary is missing", "Dry run")
+}
+
+func TestUp(t *testing.T) {
+	h := newHarness(t)
+	out := h.mustUp("--model", "dev-tiny", "--yes")
+	contains(t, out, "Plan: 3 to create", "AWS bills your account", "Made an API key", "Uploaded the agent",
+		"Port 443 is open to 203.0.113.7/32 only", "The gateway runs on http://127.0.0.1:4141/v1", "Opening opencode")
+
+	key := h.apiKey()
+	if len(key) != 64 {
+		t.Fatalf("no API key in SSM")
+	}
+	if h.applies != 1 || h.group().Desired != 1 {
+		t.Errorf("applies = %d, desired = %d", h.applies, h.group().Desired)
+	}
+	if got := h.cloud.CIDRs(); !slices.Equal(got, []string{"203.0.113.7/32"}) {
+		t.Errorf("rules = %v", got)
+	}
+	h.cloud.Update(func() {
+		var agents []string
+		for k := range h.cloud.Buckets[testBucket] {
+			agents = append(agents, k)
+		}
+		if len(agents) != 1 || !strings.HasPrefix(agents[0], "agent/") || !strings.HasSuffix(agents[0], "/vramless-agent") {
+			t.Errorf("objects = %v", agents)
+		}
+	})
+
+	// opencode gets the key and the model, for that process only.
+	if len(h.launches) != 1 {
+		t.Fatalf("launches = %v", h.launches)
+	}
+	l := h.launches[0]
+	if l.path != "/usr/bin/opencode" || !slices.Equal(l.args, []string{"--standalone"}) {
+		t.Errorf("ran %s %v", l.path, l.args)
+	}
+	if !slices.Contains(l.env, envAPIKey+"="+key) || slices.Contains(l.env, envAPIKey+"=stale") || !slices.Contains(l.env, "TERM=xterm") {
+		t.Errorf("opencode's environment lacks the key or the shell's variables")
+	}
+	if !slices.Contains(l.env, envOpencodeConfig+`={"model":"vramless/dev-tiny"}`) {
+		t.Errorf("the model isn't selected: %v", l.env)
+	}
+
+	// The key is nowhere else: not on screen, in a file, in a command or in
+	// this process's environment.
+	for where, text := range h.files() {
+		if strings.Contains(text, key) {
+			t.Errorf("the API key is in %s", where)
+		}
+	}
+	for _, text := range append(slices.Clone(h.serviceCmds), append(os.Environ(), out, strings.Join(l.args, " "))...) {
+		if strings.Contains(text, key) {
+			t.Errorf("the API key leaked into %.60q", text)
+		}
+	}
+
+	files := h.files()
+	contains(t, files[".config/opencode/opencode.json"], `"vramless"`, "{env:VRAMLESS_API_KEY}", "http://127.0.0.1:4141/v1", "dev-tiny")
+	if strings.Contains(files[".config/opencode/opencode.json"], `"model": "vramless/`) {
+		t.Error("the user's default model was changed")
+	}
+	contains(t, files[".vramless/config.yaml"], "model: dev-tiny")
+	unit := files[".config/systemd/user/vramless-gateway-dev.service"]
+	contains(t, unit, `ExecStart="/opt/vramless/vramless" serve`, `Environment="VRAMLESS_STACK=dev"`)
+	if !slices.Contains(h.serviceCmds, "systemctl --user restart vramless-gateway-dev.service") {
+		t.Errorf("the gateway wasn't started: %v", h.serviceCmds)
+	}
+
+	// The variables the module got.
+	var vars map[string]any
+	if err := json.Unmarshal([]byte(files[".vramless/stacks/dev/stack.tfvars.json"]), &vars); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(vars["vllm_args"])
+	contains(t, string(args),
+		`"--model","s3://`+testBucket+`/models/Qwen/Qwen2.5-Coder-1.5B-Instruct/2e1fd397ee46e1388853d2af2c993145b0f1098a/"`,
+		`"--served-model-name","dev-tiny"`, `"--load-format","runai_streamer"`)
+	if vars["client_cidr"] != "" || vars["create_bucket"] != true || vars["idle_timeout"] != "15m" || len(vars["agent_sha256"].(string)) != 64 {
+		t.Errorf("variables = %v", vars)
+	}
+}
+
+func TestUpAgainSkipsWhatExists(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes")
+	key, before := h.apiKey(), len(h.cloud.Mutations())
+
+	// Nothing to create and the GPU runs: nothing is asked.
+	out := h.mustUp()
+	contains(t, out, "already there", "The model is ready.")
+	if h.applies != 1 || h.apiKey() != key || len(h.launches) != 2 {
+		t.Errorf("applies = %d, launches = %d, new key = %v", h.applies, len(h.launches), h.apiKey() != key)
+	}
+	if got := h.cloud.Mutations()[before:]; len(got) != 0 {
+		t.Errorf("a second up changed AWS: %v", got)
+	}
+
+	// Turned off: waking it again bills, so it asks, but applies nothing.
+	if err := awsx.SetDesired(t.Context(), h.cloud, awsx.GroupName("dev"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.up(); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("without a terminal: %v\n%s", err, out)
+	}
+	h.env.terminal = func(io.Reader) bool { return true }
+	if out, err := h.run(newUpCmd(h.load, h.env), "n\n"); err == nil || !strings.Contains(out, "Start the instance? [y/N]") {
+		t.Errorf("declined: %v\n%s", err, out)
+	}
+	if h.group().Desired != 0 {
+		t.Error("started after a no")
+	}
+	if out, err := h.run(newUpCmd(h.load, h.env), "y\n"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if h.group().Desired != 1 || h.applies != 1 {
+		t.Errorf("desired = %d, applies = %d", h.group().Desired, h.applies)
+	}
+}
+
+func TestUpAsksBeforeCreating(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.up("--model", "dev-tiny")
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if h.applies != 0 || len(h.cloud.Mutations()) != 0 {
+		t.Errorf("applied %d times, changed %v without a confirmation", h.applies, h.cloud.Mutations())
+	}
+}
+
+// New settings replace the running instance, which keeps the old ones.
+func TestUpReplacesAnOutdatedInstance(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes")
+	first := h.group().Instances[0].ID
+
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, idle_timeout: 30m}}\n")
+	out := h.mustUp("--yes")
+	contains(t, out, "1 to change", "old settings; turning it off first")
+	g := h.group()
+	if len(g.Instances) != 1 || g.Instances[0].ID == first || g.Instances[0].TemplateVersion != g.TemplateVersion {
+		t.Errorf("group = %+v", g)
+	}
+}
+
+func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	var launched []string
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n != 1 {
+			return
+		}
+		launched = append(launched, g.Instances[0].Type)
+		if g.Instances[0].Type == "c7i.xlarge" { // the agent mirrors the weights
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	out := h.mustUp("--yes")
+	contains(t, out, "on a CPU instance", "The weights are in the bucket.")
+	if want := []string{"c7i.xlarge", "g7e.2xlarge"}; !slices.Equal(launched, want) {
+		t.Errorf("launched %v, want %v", launched, want)
+	}
+	g := h.group()
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 1 {
+		t.Errorf("group = %+v", g)
+	}
+
+	// With the weights there, the next wake goes straight to the GPU.
+	if err := awsx.SetDesired(t.Context(), h.cloud, awsx.GroupName("dev"), 0); err != nil {
+		t.Fatal(err)
+	}
+	launched = nil
+	out = h.mustUp("--yes")
+	if !slices.Equal(launched, []string{"g7e.2xlarge"}) || strings.Contains(out, "CPU instance") {
+		t.Errorf("launched %v\n%s", launched, out)
+	}
+}
+
+// However the copy ends, the instance is off and the group is as it was.
+func TestUpRestoresTheGroupWhenTheCopyFails(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	h.cloud.OnDesired = func(name string, n int) {
+		if n == 1 { // the instance gives up and turns itself off
+			h.cloud.Update(func() { h.cloud.Groups[name].Desired, h.cloud.Groups[name].Instances = 0, nil })
+		}
+	}
+	out, err := h.up("--yes")
+	if err == nil || !strings.Contains(err.Error(), "vramless logs") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	g := h.group()
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 0 {
+		t.Errorf("group = %+v", g)
+	}
+	if len(h.launches) != 0 {
+		t.Error("opencode was opened")
+	}
+}
+
+func TestUpNoCode(t *testing.T) {
+	h := newHarness(t)
+	h.env.look = func(string) (string, error) { return "", os.ErrNotExist }
+	out := h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+	contains(t, out, "base URL  http://127.0.0.1:4141/v1", "model     dev-tiny",
+		"aws ssm get-parameter --region ca-central-1 --name /vramless/dev/api-key")
+	if len(h.launches) != 0 || strings.Contains(out, h.apiKey()) {
+		t.Errorf("opencode opened %d times, or the key was printed", len(h.launches))
+	}
+}
+
+func TestUpFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		broken func(t *testing.T, h *harness)
+		want   string
+		// wantOutput is looked for in what was printed.
+		wantOutput string
+	}{
+		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
+		{name: "two models", args: []string{"--budget", "--model", "dev-tiny"}, want: "not both"},
+		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
+		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "opus"}, want: "sonnet or off"},
+		{
+			name: "credentials", want: "check(s) failed", wantOutput: "aws sso login",
+			broken: func(_ *testing.T, h *harness) { h.cloud.Errors["GetCallerIdentity"] = errors.New("expired") },
+		},
+		{
+			name: "keys only in this shell", want: "check(s) failed", wantOutput: "AWS_PROFILE",
+			broken: func(_ *testing.T, h *harness) { h.cloud.Source = "EnvConfigCredentials" },
+		},
+		{
+			name: "quota", want: "check(s) failed", wantOutput: "servicequotas",
+			broken: func(_ *testing.T, h *harness) { h.cloud.Quotas["L-34B43A08"] = 0 },
+		},
+		{
+			name: "opencode 1", want: "--no-code",
+			broken: func(_ *testing.T, h *harness) {
+				h.env.run = func(context.Context, string, ...string) ([]byte, error) { return []byte("1.4.0\n"), nil }
+			},
+		},
+		{
+			name: "no agent binary", want: "make agent",
+			broken: func(t *testing.T, _ *harness) { t.Setenv(envAgentBinary, "/nowhere/vramless-agent") },
+		},
+		{
+			name: "windows", want: "WSL",
+			broken: func(_ *testing.T, h *harness) { h.env.goos = "windows" },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.broken != nil {
+				tc.broken(t, h)
+			}
+			args := tc.args
+			if args == nil {
+				args = []string{"--model", "dev-tiny"}
+			}
+			out, err := h.up(append(args, "--yes")...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("up %v = %v, want an error with %q\n%s", args, err, tc.want, out)
+			}
+			contains(t, out, tc.wantOutput)
+			if h.applies != 0 || len(h.cloud.Mutations()) != 0 {
+				t.Errorf("changed AWS anyway: %d applies, %v", h.applies, h.cloud.Mutations())
+			}
+		})
+	}
+}
+
+func TestUpRefusesAnotherRegion(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes")
+	t.Setenv("VRAMLESS_REGION", "us-east-1")
+	out, err := h.up("--yes")
+	if err == nil || !strings.Contains(err.Error(), "down --remove") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestUpSaysWhenTheInstanceTurnsItselfOff(t *testing.T) {
+	h := newHarness(t)
+	h.agentState = agent.Starting
+	h.cloud.OnDesired = func(name string, n int) {
+		if n == 1 {
+			h.cloud.Update(func() { h.cloud.Groups[name].Desired, h.cloud.Groups[name].Instances = 0, nil })
+		}
+	}
+	h.env.now = fastClock()
+	out, err := h.up("--model", "dev-tiny", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "turned itself off") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestOpencodeEnviron(t *testing.T) {
+	env, err := opencodeEnviron([]string{"A=1", envOpencodeConfig + `={"theme":"x","model":"other/m"}`}, "k", "vramless/dev-tiny")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"A=1", envAPIKey + "=k", envOpencodeConfig + `={"model":"vramless/dev-tiny","theme":"x"}`}
+	if !slices.Equal(env, want) {
+		t.Errorf("env = %q, want %q", env, want)
+	}
+	// Inline config that can't be merged is kept, with a warning.
+	env, err = opencodeEnviron([]string{envOpencodeConfig + `={// mine` + "\n}"}, "k", "vramless/dev-tiny")
+	if err == nil || !slices.Contains(env, envAPIKey+"=k") || !slices.Contains(env, envOpencodeConfig+"={// mine\n}") {
+		t.Errorf("env = %q, %v", env, err)
+	}
+}

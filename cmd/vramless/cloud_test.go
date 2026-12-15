@@ -1,0 +1,405 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/momoElbn/vramless/internal/agent"
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/awsx/awsfake"
+	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/tf"
+	"github.com/momoElbn/vramless/models"
+)
+
+const (
+	testRegion = "ca-central-1"
+	testIP     = "203.0.113.7"
+)
+
+// offlineEnv is for commands that must not reach AWS at all.
+func offlineEnv() cloudEnv {
+	env := realCloudEnv()
+	env.aws = func(context.Context, string) (*awsx.Clients, error) { return nil, errors.New("no AWS in this test") }
+	env.terraform = func(context.Context, string, string, io.Writer) (tf.Runner, error) {
+		return nil, errors.New("no Terraform in this test")
+	}
+	return env
+}
+
+// harness is a machine with a fake AWS account, Terraform, service manager,
+// opencode and agent.
+type harness struct {
+	t     *testing.T
+	home  string
+	cloud *awsfake.Cloud
+	env   cloudEnv
+	load  catalogLoader
+	agent *httptest.Server
+
+	mu          sync.Mutex
+	agentState  agent.State
+	applies     int
+	destroys    int
+	terraform   int // how often a workspace was opened
+	serviceCmds []string
+	launches    []launch
+	ip          string
+	agentSeen   []string // Authorization headers of /v1 requests
+}
+
+type launch struct {
+	path      string
+	args, env []string
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	h := &harness{t: t, home: isolate(t), cloud: awsfake.New(testRegion), agentState: agent.Ready, ip: testIP, load: models.Load}
+	t.Setenv(envAPIKey, "") // `up` takes it from SSM
+	for _, k := range []string{"XDG_CONFIG_HOME", "AWS_PROFILE", envOpencodeConfig, envAgentBinary} {
+		t.Setenv(k, "")
+	}
+
+	h.agent = httptest.NewUnstartedServer(http.HandlerFunc(h.serveAgent))
+	h.agent.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+	h.agent.StartTLS()
+	t.Cleanup(h.agent.Close)
+	_, port, err := net.SplitHostPort(h.agent.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentPort, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binary := filepath.Join(t.TempDir(), "vramless-agent")
+	writeELF(t, binary)
+	t.Setenv(envAgentBinary, binary)
+
+	h.env = cloudEnv{
+		opencodeEnv: opencodeEnv{
+			getenv: os.Getenv,
+			home:   func() (string, error) { return h.home, nil },
+			cwd:    func() (string, error) { return h.home, nil },
+			now:    time.Now,
+			look:   func(string) (string, error) { return "/usr/bin/opencode", nil },
+			run:    func(context.Context, string, ...string) ([]byte, error) { return []byte("2.3.2\n"), nil },
+		},
+		goos:       "linux",
+		uid:        1000,
+		executable: func() (string, error) { return "/opt/vramless/vramless", nil },
+		environ:    func() []string { return []string{"TERM=xterm", envAPIKey + "=stale"} },
+		aws:        func(context.Context, string) (*awsx.Clients, error) { return h.cloud.Clients(), nil },
+		terraform: func(_ context.Context, home, stack string, _ io.Writer) (tf.Runner, error) {
+			h.count(&h.terraform)
+			dir := tf.StackDir(home, stack)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, err
+			}
+			return &fakeTF{h: h, stack: stack, dir: dir}, nil
+		},
+		serviceRun: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.serviceCmds = append(h.serviceCmds, name+" "+strings.Join(args, " "))
+			return nil, nil
+		},
+		publicIP: func(context.Context) (netip.Addr, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return netip.ParseAddr(h.ip)
+		},
+		gatewayStack: func(context.Context, string) (string, error) { return "dev", nil },
+		launch: func(_ context.Context, path string, args, env []string, _ io.Reader, _, _ io.Writer) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.launches = append(h.launches, launch{path, args, env})
+			return nil
+		},
+		terminal:  func(io.Reader) bool { return false },
+		agentPort: agentPort,
+		timing: timing{
+			fast: 5 * time.Millisecond, slow: 10 * time.Millisecond, ip: 10 * time.Millisecond,
+			step: 2 * time.Millisecond, boot: 20 * time.Second, mirror: 20 * time.Second, gateway: 5 * time.Second,
+		},
+	}
+	sum := sha256.Sum256(h.agent.Certificate().Raw)
+	h.cloud.Update(func() {
+		// What the agent publishes once it runs.
+		h.cloud.Params[awsx.CertParam("dev")] = hex.EncodeToString(sum[:])
+	})
+	return h
+}
+
+func (h *harness) count(n *int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	*n++
+}
+
+// serveAgent is the agent on the instance: healthy, and behind the stack's key.
+func (h *harness) serveAgent(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	state := h.agentState
+	if strings.HasPrefix(r.URL.Path, "/v1/") {
+		h.agentSeen = append(h.agentSeen, r.Header.Get("Authorization"))
+	}
+	h.mu.Unlock()
+	switch {
+	case r.URL.Path == "/healthz":
+		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny"})
+	case r.Header.Get("Authorization") != "Bearer "+h.apiKey():
+		w.WriteHeader(http.StatusUnauthorized)
+	case r.URL.Path == "/agent/metrics":
+		_, _ = io.WriteString(w, "vramless_agent_idle_seconds 60\n")
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"from":"the GPU"}`)
+	}
+}
+
+func (h *harness) apiKey() string {
+	var key string
+	h.cloud.Update(func() { key = h.cloud.Params[awsx.APIKeyParam("dev")] })
+	return key
+}
+
+// run executes a command and returns everything it printed.
+func (h *harness) run(cmd *cobra.Command, stdin string, args ...string) (string, error) {
+	h.t.Helper()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(strings.NewReader(stdin))
+	cmd.SetArgs(append([]string{}, args...))
+	cmd.SilenceUsage = true
+	err := cmd.ExecuteContext(h.t.Context())
+	return out.String(), err
+}
+
+func (h *harness) up(args ...string) (string, error) {
+	h.t.Helper()
+	return h.run(newUpCmd(h.load, h.env), "", args...)
+}
+
+func (h *harness) mustUp(args ...string) string {
+	h.t.Helper()
+	out, err := h.up(args...)
+	if err != nil {
+		h.t.Fatalf("up %v: %v\n%s", args, err, out)
+	}
+	return out
+}
+
+// files returns every file under the home directory with its content.
+func (h *harness) files() map[string]string {
+	h.t.Helper()
+	out := map[string]string{}
+	home := os.DirFS(h.home)
+	err := fs.WalkDir(home, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(home, path)
+		out[path] = string(data)
+		return err
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return out
+}
+
+func (h *harness) group() awsfake.Group {
+	h.t.Helper()
+	g, ok := h.cloud.Group(awsx.GroupName("dev"))
+	if !ok {
+		h.t.Fatal("the stack has no group")
+	}
+	return g
+}
+
+// writeELF writes the smallest file that reads as a linux/amd64 binary.
+func writeELF(t *testing.T, path string) {
+	t.Helper()
+	header := make([]byte, 64)
+	copy(header, "\x7fELF")
+	header[4], header[5], header[6] = 2, 1, 1      // 64-bit, little endian, version 1
+	binary.LittleEndian.PutUint16(header[16:], 2)  // executable
+	binary.LittleEndian.PutUint16(header[18:], 62) // x86-64
+	binary.LittleEndian.PutUint32(header[20:], 1)  // version
+	binary.LittleEndian.PutUint16(header[52:], 64) // header size
+	if err := os.WriteFile(path, header, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeTF stands for Terraform on one stack: applying creates the stack in the
+// fake cloud, and the state file lists its resources.
+type fakeTF struct {
+	h     *harness
+	stack string
+	dir   string
+	next  tf.Vars
+}
+
+func (f *fakeTF) state() []string {
+	var out []string
+	if data, err := os.ReadFile(filepath.Join(f.dir, "terraform.tfstate")); err == nil {
+		if err := json.Unmarshal(data, &out); err != nil {
+			f.h.t.Error(err)
+		}
+	}
+	return out
+}
+
+func (f *fakeTF) setState(resources []string) error {
+	data, err := json.Marshal(resources)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(f.dir, "terraform.tfstate"), data, 0o600)
+}
+
+func (f *fakeTF) Plan(_ context.Context, v tf.Vars) (tf.Plan, error) {
+	f.next = v
+	var p tf.Plan
+	applied, _, err := tf.Deployed(f.dir)
+	if err != nil {
+		return p, err
+	}
+	state := f.state()
+	switch {
+	case len(state) == 0:
+		p.Create = []string{"aws_autoscaling_group.gpu", "aws_security_group.gpu"}
+		if v.CreateBucket {
+			p.Create = append(p.Create, "aws_s3_bucket.models[0]")
+		}
+	case !reflect.DeepEqual(applied, v):
+		p.Update = []string{"aws_launch_template.gpu"}
+	}
+	return p, nil
+}
+
+func (f *fakeTF) Apply(context.Context) error {
+	f.h.count(&f.h.applies)
+	v := f.next
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(f.dir, "stack.tfvars.json"), data, 0o600); err != nil {
+		return err
+	}
+	resources := []string{"aws_autoscaling_group.gpu", "aws_security_group.gpu"}
+	cloud := f.h.cloud
+	name := awsx.GroupName(f.stack)
+	cloud.Update(func() {
+		bucket := awsx.BucketName(awsfake.Account, v.Region)
+		if v.CreateBucket {
+			resources = append(resources, "aws_s3_bucket.models[0]")
+			if _, ok := cloud.Buckets[bucket]; !ok {
+				cloud.Buckets[bucket] = map[string]awsfake.Object{}
+			}
+		}
+		g, ok := cloud.Groups[name]
+		if !ok {
+			g = &awsfake.Group{TemplateVersion: "1"}
+			cloud.Groups[name] = g
+		} else {
+			version, _ := strconv.Atoi(g.TemplateVersion)
+			g.TemplateVersion = strconv.Itoa(version + 1)
+		}
+		g.Types = slices.Clone(v.InstanceTypes)
+		cloud.SecurityGroups[name] = "sg-" + f.stack
+	})
+	return f.setState(resources)
+}
+
+func (f *fakeTF) Resources(context.Context) ([]string, error) { return f.state(), nil }
+
+func (f *fakeTF) Forget(_ context.Context, addresses []string) error {
+	return f.setState(slices.DeleteFunc(f.state(), func(a string) bool { return slices.Contains(addresses, a) }))
+}
+
+func (f *fakeTF) Destroy(context.Context) error {
+	f.h.count(&f.h.destroys)
+	state := f.state()
+	cloud := f.h.cloud
+	name := awsx.GroupName(f.stack)
+	var failed error
+	cloud.Update(func() {
+		delete(cloud.Groups, name)
+		delete(cloud.SecurityGroups, name)
+		cloud.Rules = nil
+		if slices.ContainsFunc(state, func(a string) bool { return strings.HasPrefix(a, "aws_s3_bucket") }) {
+			bucket := awsx.BucketName(awsfake.Account, testRegion)
+			if len(cloud.Buckets[bucket]) > 0 {
+				failed = errors.New("BucketNotEmpty")
+				return
+			}
+			delete(cloud.Buckets, bucket)
+		}
+	})
+	if failed != nil {
+		return failed
+	}
+	return f.setState([]string{})
+}
+
+// gpuCatalog is the catalog with the default model deployable, as it will be
+// once its image and weights are pinned.
+func gpuCatalog(t *testing.T) catalogLoader {
+	t.Helper()
+	return func() (*catalog.Catalog, error) {
+		c, err := models.Load()
+		if err != nil {
+			return nil, err
+		}
+		for i := range c.Models {
+			if c.Models[i].ID == "qwen4-35b" {
+				c.Models[i].HFRepo = "Qwen/Test-35B-FP8"
+				c.Models[i].Revision = strings.Repeat("c", 40)
+				c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
+			}
+		}
+		return c, nil
+	}
+}
+
+// fastClock moves a minute on at every look.
+func fastClock() func() time.Time {
+	var mu sync.Mutex
+	now := time.Now()
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(time.Minute)
+		return now
+	}
+}
