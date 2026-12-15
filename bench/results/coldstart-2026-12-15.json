@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-15",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "qwen4-35b",
+  "revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+  "vllm_image": "vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286",
+  "gpu_profile": "rtxpro6000-96g",
+  "vramless_version": "dev",
+  "cycles": [
+    {
+      "instance": "i-02f53edffbed6eb15",
+      "instance_type": "g7e.4xlarge",
+      "az": "ca-central-1a",
+      "spot_price_usd_per_hour": 1.867,
+      "wake_at": "2026-12-15T21:14:26.984764Z",
+      "boot": {
+        "launch": "2026-12-15T21:29:40Z",
+        "agent": "2026-12-15T21:31:25.78277Z",
+        "image": "2026-12-15T21:32:58.174913826Z",
+        "weights": "2026-12-15T21:31:25.918992306Z",
+        "ready": "2026-12-15T21:38:47.882724393Z"
+      },
+      "first_token_at": "2026-12-15T21:38:49.663545Z",
+      "cold_start_s": 1462.7,
+      "boot_s": {
+        "agent": 105.8,
+        "image": 198.2,
+        "ready": 547.9,
+        "weights": 105.9
+      },
+      "mirrored": false,
+      "agent_uptime_s": 549,
+      "off_at": "2026-12-15T21:38:49.910683Z",
+      "terminated_at": "2026-12-15T21:39:02.28Z",
+      "billed_s": 562.3
+    },
+    {
+      "instance": "i-05c58b4114dabfc1a",
+      "instance_type": "g7e.4xlarge",
+      "az": "ca-central-1a",
+      "spot_price_usd_per_hour": 1.867,
+      "wake_at": "2026-12-15T21:39:03.453373Z",
+      "boot": {
+        "launch": "2026-12-15T21:54:15Z",
+        "agent": "2026-12-15T21:55:59.079183495Z",
+        "image": "2026-12-15T21:57:32.806403235Z",
+        "weights": "2026-12-15T21:55:59.23065565Z",
+        "ready": "2026-12-15T22:03:23.193810005Z"
+      },
+      "first_token_at": "2026-12-15T22:03:25.462865Z",
+      "cold_start_s": 1462,
+      "boot_s": {
+        "agent": 104.1,
+        "image": 197.8,
+        "ready": 548.2,
+        "weights": 104.2
+      },
+      "mirrored": false,
+      "agent_uptime_s": 550,
+      "off_at": "2026-12-15T22:03:25.656098Z",
+      "terminated_at": "2026-12-15T22:03:37.383Z",
+      "billed_s": 562.4
+    },
+    {
+      "instance": "",
+      "instance_type": "",
+      "az": "",
+      "spot_price_usd_per_hour": null,
+      "wake_at": "2026-12-15T22:03:38.762973Z",
+      "boot": {
+        "launch": null,
+        "agent": null,
+        "image": null,
+        "weights": null,
+        "ready": null
+      },
+      "first_token_at": null,
+      "cold_start_s": null,
+      "boot_s": null,
+      "mirrored": false,
+      "agent_uptime_s": 0,
+      "off_at": "2026-12-15T22:09:57.243828Z",
+      "terminated_at": null,
+      "billed_s": null,
+      "error": "still WARMING after 1h15m0s: context canceled"
+    }
+  ]
+}

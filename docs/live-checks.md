@@ -214,7 +214,7 @@ Findings, and what happened to them:
 
 ## Phase 9: Qwen4 35B-A3B on a GPU Spot instance (2026-12-15, checks 1 to 3)
 
-- Result: **pass** for checks 1 to 3, after two fixes found by the first attempts (below). Checks 4 (cold starts) and the finish are still to run; the budget model's check moved to Phase 9B.
+- Result: **pass** for checks 1 to 3, after two fixes found by the first attempts (below). The cold starts, billing and weights checks are in the next entry; the budget model's check moved to Phase 9B.
 - Run by: momoElbn (Claude Code read the gateway log and ran read-only AWS checks during the session).
 - Setup: macOS, ca-central-1, `qwen4-35b` (revision `96ea0a85…`, image `vllm/vllm-openai:qwen4@sha256:63a160da…`), the branch `phase-09-qwen-gpu`, opencode 2.5.1. AWS chose `g7e.4xlarge` in ca-central-1a for both GPU boots.
 - Every figure below comes from [bench/results/phase9-live-2026-12-15.json](../bench/results/phase9-live-2026-12-15.json), which says where each was read, or from [bench/results/context-qwen4-35b-2026-12-15.json](../bench/results/context-qwen4-35b-2026-12-15.json).
@@ -232,3 +232,21 @@ Findings, and what happened to them:
 - ca-central-1 offers g7e only in 1a, but the group spanned three zones, so launches failed in 1b and 1d with `InvalidFleetConfiguration`. **Fixed (806b666):** the group launches only in zones that offer every instance type of its profile. The next run on AWS launched in 1a at once.
 - One launch failed with `UnfulfillableCapacity` while the zones were wrong. With 1a the only zone for g7e, a Spot shortage there has no other zone to go to. Not changed; an on-demand fallback would cover it.
 - The model reported the size of its refactor's diff wrongly (+63/−57 lines; git shows +10). The code was right. Noted for the evals (Phase 16).
+
+## Phase 9: cold starts, billed time and weights (2026-12-15)
+
+- Result: billed time and weights **pass**. Cold starts **2 of the 5** the check asks for: momoElbn stopped the run after two cycles that showed the same thing, since the cause (below) wasn't the boot, and chose to move on to Phase 9B. The 5-cycle check can be completed once the quota is raised.
+- Run by: momoElbn, with `go run ./bench/coldstart -stack dev -n 5` and opencode closed. Claude Code read the group's activity and the quota afterwards (read-only) and requested the quota increase on momoElbn's say-so.
+- Setup: as in the entry above; the commit was 74f987d. Both cycles got a `g7e.4xlarge` in ca-central-1a.
+- Figures from [bench/results/coldstart-2026-12-15.json](../bench/results/coldstart-2026-12-15.json) (the benchmark's own file; its third cycle is the one cut short by Ctrl-C) and [bench/results/coldstart-2026-12-15-activity.json](../bench/results/coldstart-2026-12-15-activity.json) (the group's activity and the Spot quota).
+
+| Check | Result | Evidence |
+|---|---|---|
+| At least 5 cold starts with the full breakdown | 2 of 5 | From the wake to the first token: 1,463 s and 1,462 s. Of that, 913 s and 912 s passed before AWS launched the instance; from the launch, the first token came after 550 s and 551 s (ready at 548 s both times: agent at 106 and 104 s, weights from S3 at the same moment, vLLM image at 198 s). |
+| GPU time billed matches the agent's uptime within 2 minutes per cycle | pass (2 cycles) | Billed 562.3 s against an uptime of 549 s, and 562.4 s against 550 s: 13 s and 12 s apart. |
+| No Hugging Face traffic on boots after the first | pass | `mirrored` is false in both cycles: the weights came from the bucket. |
+
+Findings:
+- **A wake soon after the GPU stops waits for the old instance.** Each cycle woke the group right after the previous instance had been told to stop. A g7e took 363 to 403 s to terminate. The account's G Spot quota is 16 vCPUs, all of one g7e.4xlarge, and the stopping instance still counts against it. Every launch until then failed with `UnfulfillableCapacity`, four per cycle, with AWS waiting longer each time; the try that worked came 8 minutes after the one before. Some failures also came up to a minute after the old instance had left, so the quota is the likely cause, not a proven one: the next run with a 32-vCPU quota will tell. It hits real use too: anyone who wakes the GPU within minutes of an idle stop waits the same way.
+- **What changed:** a request to raise the quota to 32 vCPUs (pending since 2026-12-15); the preflight (`init`, `up`, `status`) and `scripts/preflight.sh` warn when the quota is under twice the profile's largest type; `bench/coldstart` wakes the group only once it lists no instance, and records each cycle's failed launches and when its instance left.
+- The launch-to-first-token time (550 s) is the boot itself. The time from a wake to the launch with no quota in the way isn't in a result file yet; the next cold-start run measures it.
