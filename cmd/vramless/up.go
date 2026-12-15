@@ -29,6 +29,7 @@ import (
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
+	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -263,6 +264,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err != nil {
 		return err
 	}
+	env.output(out).Headline(version.Get().Version)
 	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", d.name, d.stack.Region, d.model.ID)
 
 	// What can be checked on this machine comes before anything in AWS.
@@ -387,14 +389,15 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 
 	if plan.Changes() {
-		fmt.Fprintln(out, "Creating the AWS setup (terraform apply); this takes a few minutes...")
 		if err := os.WriteFile(filepath.Join(d.dir, accountFile), []byte(account+"\n"), 0o600); err != nil {
 			return err
 		}
+		done := env.output(out).Spin("Creating the AWS setup (terraform apply); this takes a few minutes...")
 		if err := runner.Apply(ctx); err != nil {
+			done("The AWS setup failed.")
 			return fmt.Errorf("%w (Terraform's output is in %s; run `vramless up` again, or `vramless down --remove` to undo)", err, tf.LogPath(d.dir))
 		}
-		fmt.Fprintln(out, "AWS setup is up to date.")
+		done("AWS setup is up to date.")
 	}
 
 	tags := awsx.Tags(d.name, releaseVersion())

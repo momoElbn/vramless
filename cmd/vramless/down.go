@@ -255,6 +255,11 @@ func destroy(ctx context.Context, out io.Writer, env cloudEnv, r stackRef, bucke
 			return err
 		}
 	}
-	fmt.Fprintln(out, "Deleting the AWS setup (terraform destroy); this takes a few minutes...")
-	return runner.Destroy(ctx)
+	done := env.output(out).Spin("Deleting the AWS setup (terraform destroy); this takes a few minutes...")
+	if err := runner.Destroy(ctx); err != nil {
+		done("The AWS setup could not be deleted.")
+		return err
+	}
+	done("")
+	return nil
 }

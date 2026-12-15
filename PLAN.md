@@ -76,13 +76,17 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init                       # guided setup and checks → ~/.vramless/config.yaml
+vramless init [--stack dev] [--model qwen4-35b] [--fallback sonnet|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes] [--no-code] [--dry-run]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
 ```
 
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback and the idle timeout. Running it again changes an answer or repeats the checks.
+  - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
+  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A missing or old opencode only warns.
+  - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback sonnet` to turn it back on.
+  - The other stacks in the file, and the answers a flag doesn't change, are kept.
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
   - `--model` and `--fallback` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
@@ -602,9 +606,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Bare `vramless`, the four-command `--help`, `help --all`, and the output rules applied to `up`, `down` and `status`.
 
 **Done when**
-- [ ] Each check has a passing and a failing unit test with fake AWS, and each failure names its fix.
-- [ ] Golden files for bare `vramless`, the headline's plain fallback, `--help` (four commands) and the config a flags-only `init` writes.
-- [ ] `init` without a terminal and without a needed flag fails and names the flag.
+- [x] Each check has a passing and a failing unit test with fake AWS, and each failure names its fix.
+- [x] Golden files for bare `vramless`, the headline's plain fallback, `--help` (four commands) and the config a flags-only `init` writes.
+- [x] `init` without a terminal and without a needed flag fails and names the flag.
 
 **🟠 Live check:** someone who isn't the author goes from install to a reply inside opencode using only what the CLI prints.
 
