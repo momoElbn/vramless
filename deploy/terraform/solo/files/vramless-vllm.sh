@@ -27,7 +27,10 @@ token=$(curl --fail --silent --show-error -X PUT -H 'X-aws-ec2-metadata-token-tt
 instance=$(curl --fail --silent --show-error -H "X-aws-ec2-metadata-token: $token" "$imds/meta-data/instance-id")
 
 if [[ $VRAMLESS_ACCELERATOR == gpu ]]; then
-  hardware=(--gpus all --ipc=host)
+  # A first start can compile kernels for longer than vLLM's 600 s ready
+  # timeout (vLLM's Qwen4 recipe, known issues); the agent's boot timeout
+  # still ends a start that never finishes.
+  hardware=(--gpus all --ipc=host --env VLLM_ENGINE_READY_TIMEOUT_S=3600)
 else
   # What vLLM's CPU image asks for.
   hardware=(--shm-size=4g --cap-add=SYS_NICE --security-opt seccomp=unconfined --env VLLM_CPU_KVCACHE_SPACE=2)

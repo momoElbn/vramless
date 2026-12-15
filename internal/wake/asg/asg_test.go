@@ -1,6 +1,7 @@
 package asg_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,11 +9,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,6 +40,7 @@ type fakeAgent struct {
 	mu    sync.Mutex
 	state agent.State
 	down  bool
+	boot  agent.Boot
 }
 
 func newFakeAgent(t *testing.T) *fakeAgent {
@@ -62,7 +66,7 @@ func (a *fakeAgent) set(state agent.State, down bool) {
 
 func (a *fakeAgent) serve(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
-	state, down := a.state, a.down
+	state, down, boot := a.state, a.down, a.boot
 	a.mu.Unlock()
 	if down {
 		w.WriteHeader(http.StatusBadGateway)
@@ -74,7 +78,7 @@ func (a *fakeAgent) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/healthz":
-		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny"})
+		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny", Boot: boot})
 	case "/agent/metrics":
 		_, _ = io.WriteString(w, "# TYPE vramless_agent_idle_seconds gauge\nvramless_agent_idle_seconds 90.5\nvllm_other 1\n")
 	case "/v1/chat/completions":
@@ -209,6 +213,46 @@ func TestSourceFollowsTheGroupAndTheAgent(t *testing.T) {
 	}
 	if len(f.seen) == 0 || len(f.seen[len(f.seen)-1]) != 0 {
 		t.Errorf("OnInstances saw %v: the last call should have none", f.seen)
+	}
+}
+
+// The log line of a GPU that turns ready says how its boot went.
+func TestSourceLogsTheBootOfTheReadyInstance(t *testing.T) {
+	var logs bytes.Buffer
+	f := newFixture(t)
+	src, err := asg.New(asg.Config{
+		ASG: f.cloud, EC2: f.cloud, SSM: f.cloud, Stack: "dev", Port: f.agent.port(t),
+		Logger: slog.New(slog.NewJSONHandler(&logs, nil)), Now: func() time.Time { return f.now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.src = src
+	launch := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { v := launch.Add(d); return &v }
+	f.agent.mu.Lock()
+	f.agent.boot = agent.Boot{Launch: at(0), Agent: at(40 * time.Second), Image: at(150 * time.Second), Weights: at(45 * time.Second), Ready: at(250 * time.Second)}
+	f.agent.mu.Unlock()
+	if err := f.src.Wake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.agent.set(agent.Ready, false)
+	f.poll(t, wake.Ready)
+
+	var line struct {
+		Msg, State, Instance, Type, AZ string
+		Boot                           map[string]float64 `json:"boot_s"`
+	}
+	for _, l := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		if strings.Contains(l, `"state":"READY"`) {
+			if err := json.Unmarshal([]byte(l), &line); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := map[string]float64{"agent": 40, "image": 150, "weights": 45, "ready": 250}
+	if line.Instance == "" || line.Type != "c7i.xlarge" || !maps.Equal(line.Boot, want) {
+		t.Errorf("READY line = %+v\n%s", line, logs.String())
 	}
 }
 

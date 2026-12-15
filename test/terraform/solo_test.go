@@ -80,6 +80,10 @@ func TestSoloPlan(t *testing.T) {
 			}
 		}
 
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d"}) {
+			t.Errorf("zones = %v, want the three subnets' zones", got)
+		}
+
 		script, files := userData(t, p)
 		checkBoot(t, script, files)
 		if strings.Contains(script, "sha256sum") {
@@ -106,6 +110,10 @@ func TestSoloPlan(t *testing.T) {
 		checkTags(t, p, "gpu")
 		checkAutoScalingGroup(t, p, []string{"g7e.2xlarge"})
 		checkLaunchTemplate(t, p, 150)
+		// g7e is in one zone: the group launches there only.
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a"}) {
+			t.Errorf("zones = %v, want ca-central-1a only", got)
+		}
 
 		if got := m.aws.readParameters(); !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "base-oss-nvidia-driver-gpu-amazon-linux-2023") }) {
 			t.Errorf("a GPU profile read %v, want the Deep Learning AMI", got)
@@ -152,6 +160,14 @@ func TestSoloPlan(t *testing.T) {
 		}
 		if got := p.PlannedValues.Outputs["bucket"].Value; got != bucket {
 			t.Errorf("output bucket = %v, want %s", got, bucket)
+		}
+	})
+
+	t.Run("types that share no zone", func(t *testing.T) {
+		_, output, err := m.tryPlan(t, cpuVars(map[string]any{"instance_types": []string{"m7i.xlarge", "none.xlarge"}}))
+		flat := strings.Join(strings.Fields(output), " ") // terraform wraps its messages
+		if err == nil || !strings.Contains(flat, "No zone of this stack's subnets offers all of the instance types m7i.xlarge, none.xlarge") {
+			t.Errorf("planned types that share no zone: %v\n%s", err, output)
 		}
 	})
 
@@ -522,4 +538,15 @@ func shellCheck(t *testing.T, name, script string) {
 			t.Errorf("%s %s: %v\n%s", c[0], name, err, out)
 		}
 	}
+}
+
+// toStrings is a JSON list of strings, or nil.
+func toStrings(v any) []string {
+	list, _ := v.([]any)
+	var out []string
+	for _, e := range list {
+		s, _ := e.(string)
+		out = append(out, s)
+	}
+	return out
 }

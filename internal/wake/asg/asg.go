@@ -316,6 +316,33 @@ func (s *Source) look(ctx context.Context, state wake.State) (Status, error) {
 	return st, nil
 }
 
+// bootAttrs describe the boot of the ready instance: when each step happened,
+// in seconds after the launch (PLAN.md, Agent API), so that a cold start can
+// be read from the gateway's log.
+func bootAttrs(instances []Instance) []any {
+	for _, in := range instances {
+		if in.Health == nil || in.Health.State != agent.Ready {
+			continue
+		}
+		attrs := []any{slog.String("instance", in.ID), slog.String("type", in.Type), slog.String("az", in.AZ)}
+		b := in.Health.Boot
+		if b.Launch == nil {
+			return attrs
+		}
+		var steps []any
+		for _, step := range []struct {
+			name string
+			at   *time.Time
+		}{{"agent", b.Agent}, {"image", b.Image}, {"weights", b.Weights}, {"ready", b.Ready}} {
+			if step.at != nil {
+				steps = append(steps, slog.Float64(step.name, step.at.Sub(*b.Launch).Round(100*time.Millisecond).Seconds()))
+			}
+		}
+		return append(attrs, slog.Group("boot_s", steps...))
+	}
+	return nil
+}
+
 // stillThere reports whether the instance requests go to is still listed.
 func (s *Source) stillThere(instances []Instance) bool {
 	s.mu.Lock()
@@ -329,7 +356,11 @@ func (s *Source) apply(gen int, st Status) {
 	if gen != s.gen || st.State == s.state {
 		return
 	}
-	s.cfg.Logger.Info("GPU state", slog.String("state", st.State.String()), slog.String("was", s.state.String()))
+	attrs := []any{slog.String("state", st.State.String()), slog.String("was", s.state.String())}
+	if st.State == wake.Ready {
+		attrs = append(attrs, bootAttrs(st.Instances)...)
+	}
+	s.cfg.Logger.Info("GPU state", attrs...)
 	s.state = st.State
 	s.Publish(st.State)
 }

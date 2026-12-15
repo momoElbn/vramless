@@ -13,6 +13,8 @@ import (
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
+	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/models"
 )
 
 var testBucket = awsx.BucketName(awsfake.Account, testRegion)
@@ -232,7 +234,7 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 		t.Errorf("launched %v, want %v", launched, want)
 	}
 	g := h.group()
-	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 1 {
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge", "g7e.4xlarge"}) || g.Desired != 1 {
 		t.Errorf("group = %+v", g)
 	}
 
@@ -244,6 +246,53 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 	out = h.mustUp("--yes")
 	if !slices.Equal(launched, []string{"g7e.2xlarge"}) || strings.Contains(out, "CPU instance") {
 		t.Errorf("launched %v\n%s", launched, out)
+	}
+}
+
+// AWS takes a moment to act on a group set to 0, and keeps the instance if
+// the group is set back to 1 first: the copy's CPU instance must be gone
+// before the GPU is woken, or it is kept and never serves.
+func TestUpWaitsForTheCopyInstanceToGo(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	h.cloud.ScaleInAfter = 3
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n == 1 && len(g.Instances) > 0 && g.Instances[0].Type == "m7i.xlarge" {
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	h.mustUp("--yes")
+	g := h.group()
+	if len(g.Instances) != 1 || g.Instances[0].Type != "g7e.2xlarge" {
+		t.Errorf("serving on %+v, want one g7e.2xlarge", g.Instances)
+	}
+}
+
+// An instance of a type the group no longer chooses, such as a copy
+// instance a group kept, is replaced before the wake.
+func TestUpReplacesAnInstanceOfAnotherType(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n == 1 && len(g.Instances) > 0 && g.Instances[0].Type == "m7i.xlarge" {
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	h.mustUp("--yes")
+	name := awsx.GroupName("dev")
+	h.cloud.Update(func() {
+		g := h.cloud.Groups[name]
+		g.Instances[0].Type = "m7i.xlarge"
+	})
+	out := h.mustUp("--yes")
+	contains(t, out, "old settings; turning it off first")
+	g := h.group()
+	if len(g.Instances) != 1 || g.Instances[0].Type != "g7e.2xlarge" {
+		t.Errorf("serving on %+v, want one g7e.2xlarge", g.Instances)
 	}
 }
 
@@ -261,7 +310,7 @@ func TestUpRestoresTheGroupWhenTheCopyFails(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	g := h.group()
-	if !slices.Equal(g.Types, []string{"g7e.2xlarge"}) || g.Desired != 0 {
+	if !slices.Equal(g.Types, []string{"g7e.2xlarge", "g7e.4xlarge"}) || g.Desired != 0 {
 		t.Errorf("group = %+v", g)
 	}
 	if len(h.launches) != 0 {
@@ -397,4 +446,53 @@ func TestUpShowsHowFarTheWeightsAreCopied(t *testing.T) {
 	if strings.Contains(out, "\r") {
 		t.Error("a redrawing bar without a terminal")
 	}
+}
+
+// --budget says the context it will get before anything is applied: measured,
+// or not yet. The pin and the numbers are made up: the shipped budget model
+// isn't pinned until Phase 9B.
+func TestUpBudgetSaysItsContext(t *testing.T) {
+	budget := func(context, maxOutput int) catalogLoader {
+		return func() (*catalog.Catalog, error) {
+			c, err := models.Load()
+			if err != nil {
+				return nil, err
+			}
+			for i := range c.Models {
+				if c.Models[i].ID == budgetModel {
+					c.Models[i].HFRepo = "Test/Qwen4-35B-A3B-4bit"
+					c.Models[i].Revision = strings.Repeat("e", 40)
+					c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("f", 64)
+					c.Models[i].Context, c.Models[i].MaxOutput = context, maxOutput
+				}
+			}
+			return c, nil
+		}
+	}
+	h := newHarness(t)
+	h.load = budget(0, 0)
+	out, err := h.up("--budget", "--dry-run")
+	if err != nil {
+		t.Fatalf("up: %v\n%s", err, out)
+	}
+	contains(t, out, "The budget model's context on g6.2xlarge or g6.4xlarge isn't measured yet: scripts/check-budget-model.sh measures it")
+	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
+		t.Error("the context isn't said before the plan")
+	}
+
+	h = newHarness(t)
+	h.load = budget(20480, 5120)
+	contains(t, h.mustUp("--budget", "--dry-run"), "The budget model serves 20,480 tokens of context on g6.2xlarge or g6.4xlarge, as measured, with up to 5,120 per answer.")
+}
+
+// Until Phase 9B pins it, the shipped budget model refuses to deploy and
+// says what to use instead.
+func TestUpBudgetIsNotDeployableYet(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	out, err := h.up("--budget", "--dry-run")
+	if err == nil {
+		t.Fatalf("up --budget deployed an unpinned model:\n%s", out)
+	}
+	contains(t, err.Error(), "model qwen4-35b-budget can't be deployed yet")
 }

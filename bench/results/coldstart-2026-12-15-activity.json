@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-15",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "what": "The GPU group's scaling activity during the cold-start run of bench/results/coldstart-2026-12-15.json, and the account's Spot quota for G instances at the time: the evidence for the launch delays in that run.",
+  "source": "aws autoscaling describe-scaling-activities --auto-scaling-group-name vramless-dev-gpu, and aws service-quotas list-service-quotas --service-code ec2, read on 2026-12-15 after the run",
+  "spot_quota": {
+    "name": "All G and VT Spot Instance Requests",
+    "code": "L-3819A6DF",
+    "vcpus": 16,
+    "instance_vcpus": {
+      "g7e.2xlarge": 8,
+      "g7e.4xlarge": 16
+    },
+    "increase_requested": {
+      "vcpus": 32,
+      "status": "PENDING",
+      "created": "2026-12-15T22:11:57Z"
+    }
+  },
+  "activities": [
+    {
+      "start": "2026-12-15T21:14:26.532000+00:00",
+      "end": "2026-12-15T21:20:29+00:00",
+      "status": "Successful",
+      "description": "Terminating EC2 instance: i-038b43cf7609195cf",
+      "message": null
+    },
+    {
+      "start": "2026-12-15T21:14:39.678000+00:00",
+      "end": "2026-12-15T21:14:39+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:15:45.132000+00:00",
+      "end": "2026-12-15T21:15:45+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:17:44.509000+00:00",
+      "end": "2026-12-15T21:17:44+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:21:43.071000+00:00",
+      "end": "2026-12-15T21:21:43+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:29:40.543000+00:00",
+      "end": "2026-12-15T21:29:57+00:00",
+      "status": "Successful",
+      "description": "Launching a new EC2 instance: i-02f53edffbed6eb15",
+      "message": null
+    },
+    {
+      "start": "2026-12-15T21:39:02.280000+00:00",
+      "end": "2026-12-15T21:45:45+00:00",
+      "status": "Successful",
+      "description": "Terminating EC2 instance: i-02f53edffbed6eb15",
+      "message": null
+    },
+    {
+      "start": "2026-12-15T21:39:14.956000+00:00",
+      "end": "2026-12-15T21:39:14+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:40:20.454000+00:00",
+      "end": "2026-12-15T21:40:20+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:42:19.748000+00:00",
+      "end": "2026-12-15T21:42:19+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:46:18.495000+00:00",
+      "end": "2026-12-15T21:46:18+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T21:54:15.838000+00:00",
+      "end": "2026-12-15T21:54:25+00:00",
+      "status": "Successful",
+      "description": "Launching a new EC2 instance: i-05c58b4114dabfc1a",
+      "message": null
+    },
+    {
+      "start": "2026-12-15T22:03:37.383000+00:00",
+      "end": "2026-12-15T22:09:40+00:00",
+      "status": "Successful",
+      "description": "Terminating EC2 instance: i-05c58b4114dabfc1a",
+      "message": null
+    },
+    {
+      "start": "2026-12-15T22:03:50.358000+00:00",
+      "end": "2026-12-15T22:03:50+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T22:04:55.851000+00:00",
+      "end": "2026-12-15T22:04:55+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    },
+    {
+      "start": "2026-12-15T22:06:55.196000+00:00",
+      "end": "2026-12-15T22:06:55+00:00",
+      "status": "Failed",
+      "description": "Launching a new EC2 instance.",
+      "message": "Could not launch Spot Instances. UnfulfillableCapacity - Unable to fulfill capacity due to your request configuration. Please adjust your request and try again. Launching EC2 instance failed."
+    }
+  ]
+}

@@ -39,7 +39,7 @@ type Check struct {
 	// Fix is what to do about it: a command or a console link.
 	Fix string
 	// Warning marks a problem that doesn't stop `up`: the check itself could
-	// not run.
+	// not run, or the account works but less well than it could.
 	Warning bool
 	// Detail says what was found, for a check that passed.
 	Detail string
@@ -210,7 +210,10 @@ func offerings(ctx context.Context, c *Clients, types []string) ([]string, Check
 	return offered, check
 }
 
-// quota checks that the Spot vCPU quota covers the smallest offered type.
+// quota checks that the Spot vCPU quota covers the smallest offered type. A
+// quota under twice the largest one only warns: a wake soon after the GPU
+// stopped then can't launch until the old instance is gone, as both count
+// against the quota, and AWS retries the launch at growing intervals.
 func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	code, name := standardSpotQuota, "Spot vCPU quota (Standard instances)"
 	if gpu {
@@ -232,14 +235,16 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	if err != nil {
 		return unknown(err)
 	}
-	need := int32(0)
+	need, largest := int32(0), int32(0)
 	for _, t := range out.InstanceTypes {
 		if t.VCpuInfo == nil {
 			continue
 		}
-		if v := aws.ToInt32(t.VCpuInfo.DefaultVCpus); need == 0 || v < need {
+		v := aws.ToInt32(t.VCpuInfo.DefaultVCpus)
+		if need == 0 || v < need {
 			need = v
 		}
+		largest = max(largest, v)
 	}
 	if need == 0 {
 		return unknown(fmt.Errorf("EC2 gave no vCPU count for %s", strings.Join(types, ", ")))
@@ -266,6 +271,16 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 		return check
 	}
 	check.Detail = fmt.Sprintf("%.0f vCPUs, %d needed", have, need)
+	if room := 2 * largest; have < float64(room) {
+		check.Warning = true
+		check.Problem = fmt.Sprintf("it is %.0f vCPUs in %s: enough for one instance, but a wake soon after the GPU stops can't launch until the old instance has terminated, which makes that cold start much longer; %d vCPUs avoid the wait", have, c.Region, room)
+		check.Fix = fmt.Sprintf("request %d vCPUs at %s", room, quotaURL(c.Region, code))
+		if open, ok := openRequest(ctx, c.Quotas, code); ok && aws.ToFloat64(open.DesiredValue) >= float64(room) {
+			check.Pending = true
+			check.Problem += fmt.Sprintf("; your request for %.0f vCPUs is still open (%s)", aws.ToFloat64(open.DesiredValue), open.Status)
+			check.Fix = "wait for AWS's answer; the request is at " + quotaURL(c.Region, code)
+		}
+	}
 	return check
 }
 

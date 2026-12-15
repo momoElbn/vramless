@@ -22,3 +22,8 @@ output "region" {
   description = "Region of the stack."
   value       = var.region
 }
+
+output "zones" {
+  description = "The zones the group launches in: those of the stack's subnets that offer every instance type of the profile."
+  value       = local.instance_zones
+}

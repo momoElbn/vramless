@@ -3,7 +3,12 @@ package pricing_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/pricing"
@@ -68,5 +73,30 @@ func TestCurrentPricesWithoutThePriceList(t *testing.T) {
 	}
 	if p.SpotHigh != 0.30 || p.DiskPerGBMonth != 0 || p.IPv4PerHour != 0 {
 		t.Errorf("prices = %+v: want the Spot price only", p)
+	}
+}
+
+// The price an instance launched at runs at: the last change before then, in
+// its own zone. The prices are made up.
+func TestSpotAt(t *testing.T) {
+	c := awsfake.New("ca-central-1")
+	at := func(h int) *time.Time { v := time.Date(2026, 12, 15, h, 0, 0, 0, time.UTC); return &v }
+	entry := func(az, price string, h int) ec2types.SpotPrice {
+		return ec2types.SpotPrice{InstanceType: "g7e.2xlarge", AvailabilityZone: aws.String(az), SpotPrice: aws.String(price), Timestamp: at(h)}
+	}
+	c.SpotHistory = []ec2types.SpotPrice{
+		entry("ca-central-1a", "1.10", 8), entry("ca-central-1a", "1.20", 10), entry("ca-central-1a", "1.30", 14),
+		entry("ca-central-1b", "9.99", 9),
+	}
+	got, err := pricing.SpotAt(t.Context(), c, "g7e.2xlarge", "ca-central-1a", *at(12))
+	if err != nil || got != 1.20 {
+		t.Errorf("SpotAt = %v, %v; want 1.20", got, err)
+	}
+	if _, err := pricing.SpotAt(t.Context(), c, "g7e.2xlarge", "ca-central-1a", *at(7)); !errors.Is(err, pricing.ErrNoSpotPrice) {
+		t.Errorf("before any price: err = %v", err)
+	}
+	c.Errors["DescribeSpotPriceHistory"] = errors.New("denied")
+	if _, err := pricing.SpotAt(t.Context(), c, "g7e.2xlarge", "ca-central-1a", *at(12)); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,28 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, `<DescribeAvailabilityZonesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">`+
 			`<availabilityZoneInfo>%s</availabilityZoneInfo></DescribeAvailabilityZonesResponse>`, items.String())
+	case strings.Contains(form, "Action=DescribeInstanceTypeOfferings"):
+		// As in ca-central-1, g7e is in one zone; "none.*" types are in no
+		// zone; any other type is in every zone.
+		q, err := url.ParseQuery(form)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		typ := q.Get("Filter.1.Value.1")
+		zones := []string{"a", "b", "d", "e"}
+		switch {
+		case strings.HasPrefix(typ, "g7e."):
+			zones = []string{"a"}
+		case strings.HasPrefix(typ, "none."):
+			zones = nil
+		}
+		var items strings.Builder
+		for _, az := range zones {
+			fmt.Fprintf(&items, `<item><instanceType>%s</instanceType><locationType>availability-zone</locationType><location>ca-central-1%s</location></item>`, typ, az)
+		}
+		reply(w, `<DescribeInstanceTypeOfferingsResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">`+
+			`<instanceTypeOfferingSet>%s</instanceTypeOfferingSet></DescribeInstanceTypeOfferingsResponse>`, items.String())
 	default:
 		f.t.Errorf("unexpected AWS call during plan: %s %s %s", r.Method, r.Header.Get("X-Amz-Target"), form)
 		http.Error(w, "not faked", http.StatusBadRequest)

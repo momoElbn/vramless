@@ -82,7 +82,7 @@ type launch struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, home: isolate(t), cloud: awsfake.New(testRegion), agentState: agent.Ready, ip: testIP, load: models.Load}
+	h := &harness{t: t, home: isolate(t), cloud: awsfake.New(testRegion), agentState: agent.Ready, ip: testIP, load: cpuOnlyCatalog(t)}
 	t.Setenv(envAPIKey, "") // `up` takes it from SSM
 	for _, k := range []string{"XDG_CONFIG_HOME", "AWS_PROFILE", envOpencodeConfig, envAgentBinary} {
 		t.Setenv(k, "")
@@ -381,12 +381,13 @@ func (f *fakeTF) Destroy(context.Context) error {
 	return f.setState([]string{})
 }
 
-// gpuCatalog is the catalog with the default model deployable, as it will be
-// once its image and weights are pinned.
+// gpuCatalog is the one-model catalog plus qwen4-35b, pinned to a made-up
+// repo, revision and image.
 func gpuCatalog(t *testing.T) catalogLoader {
 	t.Helper()
+	cpuOnly := cpuOnlyCatalog(t)
 	return func() (*catalog.Catalog, error) {
-		c, err := models.Load()
+		c, err := cpuOnly()
 		if err != nil {
 			return nil, err
 		}
@@ -395,6 +396,24 @@ func gpuCatalog(t *testing.T) catalogLoader {
 				c.Models[i].HFRepo = "Qwen/Test-35B-FP8"
 				c.Models[i].Revision = strings.Repeat("c", 40)
 				c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
+			}
+		}
+		return c, nil
+	}
+}
+
+// cpuOnlyCatalog is the catalog with only its CPU model pinned, as it was
+// before Phase 9: most tests are about one model that can be deployed.
+func cpuOnlyCatalog(t *testing.T) catalogLoader {
+	t.Helper()
+	return func() (*catalog.Catalog, error) {
+		c, err := models.Load()
+		if err != nil {
+			return nil, err
+		}
+		for i := range c.Models {
+			if c.Models[i].GPUProfile != "cpu" {
+				c.Models[i].Revision, c.Models[i].VLLMImage = "", ""
 			}
 		}
 		return c, nil

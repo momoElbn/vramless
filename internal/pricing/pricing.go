@@ -59,6 +59,31 @@ func Now(ctx context.Context, c *awsx.Clients, types []string) (Prices, error) {
 	return p, nil
 }
 
+// SpotAt is the Spot price per hour, in USD, of an instance type in a zone at
+// a moment: what an instance launched then runs at. AWS keeps 90 days of
+// history.
+func SpotAt(ctx context.Context, c awsx.EC2, instanceType, zone string, at time.Time) (float64, error) {
+	out, err := c.DescribeSpotPriceHistory(ctx, &ec2.DescribeSpotPriceHistoryInput{
+		InstanceTypes:       []ec2types.InstanceType{ec2types.InstanceType(instanceType)},
+		AvailabilityZone:    aws.String(zone),
+		ProductDescriptions: []string{"Linux/UNIX"},
+		StartTime:           aws.Time(at),
+		EndTime:             aws.Time(at),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("read the Spot price of %s in %s: %w", instanceType, zone, err)
+	}
+	for _, h := range out.SpotPriceHistory {
+		if string(h.InstanceType) != instanceType || aws.ToString(h.AvailabilityZone) != zone {
+			continue
+		}
+		if v, err := strconv.ParseFloat(aws.ToString(h.SpotPrice), 64); err == nil && v > 0 {
+			return v, nil
+		}
+	}
+	return 0, fmt.Errorf("%w: %s in %s at %s", ErrNoSpotPrice, instanceType, zone, at.UTC().Format(time.RFC3339))
+}
+
 // spotPrices returns the lowest and highest Spot price in effect now.
 func spotPrices(ctx context.Context, c awsx.EC2, types []string) (low, high float64, err error) {
 	its := make([]ec2types.InstanceType, len(types))
