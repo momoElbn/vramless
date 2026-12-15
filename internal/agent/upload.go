@@ -87,7 +87,11 @@ func (m *mirror) put(ctx context.Context, key string, data []byte) error {
 // object appears only if the whole of body checks out.
 func (m *mirror) putParts(ctx context.Context, key string, body io.Reader, size int64, uploaded func()) (err error) {
 	bucket := aws.String(m.bucket)
-	created, err := m.store.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String(key)})
+	// The SDK checksums every part, so the upload says which checksum it
+	// will be, and completing it repeats each one.
+	created, err := m.store.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: bucket, Key: aws.String(key), ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
+	})
 	if err != nil {
 		return fmt.Errorf("upload s3://%s/%s: %w", m.bucket, key, err)
 	}
@@ -151,6 +155,7 @@ func (m *mirror) putParts(ctx context.Context, key string, body io.Reader, size 
 			out, err := m.store.UploadPart(ctx, &s3.UploadPartInput{
 				Bucket: bucket, Key: aws.String(key), UploadId: created.UploadId,
 				PartNumber: aws.Int32(number), Body: bytes.NewReader(buf[:n]),
+				ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
 			})
 			if err != nil {
 				fail(fmt.Errorf("upload part %d of s3://%s/%s: %w", number, m.bucket, key, err))
@@ -159,8 +164,6 @@ func (m *mirror) putParts(ctx context.Context, key string, body io.Reader, size 
 			uploaded()
 			mu.Lock()
 			defer mu.Unlock()
-			// The SDK sends a CRC32 with each part, and completing the
-			// upload has to repeat it.
 			parts = append(parts, types.CompletedPart{ETag: out.ETag, ChecksumCRC32: out.ChecksumCRC32, PartNumber: aws.Int32(number)})
 		}()
 		if readErr != nil {

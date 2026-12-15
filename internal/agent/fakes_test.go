@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"log/slog"
 	"maps"
@@ -175,6 +176,8 @@ func (f *fakeASG) count() int {
 	return len(f.calls)
 }
 
+func crc(b []byte) string { return strconv.FormatUint(uint64(crc32.ChecksumIEEE(b)), 16) }
+
 // fakeStore is the models bucket in memory.
 type fakeStore struct {
 	mu       sync.Mutex
@@ -236,7 +239,10 @@ func (f *fakeStore) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...fun
 	return &s3.PutObjectOutput{}, nil
 }
 
-func (f *fakeStore) CreateMultipartUpload(context.Context, *s3.CreateMultipartUploadInput, ...func(*s3.Options)) (*s3.CreateMultipartUploadOutput, error) {
+func (f *fakeStore) CreateMultipartUpload(_ context.Context, in *s3.CreateMultipartUploadInput, _ ...func(*s3.Options)) (*s3.CreateMultipartUploadOutput, error) {
+	if in.ChecksumAlgorithm != types.ChecksumAlgorithmCrc32 {
+		return nil, errors.New("InvalidRequest: parts carry a CRC32 the upload didn't declare")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
@@ -254,7 +260,7 @@ func (f *fakeStore) UploadPart(_ context.Context, in *s3.UploadPartInput, _ ...f
 	defer f.mu.Unlock()
 	f.uploads[aws.ToString(in.UploadId)][aws.ToInt32(in.PartNumber)] = body
 	sum := sha256.Sum256(body)
-	return &s3.UploadPartOutput{ETag: aws.String(hex.EncodeToString(sum[:]))}, nil
+	return &s3.UploadPartOutput{ETag: aws.String(hex.EncodeToString(sum[:])), ChecksumCRC32: aws.String(crc(body))}, nil
 }
 
 func (f *fakeStore) CompleteMultipartUpload(_ context.Context, in *s3.CompleteMultipartUploadInput, _ ...func(*s3.Options)) (*s3.CompleteMultipartUploadOutput, error) {
@@ -265,7 +271,7 @@ func (f *fakeStore) CompleteMultipartUpload(_ context.Context, in *s3.CompleteMu
 	for i, p := range in.MultipartUpload.Parts {
 		n := aws.ToInt32(p.PartNumber)
 		sum := sha256.Sum256(parts[n])
-		if int(n) != i+1 || aws.ToString(p.ETag) != hex.EncodeToString(sum[:]) {
+		if int(n) != i+1 || aws.ToString(p.ETag) != hex.EncodeToString(sum[:]) || aws.ToString(p.ChecksumCRC32) != crc(parts[n]) {
 			return nil, errors.New("InvalidPart")
 		}
 		body = append(body, parts[n]...)

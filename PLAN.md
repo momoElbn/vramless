@@ -528,7 +528,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - Release artefact: a static linux/amd64 agent binary uploaded by the CLI to the models bucket at `up` time.
 
 **Done when**
-- [ ] Tests with a fake IMDS server, fake ASG and fake SSM:
+- [x] Tests with a fake IMDS server, fake ASG and fake SSM:
   - idle timer fires exactly once and not while requests are in flight;
   - `max_uptime` fires;
   - a Spot notice moves the agent to draining and in-flight requests complete;
