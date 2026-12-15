@@ -511,8 +511,10 @@ func TestUpContextOverride(t *testing.T) {
 	h.load = models.Load
 	t.Setenv("VRAMLESS_CONTEXT", "262144")
 	out := h.mustUp("--budget", "--dry-run")
-	contains(t, out, "VRAMLESS_CONTEXT: serving 262,144 tokens of context for this run (--ctx-size).",
-		"with 262,144 tokens of context as measured and up to 32,768 per answer")
+	contains(t, out, "with 262,144 tokens of context for this run (VRAMLESS_CONTEXT) and up to 32,768 per answer")
+	if strings.Contains(out, "as measured") {
+		t.Errorf("a context for one run is called measured:\n%s", out)
+	}
 	if args := h.planned.EngineArgs; slices.Index(args, "--ctx-size") < 0 || args[slices.Index(args, "--ctx-size")+1] != "262144" {
 		t.Errorf("engine_args = %q, want --ctx-size 262144", args)
 	}

@@ -130,6 +130,8 @@ type deployment struct {
 	catalog *catalog.Catalog
 	// configChanged is set when the flags changed the stack's config.
 	configChanged bool
+	// contextOverride is set when VRAMLESS_CONTEXT chose the context.
+	contextOverride bool
 }
 
 func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
@@ -205,7 +207,7 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 			return d, fmt.Errorf("%s=%q: want a number of tokens, at least 4096", envContext, v)
 		}
 		d.model = d.model.WithContext(n)
-		fmt.Fprintf(out, "%s: serving %s tokens of context for this run (%s).\n", envContext, thousands(n), d.model.ContextArg())
+		d.contextOverride = true
 	}
 	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
 	return d, nil
@@ -347,8 +349,11 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
-	if d.model.ID == budgetModel {
+	switch {
+	case d.model.ID == budgetModel:
 		budgetContext(u, d)
+	case d.contextOverride:
+		u.Notef("%s: %s tokens of context for this run (%s), and up to %s per answer.", envContext, thousands(d.model.Context), d.model.ContextArg(), thousands(d.model.MaxOutput))
 	}
 
 	planning := u.Step(say("Preparing the AWS setup", "\nPlanning the AWS setup (terraform plan)..."))
@@ -572,6 +577,10 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 // so the context is chosen from a measurement (scripts/check-budget-model.sh).
 func budgetContext(u *ui.UI, d deployment) {
 	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on an L4 (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	if d.contextOverride {
+		u.Notef("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
+		return
+	}
 	if d.model.Context == 0 {
 		u.Alertf("%s. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then %s chooses it and opencode isn't told a limit.", what, d.model.EngineTitle())
 		return
