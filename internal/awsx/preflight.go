@@ -2,6 +2,7 @@ package awsx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	quotatypes "github.com/aws/aws-sdk-go-v2/service/servicequotas/types"
+	"github.com/aws/smithy-go"
 )
 
 // Requirements are what a stack needs from the account and region.
@@ -129,22 +131,32 @@ func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 		return check
 	}
 	check.Warning = true
-	off := "; or turn the fallback off with `--fallback off`"
+	off := "; or keep the fallback off (`--fallback off`)"
 	switch {
 	case hasCode(err, "ThrottlingException", "ServiceQuotaExceededException"):
-		check.Problem = "Bedrock refused the call for lack of quota: the account's tokens-per-minute quota for this model is probably 0"
+		check.Problem = "no quota: the account's tokens-per-minute quota for this model is probably 0"
 		check.Fix = "request an increase at " + bedrockQuotaURL(c.Region) + " (it can take days)" + off
 	case hasCode(err, "AccessDeniedException"):
-		check.Problem = "access denied: " + err.Error()
-		check.Fix = "allow bedrock:InvokeModel on this model and its inference profile, and enable the model at " + bedrockAccessURL(c.Region) + off
+		check.Problem = "this account can't call the model yet"
+		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + ", and allow bedrock:InvokeModel on it and its inference profile" + off
 	case hasCode(err, "ResourceNotFoundException", "ValidationException", "ModelNotReadyException"):
-		check.Problem = "the model isn't available to this account in " + c.Region + ": " + err.Error()
+		check.Problem = "the model isn't available to this account in " + c.Region
 		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + off
 	default:
-		check.Problem = "the call failed: " + err.Error()
+		check.Problem = "the call failed: " + apiMessage(err)
 		check.Fix = "run `scripts/preflight.sh " + c.Region + "` for the details" + off
 	}
 	return check
+}
+
+// apiMessage is what AWS said, without the SDK's operation and request ID
+// around it.
+func apiMessage(err error) string {
+	var api smithy.APIError
+	if errors.As(err, &api) && api.ErrorMessage() != "" {
+		return api.ErrorMessage()
+	}
+	return err.Error()
 }
 
 func bedrockQuotaURL(region string) string {

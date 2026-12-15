@@ -100,28 +100,37 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 	}
 
+	say := sayer(u)
+	defer u.Stop()
 	u.Headline(version.Get().Short())
-	fmt.Fprintf(out, "Setting up stack %s in %s.\n\n", name, stack.Region)
+	if u.Pretty() {
+		u.Notef("Setting up stack %s · %s", name, stack.Region)
+		u.Linef("")
+	} else {
+		fmt.Fprintf(out, "Setting up stack %s in %s.\n\n", name, stack.Region)
+	}
 
 	// What the checks look at is the model the person is likely to pick: the
-	// one they named, or the stack's current one.
+	// one they named, or the stack's current one if it can be deployed, or
+	// the one init offers in its place.
 	probe := stack.Model
 	if o.model != "" {
 		probe = o.model
 	}
 	probeModel, ok := modelByID(cat, probe)
-	if !ok {
-		probeModel = deployable[0]
+	if !ok || !probeModel.Enabled() {
+		probeModel = firstCPU(deployable)
 	}
 	clients, err := env.awsClients(ctx, stack.Region)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Checking the account:")
+	checking := u.Step(say("Checking your setup", "Checking the account:"))
 	_, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
 		InstanceTypes: cat.GPUProfiles[probeModel.GPUProfile].InstanceTypes, GPU: probeModel.GPUProfile != cpuProfile,
 	})
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
+	checking.Hide()
 
 	// Only the GPU quota may fail and leave init going: a CPU model still
 	// works without it.
@@ -150,15 +159,29 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		if m, ok := modelByID(cat, def); !ok || !m.Enabled() || (gpuNotReady && m.GPUProfile != cpuProfile) {
 			def = firstCPU(deployable).ID
 			if gpuNotReady {
-				fmt.Fprintf(out, "\nThe GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.\n", def)
+				u.Linef("")
+				u.Notef("The GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.", def)
 			}
 		}
+		u.Linef("")
 		if len(deployable) == 1 {
 			model = deployable[0].ID
-			fmt.Fprintf(out, "\nModel: %s, the only one that can be deployed yet.\n", model)
-		} else if model, err = ask.selectOne("Which model?", modelOptions(deployable), def); err != nil {
-			return err
+			if u.Pretty() {
+				u.Donef("Model  %s", model+u.Dim(", the only one that can be deployed yet"))
+			} else {
+				fmt.Fprintf(out, "Model: %s, the only one that can be deployed yet.\n", model)
+			}
+		} else {
+			if model, err = ask.selectOne("Which model?", modelOptions(deployable), def); err != nil {
+				return err
+			}
+			if u.Pretty() {
+				u.Donef("Model  %s", model)
+			}
 		}
+	} else if u.Pretty() {
+		u.Linef("")
+		u.Donef("Model  %s", model)
 	}
 
 	// The fallback, and the check that it answers.
@@ -174,8 +197,8 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	if fallback != config.FallbackOff {
 		fb := cat.Fallbacks[fallback]
-		fmt.Fprintf(out, "\nFallback %s: requests that arrive while the GPU is off go to Bedrock (%s).\n", fallback, bedrockID(fb))
-		check, ran, err := bedrockProbe(ctx, out, ask, clients, fb, o.yes, terminal)
+		u.Detailf("\nFallback %s: requests that arrive while the GPU is off go to Bedrock (%s).", fallback, bedrockID(fb))
+		check, ran, err := bedrockProbe(ctx, u, ask, clients, fb, o.yes, terminal)
 		if err != nil {
 			return err
 		}
@@ -215,7 +238,15 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	stack.Model, stack.Fallback, stack.IdleTimeout = model, fallback, config.Duration(idle)
 	if fallback == config.FallbackOff && stack.ColdPolicy == config.ColdFallback {
 		stack.ColdPolicy = config.ColdWait
-		fmt.Fprintln(out, "\nWithout a fallback, requests wait for the GPU (cold_policy: wait).")
+		u.Detailf("\nWithout a fallback, requests wait for the GPU (cold_policy: wait).")
+	}
+	if u.Pretty() {
+		if fallback == config.FallbackOff {
+			u.Donef("Fallback  off %s", u.Dim("· requests wait for the GPU"))
+		} else {
+			u.Donef("Fallback  %s %s", fallback, u.Dim("· Bedrock answers while the GPU is off"))
+		}
+		u.Donef("Idle timeout  %s %s", stack.IdleTimeout, u.Dim("· then the GPU turns itself off"))
 	}
 	cfg.Stacks[name] = stack
 	if err := cfg.Validate(); err != nil {
@@ -223,6 +254,12 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	if err := config.Save(path, cfg); err != nil {
 		return err
+	}
+	if u.Pretty() {
+		u.Linef("")
+		u.Donef("Saved %s", u.Dim(path))
+		u.Linef("\n  Next: %s\n", u.Accent(u.Bold(nextAfterInit(name))))
+		return nil
 	}
 	fmt.Fprintf(out, "\nSaved %s\n", path)
 	fmt.Fprintf(out, "  model %s, fallback %s, idle timeout %s\n", stack.Model, stack.Fallback, stack.IdleTimeout)
@@ -280,10 +317,10 @@ func (a *asker) selectOne(title string, options []ui.Option, def string) (string
 
 // bedrockProbe makes the one-token call, after asking: it is billed. ran is
 // false when the person said no, or nothing was asked.
-func bedrockProbe(ctx context.Context, out io.Writer, ask *asker, c *awsx.Clients, fb catalog.Fallback, yes, terminal bool) (check awsx.Check, ran bool, err error) {
+func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, fb catalog.Fallback, yes, terminal bool) (check awsx.Check, ran bool, err error) {
 	if !yes {
 		if !terminal {
-			fmt.Fprintln(out, "Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
+			u.Notef("Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
 			return check, false, nil
 		}
 		ok, err := ask.p.Confirm(ctx, "Check that Bedrock answers? This makes one request of one token, which AWS bills.", true)

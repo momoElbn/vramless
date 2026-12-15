@@ -32,7 +32,7 @@ vramless/
 │   ├── wake/       # state machine; asg (solo) and k8s (team) implementations
 │   ├── auth/       # solo key; team/cluster keys, rate limits, quotas
 │   ├── meter/      # usage rows, sessions, cost; sqlite + dynamodb stores
-│   ├── pricing/    # Spot price history; Bedrock prices from the catalog
+│   ├── pricing/    # Spot prices now and the AWS Price List (gp3, public IPv4); Bedrock prices from the catalog
 │   ├── catalog/    # models/catalog.yaml parsing + validation
 │   ├── config/     # ~/.vramless/config.yaml
 │   ├── opencode/   # read / merge / back up / write opencode config
@@ -77,7 +77,7 @@ There are four everyday commands, and `vramless --help` shows only these. Don't 
 
 ```
 vramless init [--stack dev] [--model qwen4-35b] [--fallback sonnet|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--yes] [--no-code] [--dry-run]
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
 ```
@@ -91,6 +91,8 @@ vramless status [--stack dev]
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
   - `--model` and `--fallback` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
+  - The first `up` of a stack (nothing deployed yet), and `--dry-run`, ask how many days a week and how many hours on those days the person codes with AI (`--days-per-week`, `--hours-per-day`; `--yes` takes 5 and 4), then show an estimate of a month before asking to set it up. The estimate is the coding hours plus `idle_timeout` each day, at the Spot prices of the profile's instance types now (`DescribeSpotPriceHistory`), with the instance's disk and public IPv4 address at the AWS Price List's prices (`pricing:GetProducts`, which answers in us-east-1; only the price query goes there). Every price is read from AWS when `up` runs; none is written in the code. Without a Spot price there is no estimate, and the box says what is billed instead. An `up` that only starts the instance says the hourly Spot price.
+  - On a terminal `up` shows one line per step (a spinner, then a check mark), the cost box and the problems; the Terraform plan, the instance IDs, the addresses and what is written where are left out. `--verbose`, a pipe and a log get every detail as plain lines.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
 - **`status`**: GPU state, instance, idle time left, uptime and $ today, fallbacks, and anything broken with the command that fixes it.
 
@@ -114,6 +116,8 @@ vramless cluster install|doctor                               # cluster mode: ex
 - Every prompt has a flag with the same meaning, and `--yes` takes the defaults. Without a terminal the CLI never prompts: it fails and names the flag.
 - A long step says what it is doing and how it ended. Every failure says what is wrong and gives the next command or console link.
 - Output reads without colour, and `NO_COLOR` is honoured. The API key is never printed.
+- On a UTF-8 terminal the commands use the compact view: a header (`vramless · <stack> · <model> · <region>`), one line per long step that redraws in place (a spinner and what it is on, a progress bar with the speed and the time left for a copy, then a check mark and how long it took), problems with a `→` before their fix, and boxes for the cost and the client setup. A line never wraps: on a narrow terminal it keeps its title only. Everything else, and every detail with `--verbose`, is the plain output: one sentence per line, the same words a log or a test reads.
+- A problem that repeats, such as a poll that fails the same way every few seconds, is said once, and again only when it changes.
 - Anything billable, the preflight's one-token Bedrock call included, says so and asks first (`--yes` skips the prompt). A command that creates resources prints what is billed while running and while idle.
 - Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` starts with the headline. The CLI has one accent colour, blue `#1F6FEB`: the headline and every coloured component (prompts, selections, spinners, step marks) use it, and a terminal without 24-bit colour gets the nearest one. The headline is never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
 
@@ -604,6 +608,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `vramless init`: the checks, then model, fallback and idle timeout, then the config file. If the GPU quota request is still pending, it says so and offers `dev-tiny` on a CPU meanwhile.
 - One list of checks in `internal/awsx` (Phase 8's preflight; `scripts/preflight.sh` is the reference), used by `init`, `up` and `status`.
 - Bare `vramless`, the four-command `--help`, `help --all`, and the output rules applied to `up`, `down` and `status`.
+- `up` and `down` in the compact view (Contracts: CLI output), with `--verbose` for every detail. Before the first setup, `up` asks about the person's usage and shows a monthly estimate from the prices AWS gives at that moment (`internal/pricing`). `go run ./internal/ui/preview` draws the compact view with made-up steps, to see it without AWS.
+- `vramless logs --follow` says a problem once instead of at every poll, and a missing log group in words (the stack isn't set up).
 
 **Done when**
 - [x] Each check has a passing and a failing unit test with fake AWS, and each failure names its fix.
@@ -629,7 +635,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - catalog args including `--load-format runai_streamer` reading the S3 prefix with the instance role.
 - Measure the context `qwen4-35b` serves and set its `context` and `max_output` in the catalog, so opencode is told its limits.
 - Boot timeline: the agent fills `boot.launch/agent/image/weights/ready`, and the gateway logs the cold wait the user saw.
-- Spot price lookup (`DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost.
+- Spot price lookup (`internal/pricing` from Phase 8B; `DescribeSpotPriceHistory` for the actual type and AZ), written into the `uptime` table, so `vramless cost` now includes GPU cost.
 - `bench/coldstart`: a script that runs N wake → first token → sleep cycles and writes `bench/results/coldstart-<date>.json` (instance type, AZ, Spot price, every boot timestamp).
 - `--budget` profile: pick and pin a 4-bit NVIDIA checkpoint of Qwen4 35B-A3B; `scripts/check-budget-model.sh` starts it on `l4-24g`, finds the largest `--max-model-len` that serves, and writes it to the catalog (also as `context`, with a `max_output`) and `bench/results/budget-context-<date>.json`. `vramless up --budget` prints that measured context before applying.
 

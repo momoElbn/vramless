@@ -1,0 +1,7 @@
+
+  vramless  dev  ·  ca-central-1
+
+  ✓ Instance off
+  ✓ AWS setup deleted
+
+  The weights bucket stays; S3 bills its storage · `vramless down --purge` deletes it

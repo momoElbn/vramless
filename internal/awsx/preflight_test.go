@@ -143,7 +143,8 @@ func TestBedrockFailuresNeverStopTheRunAndNameTheirFix(t *testing.T) {
 	}{
 		{"no quota", apiErr("ThrottlingException", "Too many requests"), "tokens-per-minute quota", "servicequotas/home/services/bedrock"},
 		{"quota exceeded", apiErr("ServiceQuotaExceededException", "limit"), "tokens-per-minute quota", "servicequotas/home/services/bedrock"},
-		{"access denied", apiErr("AccessDeniedException", "not authorized to perform bedrock:InvokeModel"), "access denied", "bedrock:InvokeModel"},
+		{"access denied", apiErr("AccessDeniedException", "not authorized to perform bedrock:InvokeModel"), "can't call the model yet", "bedrock:InvokeModel"},
+		{"other API error", apiErr("InternalServerException", "try later"), "the call failed: try later", "scripts/preflight.sh " + region},
 		{"not available", apiErr("ValidationException", "The provided model identifier is invalid"), "isn't available to this account", "#/modelaccess"},
 		{"not found", apiErr("ResourceNotFoundException", "no such model"), "isn't available to this account", "#/modelaccess"},
 		{"something else", errors.New("connection reset"), "the call failed: connection reset", "scripts/preflight.sh " + region},

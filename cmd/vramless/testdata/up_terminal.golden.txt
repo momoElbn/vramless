@@ -1,0 +1,35 @@
+
+  vramless  dev  ·  dev-tiny  ·  ca-central-1
+
+  ✓ Account ready
+
+  ╭─ Estimated cost ──────────────────────────────────────────────────────────────────────╮
+  │                                                                                       │
+  │  ≈ $4.82–$7.75 a month                                                                │
+  │                                                                                       │
+  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle                            │
+  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now                             │
+  │  with its 40 GiB disk and public IPv4 address                                         │
+  │  Not in it: the weights in S3 and the logs. Spot prices change.                       │
+  │                                                                                       │
+  │  It turns itself off after 15m without a request, and after 12h at the latest.        │
+  │  The first start copies Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face into your  │
+  │  bucket.                                                                              │
+  │  There is no Bedrock fallback yet: while the GPU is off, requests wait for it.        │
+  │                                                                                       │
+  ╰───────────────────────────────────────────────────────────────────────────────────────╯
+
+  ✓ AWS setup ready
+  ✓ opencode connected
+  ✓ Gateway on 127.0.0.1:4141
+  ✓ Instance started
+  ✓ Model ready
+
+  ╭─ Ready ─────────────────────────────────────────╮
+  │                                                 │
+  │  base URL  http://127.0.0.1:4141/v1             │
+  │  model     dev-tiny                             │
+  │  API key   in SSM; this puts it in your shell:  │
+  │                                                 │
+  ╰─────────────────────────────────────────────────╯
+  export VRAMLESS_API_KEY=$(aws ssm get-parameter --region ca-central-1 --name /vramless/dev/api-key --with-decryption --query Parameter.Value --output text)

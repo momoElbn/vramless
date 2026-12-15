@@ -55,10 +55,19 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, r.stack.Model)
+	u := env.output(out)
+	if u.Pretty() {
+		u.Header(r.name, r.stack.Model, r.stack.Region)
+	} else {
+		fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, r.stack.Model)
+	}
 
 	var found problems
 	row := func(label, format string, args ...any) {
+		if u.Pretty() {
+			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-8s", label)), fmt.Sprintf(format, args...))
+			return
+		}
 		fmt.Fprintf(out, "%-9s %s\n", label+":", fmt.Sprintf(format, args...))
 	}
 
@@ -118,10 +127,20 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	}
 
 	if len(found) > 0 {
-		fmt.Fprintln(out, "\nProblems:")
+		fmt.Fprintln(out)
+		if u.Pretty() {
+			for _, p := range found {
+				u.Fail("", p.what, p.fix)
+			}
+			return nil
+		}
+		fmt.Fprintln(out, "Problems:")
 		for _, p := range found {
 			fmt.Fprintf(out, "  - %s\n    Fix: %s\n", p.what, p.fix)
 		}
+	}
+	if u.Pretty() {
+		fmt.Fprintln(out)
 	}
 	return nil
 }

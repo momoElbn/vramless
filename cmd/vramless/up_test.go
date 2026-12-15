@@ -34,7 +34,7 @@ func TestUpDryRun(t *testing.T) {
 		"ok    AWS credentials",
 		"Plan: 3 to create, 0 to change, 0 to delete",
 		"+ aws_autoscaling_group.gpu",
-		"AWS bills your account",
+		"What AWS bills",
 		"Spot m7i.xlarge or m6i.xlarge",
 		"after 15m without a request, and after 12h at the latest",
 		"Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face",
@@ -65,13 +65,13 @@ func TestUpDryRunOnAnyMachine(t *testing.T) {
 	h.env.look = func(string) (string, error) { return "", errors.New("not found") }
 	t.Setenv(envAgentBinary, "/nowhere/vramless-agent")
 	out := h.mustUp("--dry-run", "--model", "dev-tiny")
-	contains(t, out, "Plan:", "AWS bills your account", "the agent binary is missing", "Dry run")
+	contains(t, out, "Plan:", "What AWS bills", "the agent binary is missing", "Dry run")
 }
 
 func TestUp(t *testing.T) {
 	h := newHarness(t)
 	out := h.mustUp("--model", "dev-tiny", "--yes")
-	contains(t, out, "Plan: 3 to create", "AWS bills your account", "Made an API key", "Uploaded the agent",
+	contains(t, out, "Plan: 3 to create", "What AWS bills", "Made an API key", "Uploaded the agent",
 		"Port 443 is open to 203.0.113.7/32 only", "The gateway runs on http://127.0.0.1:4141/v1", "Opening opencode")
 
 	key := h.apiKey()
