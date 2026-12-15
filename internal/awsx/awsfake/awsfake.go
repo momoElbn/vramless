@@ -97,6 +97,10 @@ type Cloud struct {
 	// SpotPrices are the Spot prices now, by instance type and then zone,
 	// as AWS writes them ("0.0880"). Tests set made-up values.
 	SpotPrices map[string]map[string]string
+	// SpotHistory, when set, is the price history instead: a query gets, for
+	// each type and zone, the last change at or before its end time, as AWS
+	// answers with the price in effect then.
+	SpotHistory []ec2types.SpotPrice
 	// PriceList is what the Price List returns, by service code: JSON
 	// documents as AWS sends them.
 	PriceList map[string][]string
@@ -429,8 +433,29 @@ func (c *Cloud) DescribeSpotPriceHistory(ctx context.Context, in *ec2.DescribeSp
 		return nil, err
 	}
 	out := &ec2.DescribeSpotPriceHistoryOutput{}
+	zone := aws.ToString(in.AvailabilityZone)
+	if c.SpotHistory != nil {
+		latest := map[string]ec2types.SpotPrice{}
+		for _, h := range c.SpotHistory {
+			if !slices.Contains(in.InstanceTypes, h.InstanceType) || (zone != "" && aws.ToString(h.AvailabilityZone) != zone) ||
+				(in.EndTime != nil && h.Timestamp.After(*in.EndTime)) {
+				continue
+			}
+			key := string(h.InstanceType) + "/" + aws.ToString(h.AvailabilityZone)
+			if l, ok := latest[key]; !ok || h.Timestamp.After(*l.Timestamp) {
+				latest[key] = h
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(latest)) {
+			out.SpotPriceHistory = append(out.SpotPriceHistory, latest[key])
+		}
+		return out, nil
+	}
 	for _, t := range in.InstanceTypes {
 		for _, az := range slices.Sorted(maps.Keys(c.SpotPrices[string(t)])) {
+			if zone != "" && az != zone {
+				continue
+			}
 			out.SpotPriceHistory = append(out.SpotPriceHistory, ec2types.SpotPrice{
 				InstanceType: t, AvailabilityZone: aws.String(az), SpotPrice: aws.String(c.SpotPrices[string(t)][az]),
 			})
