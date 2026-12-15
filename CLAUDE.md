@@ -4,7 +4,7 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 
 ## Read first
 - `PLAN.md` — the build plan. **One phase = one PR.** Its "How to work on a phase" rules and its Contracts section are binding.
-- `VRAMLESS.md` — what the product is and why it is designed this way (decisions D1–D14).
+- `VRAMLESS.md` — what the product is and why it is designed this way (decisions D1–D17).
 - `docs/architecture/*-detailed.png` — subnets, ports and every branch of the request flow. The overview versions are in the same folder.
 
 ## How to work

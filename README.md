@@ -17,7 +17,7 @@ The first request wakes the GPU. When you stop coding, the GPU turns itself off,
 
 Your prompts and code go only to machines in your own AWS account. Vramless is not a hosted service and sends no telemetry.
 
-Small teams can share one GPU (team mode), and teams that already run EKS can install it there (cluster mode).
+Small teams can share one GPU (team mode), and hybrid mode sends opencode's planning work to Claude Sonnet 5.5 on Bedrock while the build work stays on your GPU.
 
 ## Documents
 
