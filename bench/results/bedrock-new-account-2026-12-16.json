@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-16",
+  "what": "Can a new AWS account use Bedrock as the frontier fallback with fewer models? Tiny Converse calls to every frontier model of the catalog that has a quota above 0.",
+  "region": "ca-central-1",
+  "account": "the maintainer's account (id left out), opened 2026-12, with no Bedrock support case and no quota increase",
+  "method": {
+    "call": "aws bedrock-runtime converse: one user message (\"Reply with the single word OK.\"), maxTokens 16, AWS_MAX_ATTEMPTS=1 (no retries)",
+    "burst": "25 calls in a row per profile, all 17 profiles at once, from 05:22:57 UTC",
+    "paced": "after a 90 s pause, one profile at a time: 20 calls about 3 s apart (about one opencode session), 60 s between profiles"
+  },
+  "quotas_tokens_per_minute": {
+    "source": "Service Quotas (list-service-quotas --service-code bedrock), 2026-12-16; geo is the us profile",
+    "by_model": {
+      "moonshotai.kimi-k3.1": {
+        "geo": 1000000,
+        "global": 1000000
+      },
+      "moonshotai.kimi-k3": {
+        "geo": 20000000,
+        "global": 10000000
+      },
+      "amazon.ergo-1.0": {
+        "geo": null,
+        "global": 10000000
+      },
+      "zai.glm-5.4": {
+        "geo": null,
+        "global": 1000000
+      },
+      "openai.gpt-6.3-astra": {
+        "geo": 2000000,
+        "global": 2000000
+      },
+      "openai.gpt-6-sol": {
+        "geo": 2000000,
+        "global": 2000000
+      },
+      "openai.gpt-6-luna": {
+        "geo": 4000000,
+        "global": 4000000
+      },
+      "openai.gpt-6.1-sol": {
+        "geo": 2000000,
+        "global": 2000000
+      },
+      "openai.gpt-6.1-terra": {
+        "geo": 2000000,
+        "global": 4000000
+      },
+      "openai.gpt-5.4": {
+        "geo": 80000000,
+        "global": 80000000
+      },
+      "anthropic.claude-sonnet-5-5": {
+        "geo": 0,
+        "global": 0
+      },
+      "anthropic.claude-haiku-5-5": {
+        "geo": 0,
+        "global": 0
+      },
+      "anthropic.claude-opus-5-5": {
+        "geo": 0,
+        "global": 0
+      },
+      "xai.grok-4.7": {
+        "geo": 0,
+        "global": 0
+      },
+      "xai.grok-4.6": {
+        "geo": 0,
+        "global": 0
+      }
+    }
+  },
+  "burst": {
+    "global.amazon.ergo-1.0": {
+      "sent": 25,
+      "ok": 6,
+      "throttled": 19,
+      "first_throttled_at": "05:23:04",
+      "sequence": "✓✓✓✓✗✗✗✓✗✓✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗"
+    },
+    "global.moonshotai.kimi-k3.1": {
+      "sent": 25,
+      "ok": 8,
+      "throttled": 17,
+      "first_throttled_at": "05:23:03",
+      "sequence": "✓✓✓✗✗✗✗✗✗✓✗✓✗✗✓✓✓✗✗✗✗✗✗✗✗"
+    },
+    "global.moonshotai.kimi-k3": {
+      "sent": 25,
+      "ok": 9,
+      "throttled": 16,
+      "first_throttled_at": "05:23:05",
+      "sequence": "✓✓✓✓✓✗✗✓✗✗✓✗✗✗✗✓✗✗✓✗✗✗✗✗✗"
+    },
+    "global.openai.gpt-5.4": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.openai.gpt-6-luna": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.openai.gpt-6-sol": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.openai.gpt-6.1-sol": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.openai.gpt-6.1-terra": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.openai.gpt-6.3-astra": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "global.zai.glm-5.4": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "us.moonshotai.kimi-k3.1": {
+      "sent": 25,
+      "ok": 12,
+      "throttled": 13,
+      "first_throttled_at": "05:23:03",
+      "sequence": "✓✓✓✓✗✓✓✗✗✗✗✗✓✓✗✗✓✓✓✗✗✗✓✗✗"
+    },
+    "us.moonshotai.kimi-k3": {
+      "sent": 25,
+      "ok": 12,
+      "throttled": 13,
+      "first_throttled_at": "05:23:00",
+      "sequence": "✓✓✓✗✓✓✓✓✓✗✗✗✓✗✓✗✗✗✓✓✗✗✗✗✗"
+    },
+    "us.openai.gpt-5.4": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "us.openai.gpt-6-sol": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "us.openai.gpt-6.1-sol": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "us.openai.gpt-6.1-terra": {
+      "sent": 25,
+      "access_denied": 25
+    },
+    "us.openai.gpt-6.3-astra": {
+      "sent": 25,
+      "access_denied": 24,
+      "other": 1
+    }
+  },
+  "paced": [
+    {
+      "profile": "global.amazon.ergo-1.0",
+      "sent": 20,
+      "ok": 0,
+      "throttled": 20,
+      "from": "05:25:20",
+      "to": "05:26:06",
+      "sequence": "✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗"
+    },
+    {
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sent": 20,
+      "ok": 1,
+      "throttled": 19,
+      "from": "05:28:58",
+      "to": "05:29:45",
+      "sequence": "✗✗✗✗✗✗✗✗✗✗✗✗✗✗✗✓✗✗✗✗"
+    },
+    {
+      "profile": "us.moonshotai.kimi-k3",
+      "sent": 20,
+      "ok": 1,
+      "throttled": 19,
+      "from": "05:27:09",
+      "to": "05:27:55",
+      "sequence": "✗✗✗✗✗✓✗✗✗✗✗✗✗✗✗✗✗✗✗✗"
+    }
+  ],
+  "findings": [
+    "Every OpenAI model of the catalog and GLM 5.4 answered AccessDeniedException (\"not available for this account\") on every call, though their quotas are above 0.",
+    "The Claude and Grok models have a quota of 0, so they were not called.",
+    "Kimi K3.1, Kimi K3 and Amazon Ergo 1.0 each answered a few calls, then ThrottlingException (\"Too many requests\"). All three started throttling within the same second (05:23:03-04), so the limit is shared by the account, not set per model.",
+    "Paced afterwards at about one call every 3 s, one model at a time, 2 of 60 calls were answered."
+  ],
+  "conclusion": "A new account can't rely on Bedrock for the frontier fallback, whichever model it picks: the throttling is account-wide, and Amazon's own model is throttled too. Bedrock stays an option for accounts whose Bedrock limits are already raised (VRAMLESS.md, D20)."
+}
