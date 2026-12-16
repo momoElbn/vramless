@@ -170,6 +170,7 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 	names := append([]string{def}, rest...)
 	v.Frontier = make([]frontierRow, len(names))
 	var wg sync.WaitGroup
+	slots := make(chan struct{}, 3) // Bedrock's control plane throttles a burst
 	for i, name := range names {
 		fb := cat.Fallbacks[name]
 		row := frontierRow{Name: name, Title: fb.Name, Default: name == def, OpenWeights: fb.OpenWeights, PriceDate: fb.PriceDate}
@@ -190,6 +191,8 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				slots <- struct{}{}
+				defer func() { <-slots }()
 				r := &v.Frontier[i]
 				if rs, anywhere, err := awsx.ProfileRegions(ctx, clients, route.ProfileID); err == nil {
 					r.Regions, r.AnyRegion = rs, anywhere
@@ -301,13 +304,14 @@ func tableLines(write func(w io.Writer)) []string {
 }
 
 // countries are the countries of Regions: ca-central-1 and ca-west-1 are
-// CA. A global profile may use any Region; unread, it is "-".
+// CA. A global profile may use any Region; a profile that couldn't be read
+// is "unknown", and "-" without AWS.
 func countries(regions []string, anywhere, aws bool) string {
 	switch {
 	case anywhere:
 		return "any Region"
 	case len(regions) == 0 && aws:
-		return "any Region"
+		return "unknown" // the profile couldn't be read: never guess
 	case len(regions) == 0:
 		return "-"
 	}

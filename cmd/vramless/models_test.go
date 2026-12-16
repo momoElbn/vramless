@@ -117,3 +117,13 @@ func TestModelsJSONAndRouting(t *testing.T) {
 		t.Errorf("view = %+v", v)
 	}
 }
+
+// A profile whose Regions can't be read is "unknown", never "any Region".
+func TestModelsUnreadProfile(t *testing.T) {
+	h := newHarness(t)
+	h.cloud.Errors["GetInferenceProfile"] = errors.New("ThrottlingException")
+	out := h.models(madeUpScores)
+	if strings.Contains(out, "any Region") || !strings.Contains(out, "unknown") {
+		t.Errorf("an unread profile:\n%s", out)
+	}
+}

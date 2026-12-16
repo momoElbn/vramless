@@ -778,13 +778,15 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **🟠 Live checks**
 - [ ] `go run ./bench/frontier` with a free Artificial Analysis key: the result file is committed, and `vramless models` shows its scores.
-- [ ] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [x] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
   - requests that haven't started streaming finish on the fallback;
   - a replacement becomes ready without manual action;
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
-- [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
+
+  Run 2026-12-16 (`spot-reclaim-2026-12-16.json`): nothing hung, the replacement was ready without manual action and the timeline is recorded, but Bedrock throttled 194 of the 209 requests sent to the fallback (429), so the second point fails.
+- [x] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
 **Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap). No Bedrock quota request: Kimi K3.1's quota is above 0 by default (VRAMLESS.md, 2026-12-15).
 
