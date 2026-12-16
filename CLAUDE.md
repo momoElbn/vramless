@@ -17,7 +17,7 @@ Vramless is a bring-your-own-cloud LLM serving tool: one Go CLI (`vramless`) tha
 - Go (latest stable), standard library first. Errors are wrapped with `%w`. Logging uses `slog`. No CGO; SQLite comes from `modernc.org/sqlite`.
 - Tests sit next to the code. Every new package gets tests. Run `go test -race ./...` before committing.
 - AWS goes through SDK v2. Every AWS resource is tagged `vramless:stack`, `vramless:version`, `vramless:managed=true`.
-- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default fallback: Claude Sonnet 5.5 on Bedrock through the Canada geo profile `ca.anthropic.claude-sonnet-5-5` (routes only to ca-central-1 and ca-west-1). Remote models (the fallback and hybrid mode, on Bedrock or the person's own API) stay in the stack's country unless the person has confirmed otherwise (VRAMLESS.md, D19): a Canadian stack never uses a `us.*` or `global.*` profile, or an API outside Canada, by default.
+- Region default: `ca-central-1`. Default model: `qwen4-35b` (FP8, g7e.2xlarge). Default frontier model (the fallback and hybrid mode, from Phase 10): Kimi K3.1 on Bedrock (`moonshotai.kimi-k3.1`), which from ca-central-1 goes through its US profile (VRAMLESS.md, D19); until Phase 10 the catalog's fallback is Claude Sonnet 5.5 through `ca.anthropic.claude-sonnet-5-5`. Remote requests go only to Bedrock in the user's account, which doesn't train on them or share them with the model's maker. `init` and `up` name the regions a request may be processed in, and `routing: country` must never use a profile outside the stack's country.
 - Secrets never go in files, logs or opencode config. The API key lives in SSM and the `VRAMLESS_API_KEY` env var.
 
 ## Commands
