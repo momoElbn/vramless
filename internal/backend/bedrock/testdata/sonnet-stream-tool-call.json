@@ -1,0 +1,169 @@
+{
+  "source": "written by hand in Bedrock's ConverseStream wire format (API reference); TestRecordFixtures -record replaces it with a real answer",
+  "method": "POST",
+  "path": "/model/ca.anthropic.claude-sonnet-5-5/converse-stream",
+  "status": 200,
+  "events": [
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "messageStart",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "role": "assistant"
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "Two files to read."
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "signature": "EqoBCkgIARABGAIiQ..."
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStart",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 1,
+        "start": {
+          "toolUse": {
+            "toolUseId": "tooluse_a1",
+            "name": "read"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 1,
+        "delta": {
+          "toolUse": {
+            "input": "{\"filePath\":\"a.go\"}"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 1
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStart",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2,
+        "start": {
+          "toolUse": {
+            "toolUseId": "tooluse_b2",
+            "name": "read"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2,
+        "delta": {
+          "toolUse": {
+            "input": "{\"filePath\":\"b.go\"}"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "messageStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "stopReason": "tool_use"
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "metadata",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "usage": {
+          "inputTokens": 30,
+          "outputTokens": 55,
+          "totalTokens": 6085,
+          "cacheReadInputTokens": 0,
+          "cacheWriteInputTokens": 6000
+        },
+        "metrics": {
+          "latencyMs": 1200
+        }
+      }
+    }
+  ]
+}

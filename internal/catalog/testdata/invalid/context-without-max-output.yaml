@@ -17,14 +17,16 @@ models:
 
 fallbacks:
   sonnet:
+    name: Example Model 1
     bedrock_model_id: example.model-1
-    routing: geo
+    default: true
     endpoint: converse
-    profiles: { geo: ca.example.model-1, global: global.example.model-1 }
+    profiles: { ca: ca.example.model-1, global: global.example.model-1 }
     context: 1000000
     max_output: 128000
-    price_in_per_1m: 1.25
-    price_out_per_1m: 2.5
+    prices:
+      ca: { in: 1.25, out: 2.5, cache_read: 0.125, cache_write: 1.5 }
+      global: { in: 1.1, out: 2.2 }
     price_date: 2026-12-13
 
 gpu_profiles:

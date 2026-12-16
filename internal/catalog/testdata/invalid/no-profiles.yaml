@@ -1,4 +1,4 @@
-# Invalid: geo-without-profile. Otherwise identical to valid.yaml.
+# Invalid: no-profiles. Otherwise identical to valid.yaml.
 models:
   - id: big
     status: stable
@@ -16,15 +16,12 @@ models:
 
 fallbacks:
   sonnet:
+    name: Example Model 1
     bedrock_model_id: example.model-1
-    routing: geo
+    default: true
     endpoint: converse
-    profiles: { global: global.example.model-1 }
     context: 1000000
     max_output: 128000
-    price_in_per_1m: 1.25
-    price_out_per_1m: 2.5
-    price_date: 2026-12-13
 
 gpu_profiles:
   gpu-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }

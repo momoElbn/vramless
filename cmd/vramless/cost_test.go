@@ -22,7 +22,8 @@ var costNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 // priced is a catalog with made-up round prices, not Bedrock's.
 func priced(in, out float64) catalogLoader {
 	return func() (*catalog.Catalog, error) {
-		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"sonnet": {PriceInPer1M: in, PriceOutPer1M: out}}}, nil
+		fb := catalog.Fallback{Profiles: map[catalog.Geo]string{"us": "us.x"}, Prices: map[catalog.Geo]catalog.Prices{"us": {In: in, Out: out}}}
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"sonnet": fb, "kimi-k3.1": fb}}, nil
 	}
 }
 

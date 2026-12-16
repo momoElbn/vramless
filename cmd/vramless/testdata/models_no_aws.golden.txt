@@ -1,0 +1,37 @@
+Stack dev · ca-central-1 · routing auto
+
+Regular:
+  MODEL      GPU                       CONTEXT    SPOT NOW
+  qwen4-35b  g7e.2xlarge, g7e.4xlarge  1,048,576  -
+  dev-tiny   m7i.xlarge, m6i.xlarge    32,768     -
+  
+  No Spot prices: AWS couldn't be read (check AWS_PROFILE).
+
+Budget:
+  MODEL             GPU                                                CONTEXT       SPOT NOW
+  qwen4-35b-budget  g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge  not measured  -
+  
+  No Spot prices: AWS couldn't be read (check AWS_PROFILE).
+
+Frontier (on Bedrock):
+    MODEL                          WEIGHTS  CODING      $ IN / OUT PER 1M  VIA     PROCESSED IN
+  * Kimi K3.1 (kimi-k3.1)          open     11.5        4.4 / 22           us      -
+    Amazon Ergo 1.0 (ergo)         open     not scored  1 / 3              global  -
+    Claude Haiku 5.5 (haiku)       closed   not scored  0.11 / 0.55        ca      -
+    Claude Opus 5.5 (opus)         closed   10          4.4 / 22           us      -
+    Claude Sonnet 5.5 (sonnet)     closed   not scored  2.2 / 11           ca      -
+    GLM 5.4 (glm-5.4)              open     not scored  1.4 / 4.4          global  -
+    GPT-5.4 (gpt-5.4)              closed   not scored  2.75 / 16.5        us      -
+    GPT-6 Luna (gpt-6-luna)        closed   not scored  0.11 / 0.55        us      -
+    GPT-6 Sol (gpt-6-sol)          closed   9.25        2.2 / 11           us      -
+    GPT-6.1 Sol (gpt-6.1-sol)      closed   not scored  2.2 / 11           us      -
+    GPT-6.1 Terra (gpt-6.1-terra)  closed   not scored  1.1 / 5.5          us      -
+    GPT-6.3 Astra (gpt-6.3-astra)  closed   not scored  8.8 / 44           us      -
+    Grok 4.6 (grok-4.6)            closed   not scored  2.2 / 6.6          us      -
+    Grok 4.7 (grok-4.7)            closed   not scored  2.2 / 6.6          us      -
+    Kimi K3 (kimi-k3)              open     not scored  3.3 / 16.5         us      -
+  
+  * the default. Coding: Artificial Analysis's Coding Agent Index v2.1 (best agent and effort), read 2026-12-15 (artificialanalysis.ai).
+  Prices: Bedrock's Standard tier through the stack's routing (auto), read 2026-12-15.
+  Bedrock doesn't use the requests to train any model or share them with the model's maker.
+  No Regions or quotas: AWS couldn't be read (check AWS_PROFILE).

@@ -16,7 +16,7 @@ import (
 
 // schemaVersion is stored in the database's user_version. A change to the
 // tables adds a migration step in migrate.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // SQLite is a Store in a SQLite file. Times are stored as Unix
 // milliseconds, durations as milliseconds.
@@ -77,13 +77,28 @@ func (s *SQLite) migrate(ctx context.Context) error {
 	case v == schemaVersion:
 		return nil
 	}
-	// v == 0: a new database.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }() // after Commit it does nothing
-	for _, stmt := range []string{
+	for _, step := range migrations[v:] {
+		for _, stmt := range step {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrations[v] takes the tables from schema v to v+1.
+var migrations = [schemaVersion][]string{
+	// 0 to 1: a new database.
+	{
 		`CREATE TABLE IF NOT EXISTS requests (
 			ts                INTEGER NOT NULL,
 			stack             TEXT    NOT NULL,
@@ -108,13 +123,13 @@ func (s *SQLite) migrate(ctx context.Context) error {
 			spot_price  REAL
 		)`,
 		`CREATE INDEX IF NOT EXISTS uptime_start ON uptime (start)`,
-		fmt.Sprintf("PRAGMA user_version = %d", schemaVersion),
-	} {
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	},
+	// 1 to 2: Bedrock's prompt cache, and why Bedrock answered (Phase 10).
+	{
+		`ALTER TABLE requests ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE requests ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE requests ADD COLUMN fallback_reason TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 // Record implements Store.
@@ -125,10 +140,11 @@ func (s *SQLite) Record(ctx context.Context, r Request) error {
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO requests (ts, stack, model, backend, prompt_tokens, completion_tokens,
-			ttft_ms, duration_ms, status, session_id, cold_wait_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.TS.UnixMilli(), r.Stack, r.Model, r.Backend, r.PromptTokens, r.CompletionTokens,
-		ttft, r.Duration.Milliseconds(), r.Status, r.SessionID, r.ColdWait.Milliseconds())
+		ttft, r.Duration.Milliseconds(), r.Status, r.SessionID, r.ColdWait.Milliseconds(),
+		r.CacheReadTokens, r.CacheWriteTokens, r.FallbackReason)
 	if err != nil {
 		return fmt.Errorf("meter: record request: %w", err)
 	}
@@ -141,7 +157,7 @@ func (s *SQLite) Requests(ctx context.Context, f Filter) ([]Request, error) {
 	//nolint:gosec // G202: where is built from fixed conditions with ? placeholders, never from input
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT ts, stack, model, backend, prompt_tokens, completion_tokens,
-			ttft_ms, duration_ms, status, session_id, cold_wait_ms
+			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason
 		 FROM requests`+where+` ORDER BY ts, rowid`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("meter: query requests: %w", err)
@@ -155,7 +171,7 @@ func (s *SQLite) Requests(ctx context.Context, f Filter) ([]Request, error) {
 			ttft          sql.NullInt64
 		)
 		if err := rows.Scan(&ts, &r.Stack, &r.Model, &r.Backend, &r.PromptTokens, &r.CompletionTokens,
-			&ttft, &dur, &r.Status, &r.SessionID, &cold); err != nil {
+			&ttft, &dur, &r.Status, &r.SessionID, &cold, &r.CacheReadTokens, &r.CacheWriteTokens, &r.FallbackReason); err != nil {
 			return nil, fmt.Errorf("meter: read request: %w", err)
 		}
 		r.TS = time.UnixMilli(ts).UTC()

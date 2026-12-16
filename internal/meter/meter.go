@@ -40,6 +40,11 @@ type Request struct {
 	// the client cut off before the backend's final usage event.
 	PromptTokens     int
 	CompletionTokens int
+	// CacheReadTokens and CacheWriteTokens are the part of PromptTokens
+	// that was read from or written to the backend's prompt cache, as the
+	// backend reported them (prompt_tokens_details).
+	CacheReadTokens  int
+	CacheWriteTokens int
 	// TTFT is the time from TS to the first generated token of a streamed
 	// answer, or to the first byte of a non-streamed one. Zero when no
 	// answer started.
@@ -55,6 +60,9 @@ type Request struct {
 	SessionID string
 	// ColdWait is the time the request waited for the GPU.
 	ColdWait time.Duration
+	// FallbackReason says why Bedrock answered instead of the GPU: cold,
+	// warming, draining, overload or gpu_failed; empty otherwise.
+	FallbackReason string
 }
 
 // Uptime is one stretch of time an instance ran. The gateway writes them, and

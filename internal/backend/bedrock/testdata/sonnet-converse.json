@@ -1,0 +1,50 @@
+{
+  "source": "written by hand in Bedrock's ConverseStream wire format (API reference); TestRecordFixtures -record replaces it with a real answer",
+  "method": "POST",
+  "path": "/model/ca.anthropic.claude-sonnet-5-5/converse",
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "reasoningContent": {
+              "reasoningText": {
+                "text": "Run the tests.",
+                "signature": "EqoB..."
+              }
+            }
+          },
+          {
+            "text": "Running them."
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_t1",
+              "name": "bash",
+              "input": {
+                "command": "go test ./...",
+                "timeout": 120
+              }
+            }
+          }
+        ]
+      }
+    },
+    "stopReason": "tool_use",
+    "usage": {
+      "inputTokens": 20,
+      "outputTokens": 12,
+      "totalTokens": 5032,
+      "cacheReadInputTokens": 5000,
+      "cacheWriteInputTokens": 0
+    },
+    "metrics": {
+      "latencyMs": 800
+    }
+  }
+}

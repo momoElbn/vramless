@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -121,6 +123,8 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 			found.add("the gateway service isn't installed on this machine", "vramless up")
 		}
 	}
+
+	row("Bedrock", "%s", fallbackLine(load, r.stack))
 
 	if err := today(ctx, env, r, row); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
@@ -296,7 +300,35 @@ func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, strin
 	if rep.GPU.UnpricedHours > 0 {
 		cost = money(nil)
 	}
-	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by Bedrock",
-		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.BedrockRequests)
+	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by Bedrock%s",
+		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.BedrockRequests, reasons(rep.Total.FallbackReasons))
 	return nil
+}
+
+// fallbackLine names the frontier model that answers while the GPU is off.
+func fallbackLine(load catalogLoader, stack config.Stack) string {
+	if stack.Fallback == config.FallbackOff {
+		return "off (--fallback off): requests wait for the GPU"
+	}
+	cat, err := load()
+	if err != nil {
+		return stack.Fallback
+	}
+	fb, route, err := frontierRoute(cat, stack)
+	if err != nil {
+		return fmt.Sprintf("%s (%v)", stack.Fallback, err)
+	}
+	return fmt.Sprintf("%s answers while the GPU is off, through %s", fb.Name, route.ProfileID)
+}
+
+// reasons writes fallback counts by reason: " (cold 3, overload 1)".
+func reasons(by map[string]int) string {
+	if len(by) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, r := range slices.Sorted(maps.Keys(by)) {
+		parts = append(parts, fmt.Sprintf("%s %d", strings.ReplaceAll(r, "_", " "), by[r]))
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }

@@ -20,7 +20,8 @@ import (
 //   - a model's context and max_output are set together, with max_output
 //     below context;
 //   - every gpu_profile exists;
-//   - every fallback exists;
+//   - every fallback exists, has a profile for ca, us or global, and
+//     exactly one is the default;
 //   - status stable needs a pinned revision and a results file
 //     <id>-<revision>-*.json in evalResults (evals/results/);
 //
@@ -55,6 +56,17 @@ func (c *Catalog) Validate(evalResults fs.FS) error {
 			add("fallback %q: use lowercase letters, digits, dots and hyphens, and not %q", name, FallbackOff)
 		}
 		errs = append(errs, f.validate(name)...)
+	}
+	if len(c.Fallbacks) > 0 {
+		var defaults []string
+		for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+			if c.Fallbacks[name].Default {
+				defaults = append(defaults, name)
+			}
+		}
+		if len(defaults) != 1 {
+			add("fallbacks: exactly one entry is default: true, not %d (%s)", len(defaults), strings.Join(defaults, ", "))
+		}
 	}
 
 	if len(c.Models) == 0 {
@@ -172,47 +184,60 @@ func (f Fallback) validate(name string) []error {
 		errs = append(errs, fmt.Errorf("fallback %q: "+format, append([]any{name}, args...)...))
 	}
 
-	if f.BedrockModelID == "" {
-		add("bedrock_model_id is missing")
+	if f.Name == "" {
+		add("name is missing")
 	}
-	for _, r := range slices.Sorted(maps.Keys(f.Profiles)) {
-		id := f.Profiles[r]
-		if r != RoutingGeo && r != RoutingGlobal {
-			add("profiles: %q is not geo or global", r)
+	if f.BedrockModelID == "" || !strings.Contains(f.BedrockModelID, ".") {
+		add("bedrock_model_id %q: want <maker>.<model>", f.BedrockModelID)
+	}
+	if len(f.Profiles) == 0 {
+		add("profiles: give at least one of ca, us or global")
+	}
+	for _, g := range slices.Sorted(maps.Keys(f.Profiles)) {
+		id := f.Profiles[g]
+		if !validGeo(g) {
+			add("profiles: %q is not ca, us or global", g)
 		}
-		if id == "" {
-			add("profiles.%s is empty", r)
+		if want := string(g) + "." + f.BedrockModelID; id != want {
+			add("profiles.%s is %q, want %q", g, id, want)
 		}
 	}
-	switch f.Routing {
-	case RoutingInRegion:
-	case RoutingGeo, RoutingGlobal:
-		if f.Profiles[f.Routing] == "" {
-			add("routing %s needs profiles.%s", f.Routing, f.Routing)
+	for _, k := range slices.Sorted(maps.Keys(f.Quotas)) {
+		if k != QuotaGeo && k != QuotaGlobal {
+			add("quotas: %q is not geo or global", k)
 		}
+		if !quotaCodeRE.MatchString(f.Quotas[k]) {
+			add("quotas.%s %q is not a Service Quotas code (L-XXXXXXXX)", k, f.Quotas[k])
+		}
+	}
+	if f.Endpoint != EndpointConverse {
+		add("endpoint %q: want converse", f.Endpoint)
+	}
+	switch f.Retention {
+	case "", RetentionZero, RetentionRequired:
 	default:
-		add("routing %q: want in-region, geo or global", f.Routing)
-	}
-	if !slices.Contains([]Endpoint{EndpointOpenAI, EndpointConverse}, f.Endpoint) {
-		add("endpoint %q: want openai-compatible or converse", f.Endpoint)
+		add("retention %q: want zero, required or nothing", f.Retention)
 	}
 	if f.Context <= 0 {
 		add("context must be positive")
 	}
-	if f.MaxOutput <= 0 || f.MaxOutput > f.Context {
-		add("max_output must be positive and at most context")
+	if f.MaxOutput < 0 || f.MaxOutput > f.Context {
+		add("max_output must be at most context (0 when the model card states none)")
 	}
 
-	prices := []float64{f.PriceInPer1M, f.PriceOutPer1M, f.PriceCacheReadPer1M, f.PriceCacheWritePer1M}
-	anyPrice := false
-	for _, p := range prices {
-		if p < 0 {
-			add("prices can't be negative")
-			break
+	for _, g := range slices.Sorted(maps.Keys(f.Prices)) {
+		p := f.Prices[g]
+		if f.Profiles[g] == "" {
+			add("prices.%s: the model has no %s profile", g, g)
 		}
-		anyPrice = anyPrice || p > 0
+		if p.In < 0 || p.Out < 0 || p.CacheRead < 0 || p.CacheWrite < 0 {
+			add("prices.%s: prices can't be negative", g)
+		}
+		if !p.Known() {
+			add("prices.%s: in and out are both needed", g)
+		}
 	}
-	if anyPrice {
+	if len(f.Prices) > 0 {
 		if _, err := time.Parse(time.DateOnly, f.PriceDate); err != nil {
 			add("price_date %q: prices need the date they were read, as YYYY-MM-DD", f.PriceDate)
 		}
@@ -220,7 +245,12 @@ func (f Fallback) validate(name string) []error {
 	return errs
 }
 
+func validGeo(g Geo) bool {
+	return g == GeoCanada || g == GeoUS || g == GeoGlobal
+}
+
 var (
+	quotaCodeRE    = regexp.MustCompile(`^L-[0-9A-F]{8}$`)
 	nameRE         = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 	hfRepoRE       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	revisionRE     = regexp.MustCompile(`^[0-9a-f]{40}$`)

@@ -28,7 +28,7 @@ models:
     context: 1048576   # measured: bench/results/context-qwen4-35b-2026-12-15.json
     max_output: 32768
     max_concurrency: 16
-    fallback: sonnet
+    fallback: kimi-k3.1
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
@@ -80,18 +80,238 @@ models:
     context: 32768   # the model's own maximum; opencode's first prompt doesn't fit in 8192
     max_output: 4096
 
+# The frontier models on Bedrock (VRAMLESS.md, D19): the fallback and, from
+# Phase 10B, hybrid mode. Each is called through the Converse API.
+# - profiles: the system-defined inference profiles (ListInferenceProfiles from
+#   ca-central-1, 2026-12-15), keyed by the country all their Regions are in, or
+#   global. From ca-central-1 the ca profile routes to ca-central-1 and
+#   ca-west-1; the us profile to ca-central-1, us-east-1, us-east-2 and
+#   us-west-2. The stack's routing picks one (config contract).
+# - context, max_output: the model's Bedrock model card. Left out when the card
+#   doesn't state one.
+# - prices: USD per 1M tokens, Standard tier, from ca-central-1: the AWS Price
+#   List API (services AmazonBedrock and AmazonBedrockFoundationModels), and for
+#   Kimi K3.1 and GLM 5.4, which it doesn't list, the Bedrock pricing page's
+#   "US CRIS" and "Global CRIS" rows.
+# - retention: zero when the card says Bedrock keeps nothing; required when the
+#   model fails under the account's data retention mode "none" (Bedrock's data
+#   retention page); left out when neither says.
+# - quotas: the Service Quotas codes of the model's tokens-per-minute quotas in
+#   Bedrock: geo for its ca and us profiles ("Cross-region model inference
+#   tokens per minute for ..."), global for its global one.
+# - cache_points: the model takes Converse cache points (explicit caching). The
+#   others cache repeated prefixes by themselves.
 fallbacks:
-  sonnet:
-    bedrock_model_id: anthropic.claude-sonnet-5-5
-    routing: geo # the Canada profile: ca-central-1 and ca-west-1 only
+  kimi-k3.1:
+    # The default (D19). Bedrock calls it "Kimi K3.1 Pro - Highspeed". The card states no max output.
+    name: Kimi K3.1
+    bedrock_model_id: moonshotai.kimi-k3.1
+    open_weights: true
+    default: true
     endpoint: converse
-    profiles:
-      geo: ca.anthropic.claude-sonnet-5-5
-      global: global.anthropic.claude-sonnet-5-5
+    profiles: { us: us.moonshotai.kimi-k3.1, global: global.moonshotai.kimi-k3.1 }
+    quotas: { geo: L-B37A8021, global: L-8D6762F0 }
+    context: 1000000
+    prices:
+      us: { in: 4.4, out: 22, cache_read: 0.22, cache_write: 5.5 }
+      global: { in: 4, out: 20, cache_read: 0.2, cache_write: 5 }
+    price_date: 2026-12-15
+
+  kimi-k3:
+    name: Kimi K3
+    bedrock_model_id: moonshotai.kimi-k3
+    open_weights: true
+    endpoint: converse
+    profiles: { us: us.moonshotai.kimi-k3, global: global.moonshotai.kimi-k3 }
+    quotas: { geo: L-51FF35D5, global: L-2B5A3FA2 }
+    context: 1000000
+    prices:
+      us: { in: 3.3, out: 16.5, cache_read: 0.33, cache_write: 4.125 }
+      global: { in: 3, out: 15, cache_read: 0.3, cache_write: 3.75 }
+    price_date: 2026-12-15
+
+  ergo:
+    # Its card: zero data retention and zero operator access on Bedrock.
+    name: Amazon Ergo 1.0
+    bedrock_model_id: amazon.ergo-1.0
+    open_weights: true
+    endpoint: converse
+    retention: zero
+    profiles: { global: global.amazon.ergo-1.0 }
+    quotas: { global: L-A0973153 }
+    context: 1000000
+    max_output: 131072
+    prices:
+      global: { in: 1, out: 3, cache_read: 0.03, cache_write: 1.25 }
+    price_date: 2026-12-15
+
+  glm-5.4:
+    name: GLM 5.4
+    bedrock_model_id: zai.glm-5.4
+    open_weights: true
+    endpoint: converse
+    profiles: { global: global.zai.glm-5.4 }
+    quotas: { global: L-0C96261E }
     context: 1000000
     max_output: 128000
-    # Prices aren't set yet: read them from the Bedrock pricing page (Sonnet 5.5
-    # is billed through AWS Marketplace) and record price_date with them.
+    prices:
+      global: { in: 1.4, out: 4.4, cache_read: 0.26, cache_write: 1.75 }
+    price_date: 2026-12-15
+
+  gpt-6.3-astra:
+    # OpenAI's models need retention unless the account opted in to OpenAI's zero data retention.
+    name: GPT-6.3 Astra
+    bedrock_model_id: openai.gpt-6.3-astra
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-6.3-astra, global: global.openai.gpt-6.3-astra }
+    quotas: { geo: L-490FC1B8, global: L-1A0A5807 }
+    context: 1050000
+    max_output: 130000
+    prices:
+      us: { in: 8.8, out: 44, cache_read: 0.44, cache_write: 11 }
+      global: { in: 8, out: 40, cache_read: 0.4, cache_write: 10 }
+    price_date: 2026-12-15
+
+  gpt-6-sol:
+    name: GPT-6 Sol
+    bedrock_model_id: openai.gpt-6-sol
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-6-sol, global: global.openai.gpt-6-sol }
+    quotas: { geo: L-8FD128CF, global: L-039AF68B }
+    context: 1050000
+    max_output: 128000
+    prices:
+      us: { in: 2.2, out: 11, cache_read: 0.22, cache_write: 2.75 }
+      global: { in: 2, out: 10, cache_read: 0.2, cache_write: 2.5 }
+    price_date: 2026-12-15
+
+  gpt-6-luna:
+    name: GPT-6 Luna
+    bedrock_model_id: openai.gpt-6-luna
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-6-luna, global: global.openai.gpt-6-luna }
+    quotas: { geo: L-AB39D760, global: L-CCC92354 }
+    context: 1050000
+    max_output: 128000
+    prices:
+      us: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
+      global: { in: 0.1, out: 0.5, cache_read: 0.01, cache_write: 0.125 }
+    price_date: 2026-12-15
+
+  gpt-6.1-sol:
+    name: GPT-6.1 Sol
+    bedrock_model_id: openai.gpt-6.1-sol
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-6.1-sol, global: global.openai.gpt-6.1-sol }
+    quotas: { geo: L-8C5F762B, global: L-B5C023CA }
+    context: 1000000
+    max_output: 131072
+    prices:
+      us: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }
+      global: { in: 2, out: 10, cache_read: 0.1, cache_write: 2.5 }
+    price_date: 2026-12-15
+
+  gpt-6.1-terra:
+    name: GPT-6.1 Terra
+    bedrock_model_id: openai.gpt-6.1-terra
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-6.1-terra, global: global.openai.gpt-6.1-terra }
+    quotas: { geo: L-993B3F8D, global: L-AFFB7581 }
+    context: 1050000
+    max_output: 128000
+    prices:
+      us: { in: 1.1, out: 5.5, cache_read: 0.055, cache_write: 1.375 }
+      global: { in: 1, out: 5, cache_read: 0.05, cache_write: 1.25 }
+    price_date: 2026-12-15
+
+  gpt-5.4:
+    # The price list has no global price for it yet.
+    name: GPT-5.4
+    bedrock_model_id: openai.gpt-5.4
+    endpoint: converse
+    retention: required
+    profiles: { us: us.openai.gpt-5.4, global: global.openai.gpt-5.4 }
+    quotas: { geo: L-A3316F1A, global: L-5F24C9AC }
+    context: 1050000
+    max_output: 128000
+    prices:
+      us: { in: 2.75, out: 16.5 }
+    price_date: 2026-12-15
+
+  sonnet:
+    # Most accounts get a quota of 0 for Anthropic's models: it takes a request to AWS.
+    name: Claude Sonnet 5.5
+    bedrock_model_id: anthropic.claude-sonnet-5-5
+    endpoint: converse
+    profiles: { ca: ca.anthropic.claude-sonnet-5-5, us: us.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 }
+    quotas: { geo: L-94A31E46, global: L-31AB82D0 }
+    context: 1000000
+    max_output: 128000
+    cache_points: true
+    prices:
+      ca: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }
+      us: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }
+      global: { in: 2, out: 10, cache_read: 0.1, cache_write: 2.5 }
+    price_date: 2026-12-15
+
+  haiku:
+    name: Claude Haiku 5.5
+    bedrock_model_id: anthropic.claude-haiku-5-5
+    endpoint: converse
+    profiles: { ca: ca.anthropic.claude-haiku-5-5, us: us.anthropic.claude-haiku-5-5, global: global.anthropic.claude-haiku-5-5 }
+    quotas: { geo: L-47520EB7, global: L-F26CA8D1 }
+    context: 1000000
+    max_output: 128000
+    cache_points: true
+    prices:
+      ca: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
+      us: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
+      global: { in: 0.1, out: 0.5, cache_read: 0.01, cache_write: 0.125 }
+    price_date: 2026-12-15
+
+  opus:
+    name: Claude Opus 5.5
+    bedrock_model_id: anthropic.claude-opus-5-5
+    endpoint: converse
+    profiles: { us: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 }
+    quotas: { geo: L-A4430697, global: L-A103A344 }
+    context: 1000000
+    max_output: 128000
+    cache_points: true
+    prices:
+      us: { in: 4.4, out: 22, cache_read: 0.22, cache_write: 5.5 }
+      global: { in: 4, out: 20, cache_read: 0.2, cache_write: 5 }
+    price_date: 2026-12-15
+
+  grok-4.7:
+    # Input and output share the 524,288 tokens; the card states no other output limit.
+    name: Grok 4.7
+    bedrock_model_id: xai.grok-4.7
+    endpoint: converse
+    profiles: { us: us.xai.grok-4.7, global: global.xai.grok-4.7 }
+    quotas: { geo: L-5DAEA81C, global: L-A4F73742 }
+    context: 524288
+    prices:
+      us: { in: 2.2, out: 6.6, cache_read: 0.55 }
+      global: { in: 2, out: 6, cache_read: 0.5 }
+    price_date: 2026-12-15
+
+  grok-4.6:
+    name: Grok 4.6
+    bedrock_model_id: xai.grok-4.6
+    endpoint: converse
+    profiles: { us: us.xai.grok-4.6, global: global.xai.grok-4.6 }
+    quotas: { geo: L-0F2ECB41, global: L-2AD735F5 }
+    context: 500000
+    prices:
+      us: { in: 2.2, out: 6.6, cache_read: 0.55 }
+      global: { in: 2, out: 6, cache_read: 0.5 }
+    price_date: 2026-12-15
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota

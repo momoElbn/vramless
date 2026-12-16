@@ -59,10 +59,11 @@ type call struct {
 	// means the status line is the outcome.
 	status int
 
-	ttft               time.Duration
-	prompt, completion int
-	body               []byte // a non-streamed answer, kept for its usage
-	bodyTooBig         bool
+	ttft                  time.Duration
+	prompt, completion    int
+	cacheRead, cacheWrite int    // the part of prompt read from and written to the prompt cache
+	body                  []byte // a non-streamed answer, kept for its usage
+	bodyTooBig            bool
 
 	span trace.Span
 }
@@ -84,6 +85,13 @@ func callOf(w http.ResponseWriter) *call {
 type usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
+	// Details split the prompt tokens: cached_tokens were read from the
+	// prompt cache, and cache_write_tokens (the Bedrock backend's own field)
+	// were written to it.
+	Details struct {
+		CachedTokens     int `json:"cached_tokens"`
+		CacheWriteTokens int `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 // chunk is the part of a streamed answer's event the gateway reads: the
@@ -153,7 +161,7 @@ func (c *call) observe(part []byte, sse bool) {
 			c.ttft = max(now, time.Nanosecond)
 		}
 		if ck.Usage != nil {
-			c.prompt, c.completion = ck.Usage.PromptTokens, ck.Usage.CompletionTokens
+			c.setUsage(ck.Usage)
 		}
 	}
 }
@@ -164,9 +172,14 @@ func (c *call) finishBody() {
 		Usage *usage `json:"usage"`
 	}
 	if !c.bodyTooBig && json.Unmarshal(c.body, &a) == nil && a.Usage != nil {
-		c.prompt, c.completion = a.Usage.PromptTokens, a.Usage.CompletionTokens
+		c.setUsage(a.Usage)
 	}
 	c.body = nil
+}
+
+func (c *call) setUsage(u *usage) {
+	c.prompt, c.completion = u.PromptTokens, u.CompletionTokens
+	c.cacheRead, c.cacheWrite = u.Details.CachedTokens, u.Details.CacheWriteTokens
 }
 
 // since is the time since t, at least a nanosecond so that zero can mean
@@ -190,12 +203,15 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, c *call) {
 		slog.String("session", c.session),
 		slog.Int("prompt_tokens", c.prompt),
 		slog.Int("completion_tokens", c.completion),
+		slog.Int("cache_read_tokens", c.cacheRead),
+		slog.Int("cache_write_tokens", c.cacheWrite),
 		slog.Int64("ttft_ms", c.ttft.Milliseconds()),
 		slog.Int("outcome_status", status))
 
 	row := meter.Request{
 		TS: c.start, Stack: s.stack, Model: truncate(c.model, maxModelLen), Backend: c.backend,
 		PromptTokens: c.prompt, CompletionTokens: c.completion,
+		CacheReadTokens: c.cacheRead, CacheWriteTokens: c.cacheWrite, FallbackReason: c.fallback,
 		TTFT: c.ttft, Duration: dur, Status: status, SessionID: c.session, ColdWait: c.coldWait,
 	}
 	if s.meter != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -84,9 +85,11 @@ type Quotas interface {
 	ListRequestedServiceQuotaChangeHistoryByQuota(context.Context, *servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput, ...func(*servicequotas.Options)) (*servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput, error)
 }
 
-// Bedrock is the one call the preflight makes to Bedrock's runtime.
+// Bedrock is Bedrock's runtime: the preflight's one-token call, and the
+// gateway's frontier model.
 type Bedrock interface {
 	Converse(context.Context, *bedrockruntime.ConverseInput, ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error)
+	ConverseStream(context.Context, *bedrockruntime.ConverseStreamInput, ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseStreamOutput, error)
 }
 
 // Logs reads the instance's log group.
@@ -105,6 +108,8 @@ type Clients struct {
 	Quotas  Quotas
 	Logs    Logs
 	Bedrock Bedrock
+	// BedrockControl reads inference profiles and the data retention mode.
+	BedrockControl BedrockControl
 	// Pricing reads the AWS Price List, in PricingRegion.
 	Pricing Pricing
 	// Credentials are what the clients sign with. CredentialSource says where
@@ -121,17 +126,18 @@ func Load(ctx context.Context, region string) (*Clients, error) {
 		return nil, fmt.Errorf("AWS configuration: %w", err)
 	}
 	return &Clients{
-		Region:      region,
-		STS:         sts.NewFromConfig(cfg),
-		EC2:         ec2.NewFromConfig(cfg),
-		ASG:         autoscaling.NewFromConfig(cfg),
-		SSM:         ssm.NewFromConfig(cfg),
-		S3:          s3.NewFromConfig(cfg),
-		Quotas:      servicequotas.NewFromConfig(cfg),
-		Logs:        cloudwatchlogs.NewFromConfig(cfg),
-		Bedrock:     bedrockruntime.NewFromConfig(cfg),
-		Pricing:     pricing.NewFromConfig(cfg, func(o *pricing.Options) { o.Region = PricingRegion }),
-		Credentials: cfg.Credentials,
+		Region:         region,
+		STS:            sts.NewFromConfig(cfg),
+		EC2:            ec2.NewFromConfig(cfg),
+		ASG:            autoscaling.NewFromConfig(cfg),
+		SSM:            ssm.NewFromConfig(cfg),
+		S3:             s3.NewFromConfig(cfg),
+		Quotas:         servicequotas.NewFromConfig(cfg),
+		Logs:           cloudwatchlogs.NewFromConfig(cfg),
+		Bedrock:        bedrockruntime.NewFromConfig(cfg),
+		BedrockControl: bedrock.NewFromConfig(cfg),
+		Pricing:        pricing.NewFromConfig(cfg, func(o *pricing.Options) { o.Region = PricingRegion }),
+		Credentials:    cfg.Credentials,
 	}, nil
 }
 

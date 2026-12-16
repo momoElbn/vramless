@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +99,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use sonnet or off"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use ergo, glm-5.4,"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -114,7 +115,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	// Without --yes and without a terminal: not asked, not called.
 	h := newHarness(t)
-	out, err := h.init("", "--fallback", "sonnet", "--idle-timeout", "15m")
+	out, err := h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -122,15 +123,19 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("Bedrock was called without a yes")
 	}
-	contains(t, h.configFile(), "fallback: sonnet", "cold_policy: fallback")
+	contains(t, h.configFile(), "fallback: kimi-k3.1", "routing: auto", "cold_policy: fallback")
 
 	// With --yes: one call, and it passes.
 	h = newHarness(t)
-	out, err = h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Bedrock fallback (ca.anthropic.claude-sonnet-5-5): answers from ca-central-1", "go to Bedrock (ca.anthropic.claude-sonnet-5-5)")
+	// Where the requests go, and what Bedrock does with them (VRAMLESS.md §6).
+	contains(t, out, "Bedrock fallback (us.moonshotai.kimi-k3.1): it answered",
+		"Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in ca-central-1, us-east-1, us-east-2 or us-west-2.",
+		"Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.",
+		"Bedrock data retention in ca-central-1: inherit")
 	if h.cloud.BedrockAnswers != 1 {
 		t.Errorf("%d Bedrock calls, want 1", h.cloud.BedrockAnswers)
 	}
@@ -148,6 +153,39 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	contains(t, out, "Check that Bedrock answers? This makes one request of one token, which AWS bills. [Y/n]")
 }
 
+// A frontier model whose quota is 0 isn't called: the quota check says so,
+// with the quota's code, and without the flag the fallback goes off.
+func TestInitChecksTheFrontierModelsQuota(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "Bedrock quota for Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)",
+		"processed in ca-central-1 or ca-west-1.")
+	if h.cloud.BedrockAnswers != 0 {
+		t.Error("Bedrock was called with a quota of 0")
+	}
+	contains(t, h.configFile(), "fallback: sonnet")
+
+	h = newHarness(t)
+	h.cloud.Quotas["L-B37A8021"] = 0
+	out, err = h.init("", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, out, "(L-B37A8021)", "Without a fallback, requests wait for the GPU")
+	contains(t, h.configFile(), `fallback: "off"`)
+
+	// routing: country refuses a model without a Canada profile.
+	h = newHarness(t)
+	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
+	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA (those that have one: haiku, sonnet)") {
+		t.Errorf("init with routing country: %v\n%s", err, out)
+	}
+}
+
 func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	throttled := &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Too many requests"}
 
@@ -161,15 +199,15 @@ func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	contains(t, out, "tokens-per-minute quota", "servicequotas/home/services/bedrock", "--fallback off", "Without a fallback, requests wait for the GPU")
 	contains(t, h.configFile(), `fallback: "off"`, "cold_policy: wait")
 
-	// The person asked for sonnet: it stays, with the warning.
+	// The person asked for kimi-k3.1: it stays, with the warning.
 	h = newHarness(t)
 	h.cloud.Errors["Converse"] = throttled
-	out, err = h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	contains(t, out, "tokens-per-minute quota")
-	contains(t, h.configFile(), "fallback: sonnet")
+	contains(t, h.configFile(), "fallback: kimi-k3.1")
 
 	// Asked on a terminal: the person decides, and the default is to turn it off.
 	h = newHarness(t)
@@ -187,19 +225,20 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// Model (2: dev-tiny), fallback (2: off), idle timeout.
-	out, err := h.init("2\n2\n20m\n")
+	// Model (2: dev-tiny), fallback (off, after the frontier models), idle timeout.
+	off := offChoice(t, h.load)
+	out, err := h.init("2\n" + off + "\n20m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	contains(t, out, "Which model?", "qwen4-35b (on a GPU)", "dev-tiny (small, on a CPU: to try Vramless)",
-		"Answer from Bedrock while the GPU is off?", "How long may the GPU idle before it turns off? [15m]:")
+		"Which frontier model answers while the GPU is off?", "1. Kimi K3.1 (kimi-k3.1, the default)", "How long may the GPU idle before it turns off? [15m]:")
 	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 20m")
 
 	// A wrong duration asks again.
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
-	out, err = h.init("2\nsoon\n1h\n") // fallback off, then the timeout
+	out, err = h.init(offChoice(t, h.load) + "\nsoon\n1h\n") // fallback off, then the timeout
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -301,4 +340,15 @@ func TestInitNamesTheFixWhenTheProfileCantBeLoaded(t *testing.T) {
 	if h.configFile() != "" {
 		t.Error("init wrote the config")
 	}
+}
+
+// offChoice is the number of the fallback question's "off": after every
+// frontier model.
+func offChoice(t *testing.T, load catalogLoader) string {
+	t.Helper()
+	c, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strconv.Itoa(len(c.Fallbacks) + 1)
 }

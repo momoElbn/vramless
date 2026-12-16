@@ -43,9 +43,12 @@ func TestUpDryRun(t *testing.T) {
 		"terraform apply",
 		"Dry run: nothing was created, started or changed in AWS.",
 	)
-	if strings.Contains(out, "$") {
+	if strings.Contains(out, "a month") || strings.Contains(out, "an hour") {
 		t.Errorf("a price is printed, and none is measured yet:\n%s", out)
 	}
+	// The frontier model: where its requests go, and its catalog prices.
+	contains(t, out, "Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1",
+		"doesn't use its requests to train any model", "$4.4 in, $22 out per 1M (catalog, 2026-12-15)")
 	if h.applies != 0 || len(h.launches) != 0 || len(h.serviceCmds) != 0 {
 		t.Errorf("a dry run applied %d times, launched %v, ran %v", h.applies, h.launches, h.serviceCmds)
 	}
@@ -341,7 +344,7 @@ func TestUpFailures(t *testing.T) {
 		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
 		{name: "two models", args: []string{"--budget", "--model", "dev-tiny"}, want: "not both"},
 		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
-		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "opus"}, want: "sonnet or off"},
+		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use ergo, glm-5.4,"},
 		{
 			name: "credentials", want: "check(s) failed", wantOutput: "aws sso login",
 			broken: func(_ *testing.T, h *harness) { h.cloud.Errors["GetCallerIdentity"] = errors.New("expired") },
@@ -522,5 +525,19 @@ func TestUpContextOverride(t *testing.T) {
 	t.Setenv("VRAMLESS_CONTEXT", "lots")
 	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), "want a number of tokens") {
 		t.Errorf("VRAMLESS_CONTEXT=lots: %v", err)
+	}
+}
+
+// --chaos adds the FIS template for this up only, and says how to start it.
+func TestUpChaos(t *testing.T) {
+	h := newHarness(t)
+	out := h.mustUp("--model", "dev-tiny", "--chaos", "--yes")
+	if !h.planned.EnableChaos {
+		t.Error("--chaos didn't enable the FIS template")
+	}
+	contains(t, out, "FIS template vramless-dev-spot-interruption", "aws fis start-experiment --region ca-central-1")
+	h.mustUp("--yes")
+	if h.planned.EnableChaos {
+		t.Error("an up without --chaos kept the FIS template")
 	}
 }

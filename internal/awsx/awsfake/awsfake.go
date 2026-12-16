@@ -17,6 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/bedrock"
+	controltypes "github.com/aws/aws-sdk-go-v2/service/bedrock/types"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
@@ -99,6 +101,13 @@ type Cloud struct {
 	QuotaRequests map[string][]quotatypes.RequestedServiceQuotaChange
 	// BedrockAnswers is how many one-token calls Bedrock answered.
 	BedrockAnswers int
+	// Retention is the account's Bedrock data retention mode.
+	Retention string
+	// ProfileRegions are the Regions of each inference profile. A profile
+	// not in it routes as its prefix says from ca-central-1: ca to
+	// ca-central-1 and ca-west-1, us to ca-central-1 and the three US
+	// Regions, global to ca-central-1 and us-east-1.
+	ProfileRegions map[string][]string
 	// SpotPrices are the Spot prices now, by instance type and then zone,
 	// as AWS writes them ("0.0880"). Tests set made-up values.
 	SpotPrices map[string]map[string]string
@@ -149,9 +158,11 @@ func New(region string) *Cloud {
 		VCPUs: map[string]int32{
 			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16,
 		},
-		Quotas:   map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32},
-		PublicIP: "127.0.0.1",
-		Errors:   map[string]error{},
+		// The Spot quotas, and Kimi K3.1's tokens per minute (US and global).
+		Quotas:    map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32, "L-B37A8021": 1e6, "L-8D6762F0": 1e6},
+		Retention: "inherit",
+		PublicIP:  "127.0.0.1",
+		Errors:    map[string]error{},
 	}
 }
 
@@ -222,7 +233,7 @@ func (c *Cloud) CIDRs() []string {
 // Clients returns the fake as awsx.Clients.
 func (c *Cloud) Clients() *awsx.Clients {
 	return &awsx.Clients{
-		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c, Pricing: c,
+		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c, BedrockControl: c, Pricing: c,
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -843,6 +854,55 @@ func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, 
 	}
 	c.BedrockAnswers++
 	return &bedrockruntime.ConverseOutput{StopReason: bedrocktypes.StopReasonMaxTokens}, nil
+}
+
+// ConverseStream implements awsx.Bedrock: it fails with
+// Errors["ConverseStream"], or as not supported here.
+func (c *Cloud) ConverseStream(ctx context.Context, in *bedrockruntime.ConverseStreamInput, _ ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseStreamOutput, error) {
+	done, err := c.begin(ctx, "ConverseStream", aws.ToString(in.ModelId))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return nil, apiError("ValidationException", "the fake doesn't stream")
+}
+
+// GetInferenceProfile implements awsx.BedrockControl.
+func (c *Cloud) GetInferenceProfile(ctx context.Context, in *bedrock.GetInferenceProfileInput, _ ...func(*bedrock.Options)) (*bedrock.GetInferenceProfileOutput, error) {
+	id := aws.ToString(in.InferenceProfileIdentifier)
+	done, err := c.begin(ctx, "GetInferenceProfile", id)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	regions, ok := c.ProfileRegions[id]
+	if !ok {
+		prefix, model, _ := strings.Cut(id, ".")
+		regions = map[string][]string{
+			"ca":     {"ca-central-1", "ca-west-1"},
+			"us":     {"ca-central-1", "us-east-1", "us-east-2", "us-west-2"},
+			"global": {"ca-central-1", "us-east-1"},
+		}[prefix]
+		if regions == nil {
+			return nil, apiError("ResourceNotFoundException", "no inference profile %s", id)
+		}
+		id = model
+	}
+	out := &bedrock.GetInferenceProfileOutput{InferenceProfileId: in.InferenceProfileIdentifier}
+	for _, r := range regions {
+		out.Models = append(out.Models, controltypes.InferenceProfileModel{ModelArn: aws.String("arn:aws:bedrock:" + r + "::foundation-model/" + id)})
+	}
+	return out, nil
+}
+
+// GetAccountDataRetention implements awsx.BedrockControl.
+func (c *Cloud) GetAccountDataRetention(ctx context.Context, _ *bedrock.GetAccountDataRetentionInput, _ ...func(*bedrock.Options)) (*bedrock.GetAccountDataRetentionOutput, error) {
+	done, err := c.begin(ctx, "GetAccountDataRetention")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	return &bedrock.GetAccountDataRetentionOutput{Mode: controltypes.DataRetentionMode(c.Retention)}, nil
 }
 
 // FilterLogEvents implements awsx.Logs.

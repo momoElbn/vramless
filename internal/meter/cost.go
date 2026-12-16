@@ -28,24 +28,37 @@ func ParseBy(s string) (By, error) {
 	return "", fmt.Errorf("--by %q: use session, day or model", s)
 }
 
-// Prices are what the fallback model costs per 1M tokens, from the model
-// catalog. Cached tokens aren't metered separately, so every prompt token
-// is charged at the input price.
+// Prices are what the fallback model costs per 1M tokens through the
+// stack's inference profile, from the model catalog.
 type Prices struct {
 	// Fallback is the catalog's name for the fallback model; empty when the
 	// stack has none.
 	Fallback string `json:"fallback"`
+	// Profile is the inference profile the prices are for.
+	Profile string `json:"profile,omitempty"`
 	// InPer1M and OutPer1M are USD per 1M tokens. Zero means the catalog
 	// doesn't have the price yet.
 	InPer1M  float64 `json:"price_in_per_1m"`
 	OutPer1M float64 `json:"price_out_per_1m"`
+	// CacheReadPer1M and CacheWritePer1M are the prices of prompt tokens
+	// read from and written to the cache. Zero means the input price.
+	CacheReadPer1M  float64 `json:"price_cache_read_per_1m,omitempty"`
+	CacheWritePer1M float64 `json:"price_cache_write_per_1m,omitempty"`
 }
 
 // Known reports whether both prices are set.
 func (p Prices) Known() bool { return p.InPer1M > 0 && p.OutPer1M > 0 }
 
-func (p Prices) cost(prompt, completion int) float64 {
-	return (float64(prompt)*p.InPer1M + float64(completion)*p.OutPer1M) / 1e6
+func (p Prices) cost(prompt, completion, read, write int) float64 {
+	readPrice, writePrice := p.CacheReadPer1M, p.CacheWritePer1M
+	if readPrice == 0 {
+		readPrice = p.InPer1M
+	}
+	if writePrice == 0 {
+		writePrice = p.InPer1M
+	}
+	plain := max(prompt-read-write, 0)
+	return (float64(plain)*p.InPer1M + float64(read)*readPrice + float64(write)*writePrice + float64(completion)*p.OutPer1M) / 1e6
 }
 
 // Totals add up requests.
@@ -59,6 +72,13 @@ type Totals struct {
 
 	BedrockPromptTokens     int `json:"bedrock_prompt_tokens"`
 	BedrockCompletionTokens int `json:"bedrock_completion_tokens"`
+	// BedrockCacheReadTokens and BedrockCacheWriteTokens are the part of
+	// BedrockPromptTokens read from and written to the prompt cache.
+	BedrockCacheReadTokens  int `json:"bedrock_cache_read_tokens"`
+	BedrockCacheWriteTokens int `json:"bedrock_cache_write_tokens"`
+	// FallbackReasons count the Bedrock requests by why the GPU didn't
+	// answer them.
+	FallbackReasons map[string]int `json:"fallback_reasons,omitempty"`
 	// BedrockCostUSD is nil when there are Bedrock tokens and the catalog
 	// has no price for them.
 	BedrockCostUSD *float64 `json:"bedrock_cost_usd"`
@@ -78,6 +98,14 @@ func (t *Totals) add(r Request) {
 		t.BedrockRequests++
 		t.BedrockPromptTokens += r.PromptTokens
 		t.BedrockCompletionTokens += r.CompletionTokens
+		t.BedrockCacheReadTokens += r.CacheReadTokens
+		t.BedrockCacheWriteTokens += r.CacheWriteTokens
+		if r.FallbackReason != "" {
+			if t.FallbackReasons == nil {
+				t.FallbackReasons = map[string]int{}
+			}
+			t.FallbackReasons[r.FallbackReason]++
+		}
 	}
 }
 
@@ -91,7 +119,7 @@ func (t *Totals) price(p Prices) {
 		t.BedrockCostUSD = nil
 		return
 	}
-	c := round6(p.cost(t.BedrockPromptTokens, t.BedrockCompletionTokens))
+	c := round6(p.cost(t.BedrockPromptTokens, t.BedrockCompletionTokens, t.BedrockCacheReadTokens, t.BedrockCacheWriteTokens))
 	t.BedrockCostUSD = &c
 }
 

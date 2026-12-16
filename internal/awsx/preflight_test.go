@@ -158,7 +158,7 @@ func TestBedrockCheckMakesOneCallAndOnlyWhenAsked(t *testing.T) {
 	if cloud.BedrockAnswers != 1 {
 		t.Errorf("%d Bedrock calls, want one", cloud.BedrockAnswers)
 	}
-	if c := find(t, checks, "Bedrock"); c.Problem != "" || !strings.Contains(c.Detail, region) || !strings.Contains(c.Name, sonnet) {
+	if c := find(t, checks, "Bedrock"); c.Problem != "" || c.Detail != "it answered" || !strings.Contains(c.Name, sonnet) {
 		t.Errorf("check = %+v", c)
 	}
 }

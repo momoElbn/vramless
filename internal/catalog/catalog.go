@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -23,23 +25,55 @@ const (
 	StatusStable    Status = "stable" // needs a results file in evals/results/
 )
 
-// Routing is how Bedrock requests reach the fallback model.
+// Geo keys a frontier model's inference profiles: the country all of a
+// profile's destination Regions are in (ca, us), or global.
+type Geo string
+
+// Geos.
+const (
+	GeoCanada Geo = "ca"
+	GeoUS     Geo = "us"
+	GeoGlobal Geo = "global"
+)
+
+// Routing is how a stack picks a frontier model's inference profile (the
+// config's routing key).
 type Routing string
 
 // Routings.
 const (
-	RoutingInRegion Routing = "in-region" // the bare model ID, in the stack's region
-	RoutingGeo      Routing = "geo"       // a geographic inference profile
-	RoutingGlobal   Routing = "global"    // a global inference profile, any commercial region
+	// RoutingAuto takes the profile for the stack's country when the model
+	// has one, else its us profile, else its global one.
+	RoutingAuto Routing = "auto"
+	// RoutingCountry takes only the profile for the stack's country.
+	RoutingCountry Routing = "country"
+	// RoutingGlobal takes the global profile.
+	RoutingGlobal Routing = "global"
 )
 
-// Endpoint is the Bedrock API the fallback is called through.
+// Routings lists the routings in the order the config's rules give them.
+var Routings = []Routing{RoutingAuto, RoutingCountry, RoutingGlobal}
+
+// Endpoint is the Bedrock API a frontier model is called through.
 type Endpoint string
 
 // Endpoints.
 const (
-	EndpointOpenAI   Endpoint = "openai-compatible"
 	EndpointConverse Endpoint = "converse"
+)
+
+// Retention is what a frontier model's model card says about Bedrock's
+// data retention modes.
+type Retention string
+
+// Retentions. Empty means the model card doesn't say.
+const (
+	// RetentionZero: Bedrock keeps none of the model's inputs and outputs,
+	// whatever the account's mode.
+	RetentionZero Retention = "zero"
+	// RetentionRequired: the model doesn't run under mode none without an
+	// opt-in with its maker, so a request then fails.
+	RetentionRequired Retention = "required"
 )
 
 // Engine is the inference server that runs a model on the instance.
@@ -165,21 +199,122 @@ func (m Model) FallbackName() string {
 	return m.Fallback
 }
 
-// Fallback is a Bedrock model used while the GPU is cold, draining or full.
+// Fallback is a frontier model on Bedrock (VRAMLESS.md, D19): it answers
+// while the GPU is cold, draining or full, and in hybrid mode.
 type Fallback struct {
-	BedrockModelID string             `yaml:"bedrock_model_id"`
-	Routing        Routing            `yaml:"routing"`
-	Endpoint       Endpoint           `yaml:"endpoint"`
-	Profiles       map[Routing]string `yaml:"profiles,omitempty"` // inference profile ID per routing: geo, global
-	Context        int                `yaml:"context"`
-	MaxOutput      int                `yaml:"max_output"`
+	Name           string    `yaml:"name"` // as people know it, such as "Kimi K3.1"
+	BedrockModelID string    `yaml:"bedrock_model_id"`
+	OpenWeights    bool      `yaml:"open_weights,omitempty"`
+	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
+	Endpoint       Endpoint  `yaml:"endpoint"`
+	Retention      Retention `yaml:"retention,omitempty"`
+	// Profiles are the system-defined inference profile IDs by Geo.
+	Profiles map[Geo]string `yaml:"profiles"`
+	// Quotas are the Service Quotas codes of the model's tokens-per-minute
+	// quotas in Bedrock: QuotaGeo for its ca and us profiles, QuotaGlobal
+	// for its global one.
+	Quotas map[string]string `yaml:"quotas,omitempty"`
+	// Context and MaxOutput are the model card's limits, in tokens.
+	// MaxOutput is zero when the card states none.
+	Context   int `yaml:"context"`
+	MaxOutput int `yaml:"max_output,omitempty"`
+	// CachePoints means the model takes Converse cache points (explicit
+	// prompt caching). The others cache by themselves, if at all.
+	CachePoints bool `yaml:"cache_points,omitempty"`
+	// Prices per profile, from the Bedrock pricing page (Standard tier).
+	Prices    map[Geo]Prices `yaml:"prices,omitempty"`
+	PriceDate string         `yaml:"price_date,omitempty"` // YYYY-MM-DD the prices were read
+}
 
-	// Prices in USD per 1M tokens. Zero means not known yet.
-	PriceInPer1M         float64 `yaml:"price_in_per_1m,omitempty"`
-	PriceOutPer1M        float64 `yaml:"price_out_per_1m,omitempty"`
-	PriceCacheReadPer1M  float64 `yaml:"price_cache_read_per_1m,omitempty"`
-	PriceCacheWritePer1M float64 `yaml:"price_cache_write_per_1m,omitempty"`
-	PriceDate            string  `yaml:"price_date,omitempty"` // YYYY-MM-DD the prices were read
+// Prices are USD per 1M tokens. Zero means not known.
+type Prices struct {
+	In         float64 `yaml:"in"`
+	Out        float64 `yaml:"out"`
+	CacheRead  float64 `yaml:"cache_read,omitempty"`
+	CacheWrite float64 `yaml:"cache_write,omitempty"`
+}
+
+// Known reports whether the input and output prices are set.
+func (p Prices) Known() bool { return p.In > 0 && p.Out > 0 }
+
+// Family is the model's maker as its Bedrock model ID names it, such as
+// anthropic or moonshotai. The Converse adapter's rules differ by family.
+func (f Fallback) Family() string {
+	family, _, _ := strings.Cut(f.BedrockModelID, ".")
+	return family
+}
+
+// Keys of Fallback.Quotas.
+const (
+	QuotaGeo    = "geo"
+	QuotaGlobal = "global"
+)
+
+// Route is the inference profile a stack's routing picked.
+type Route struct {
+	Geo       Geo
+	ProfileID string
+	Prices    Prices // zero when the catalog has none for this profile
+	QuotaCode string // the tokens-per-minute quota it counts against; "" when not known
+}
+
+// ErrNoRoute is returned when a routing finds no profile for the model.
+var ErrNoRoute = errors.New("no inference profile for this routing")
+
+// Country is the Geo of a Region: ca-central-1 is in ca.
+func Country(region string) Geo {
+	country, _, _ := strings.Cut(region, "-")
+	return Geo(country)
+}
+
+// Route picks the inference profile for a stack in region (PLAN.md,
+// Contracts: Config).
+func (f Fallback) Route(region string, r Routing) (Route, error) {
+	home := Country(region)
+	var order []Geo
+	switch r {
+	case RoutingAuto:
+		order = []Geo{home, GeoUS, GeoGlobal}
+	case RoutingCountry:
+		order = []Geo{home}
+	case RoutingGlobal:
+		order = []Geo{GeoGlobal}
+	default:
+		return Route{}, fmt.Errorf("routing %q: want auto, country or global", r)
+	}
+	for _, g := range order {
+		if id := f.Profiles[g]; id != "" {
+			quota := f.Quotas[QuotaGeo]
+			if g == GeoGlobal {
+				quota = f.Quotas[QuotaGlobal]
+			}
+			return Route{Geo: g, ProfileID: id, Prices: f.Prices[g], QuotaCode: quota}, nil
+		}
+	}
+	return Route{}, fmt.Errorf("%s: routing %s from %s: %w", f.Name, r, region, ErrNoRoute)
+}
+
+// DefaultFallback returns the name of the entry marked default, or "" when
+// none is.
+func (c *Catalog) DefaultFallback() string {
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].Default {
+			return name
+		}
+	}
+	return ""
+}
+
+// HasProfile returns, sorted, the names of the fallbacks with a profile for
+// g.
+func (c *Catalog) HasProfile(g Geo) []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].Profiles[g] != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // GPUProfile is the hardware a model runs on.

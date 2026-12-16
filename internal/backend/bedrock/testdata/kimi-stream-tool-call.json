@@ -1,0 +1,166 @@
+{
+  "source": "written by hand in Bedrock's ConverseStream wire format (API reference); TestRecordFixtures -record replaces it with a real answer",
+  "method": "POST",
+  "path": "/model/us.moonshotai.kimi-k3.1/converse-stream",
+  "status": 200,
+  "events": [
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "messageStart",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "role": "assistant"
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "The user wants the file. "
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "I'll read it."
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 0
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 1,
+        "delta": {
+          "text": "Reading main.go."
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 1
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStart",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2,
+        "start": {
+          "toolUse": {
+            "toolUseId": "tooluse_kimi01",
+            "name": "read"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2,
+        "delta": {
+          "toolUse": {
+            "input": "{\"filePath\": "
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockDelta",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2,
+        "delta": {
+          "toolUse": {
+            "input": "\"main.go\"}"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "contentBlockStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "contentBlockIndex": 2
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "messageStop",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "stopReason": "tool_use"
+      }
+    },
+    {
+      "headers": {
+        ":message-type": "event",
+        ":event-type": "metadata",
+        ":content-type": "application/json"
+      },
+      "payload": {
+        "usage": {
+          "inputTokens": 1200,
+          "outputTokens": 40,
+          "totalTokens": 9240,
+          "cacheReadInputTokens": 8000,
+          "cacheWriteInputTokens": 0
+        },
+        "metrics": {
+          "latencyMs": 900
+        }
+      }
+    }
+  ]
+}

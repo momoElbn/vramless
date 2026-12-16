@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/meter"
 )
 
 func (h *harness) status() string {
@@ -120,4 +122,26 @@ func TestStatusShowsTheWeightsCopy(t *testing.T) {
 	if strings.Contains(h.status(), "Weights:") {
 		t.Error("status shows a copy that isn't running")
 	}
+}
+
+// status names the frontier model and counts today's fallbacks by reason.
+func TestStatusShowsTheFallbacks(t *testing.T) {
+	h := newHarness(t)
+	store, err := meter.OpenSQLite(filepath.Join(h.home, ".vramless", "usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for _, reason := range []string{"cold", "cold", "overload"} {
+		if err := store.Record(context.Background(), meter.Request{TS: now, Stack: "dev", Backend: meter.BackendBedrock,
+			Status: 200, Duration: time.Second, FallbackReason: reason}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = store.Close()
+	contains(t, h.status(), "Bedrock:  Kimi K3.1 answers while the GPU is off, through us.moonshotai.kimi-k3.1",
+		"3 answered by Bedrock (cold 2, overload 1)")
+
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: \"off\", cold_policy: wait}}\n")
+	contains(t, h.status(), "Bedrock:  off (--fallback off)")
 }

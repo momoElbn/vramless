@@ -3,6 +3,7 @@
 
   GPU      not deployed
   Gateway  not installed
+  Bedrock  Kimi K3.1 answers while the GPU is off, through us.moonshotai.kimi-k3.1
   Today    0.00 h of GPU time ($0.0000), 0 request(s), 0 answered by Bedrock
 
   ✗ Stack dev isn't deployed in ca-central-1

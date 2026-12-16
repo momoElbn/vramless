@@ -4,7 +4,8 @@
   "until": "2026-12-16T12:00:00Z",
   "by": "session",
   "prices": {
-    "fallback": "sonnet",
+    "fallback": "kimi-k3.1",
+    "profile": "us.x",
     "price_in_per_1m": 1,
     "price_out_per_1m": 2
   },
@@ -21,6 +22,8 @@
       "completion_tokens": 500300,
       "bedrock_prompt_tokens": 1000000,
       "bedrock_completion_tokens": 500000,
+      "bedrock_cache_read_tokens": 0,
+      "bedrock_cache_write_tokens": 0,
       "bedrock_cost_usd": 2
     },
     {
@@ -35,6 +38,8 @@
       "completion_tokens": 700,
       "bedrock_prompt_tokens": 0,
       "bedrock_completion_tokens": 0,
+      "bedrock_cache_read_tokens": 0,
+      "bedrock_cache_write_tokens": 0,
       "bedrock_cost_usd": 0
     }
   ],
@@ -47,6 +52,8 @@
     "completion_tokens": 501000,
     "bedrock_prompt_tokens": 1000000,
     "bedrock_completion_tokens": 500000,
+    "bedrock_cache_read_tokens": 0,
+    "bedrock_cache_write_tokens": 0,
     "bedrock_cost_usd": 2
   },
   "gpu": {

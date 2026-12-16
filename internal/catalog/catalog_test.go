@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,8 +62,17 @@ func TestValidCatalogLoads(t *testing.T) {
 	}
 
 	f := c.Fallbacks["sonnet"]
-	if f.Routing != RoutingGeo || f.Profiles[RoutingGeo] != "ca.example.model-1" || f.Endpoint != EndpointConverse {
+	if f.Profiles[GeoCanada] != "ca.example.model-1" || f.Endpoint != EndpointConverse || f.Family() != "example" {
 		t.Errorf("fallback sonnet = %+v", f)
+	}
+	if want := (Prices{In: 1.25, Out: 2.5, CacheRead: 0.125, CacheWrite: 1.5}); f.Prices[GeoCanada] != want {
+		t.Errorf("prices.ca = %+v, want %+v", f.Prices[GeoCanada], want)
+	}
+	if c.DefaultFallback() != "sonnet" {
+		t.Errorf("DefaultFallback() = %q, want sonnet", c.DefaultFallback())
+	}
+	if o := c.Fallbacks["open"]; !o.OpenWeights || o.Retention != RetentionZero || o.MaxOutput != 0 {
+		t.Errorf("fallback open = %+v: want open weights, zero retention, no max_output", o)
 	}
 	if f.PriceDate != "2026-12-13" {
 		t.Errorf("price_date = %q, want the date as written", f.PriceDate)
@@ -98,13 +108,15 @@ func TestInvalidFixtures(t *testing.T) {
 		"unknown-fallback":        `model "big": fallback "opus" is not in fallbacks`,
 		"stable-without-revision": `model "big": status stable needs a pinned revision`,
 		// The shape of entries.
-		"unknown-key":         "field max_concurency not found",
-		"duplicate-id":        `model "big": listed twice`,
-		"geo-without-profile": `fallback "sonnet": routing geo needs profiles.geo`,
-		"price-without-date":  `fallback "sonnet": price_date ""`,
-		"bad-status":          `model "big": status "beta"`,
-		"bad-instance-type":   `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
-		"fallback-named-off":  `fallback "off": use lowercase`,
+		"unknown-key":           "field max_concurency not found",
+		"duplicate-id":          `model "big": listed twice`,
+		"profile-not-the-model": `fallback "sonnet": profiles.global is "global.example.model-9", want "global.example.model-1"`,
+		"no-profiles":           `fallback "sonnet": profiles: give at least one`,
+		"two-defaults":          `fallbacks: exactly one entry is default: true, not 2 (other, sonnet)`,
+		"price-without-date":    `fallback "sonnet": price_date ""`,
+		"bad-status":            `model "big": status "beta"`,
+		"bad-instance-type":     `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
+		"fallback-named-off":    `fallback "off": use lowercase`,
 		// The engine, and the files llama.cpp reads.
 		"unknown-engine":              `model "gguf": engine "tgi": want vllm or llamacpp`,
 		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
@@ -159,5 +171,48 @@ func TestValidateEmptyCatalog(t *testing.T) {
 	}
 	if err := c.Validate(nil); err == nil || !strings.Contains(err.Error(), "has none") {
 		t.Errorf("Validate(empty): err = %v, want one saying there are no models", err)
+	}
+}
+
+// TestRoute pins the config contract's routings from ca-central-1, for a
+// model with a Canada profile, one with only a US one, and one with only a
+// global one.
+func TestRoute(t *testing.T) {
+	withCA := Fallback{Name: "Sonnet", Profiles: map[Geo]string{"ca": "ca.m", "us": "us.m", "global": "global.m"},
+		Prices: map[Geo]Prices{"ca": {In: 2.2, Out: 11}}}
+	withUS := Fallback{Name: "Kimi", Profiles: map[Geo]string{"us": "us.k", "global": "global.k"}}
+	globalOnly := Fallback{Name: "Ergo", Profiles: map[Geo]string{"global": "global.e"}}
+	tests := []struct {
+		f       Fallback
+		region  string
+		routing Routing
+		want    string // the profile, or "" for ErrNoRoute
+	}{
+		{withCA, "ca-central-1", RoutingAuto, "ca.m"},
+		{withCA, "ca-central-1", RoutingCountry, "ca.m"},
+		{withCA, "ca-central-1", RoutingGlobal, "global.m"},
+		{withCA, "us-east-1", RoutingAuto, "us.m"},
+		{withUS, "ca-central-1", RoutingAuto, "us.k"},
+		{withUS, "ca-central-1", RoutingCountry, ""},
+		{withUS, "us-west-2", RoutingCountry, "us.k"},
+		{withUS, "ca-central-1", RoutingGlobal, "global.k"},
+		{globalOnly, "ca-central-1", RoutingAuto, "global.e"},
+		{globalOnly, "ca-central-1", RoutingCountry, ""},
+		{globalOnly, "us-east-1", RoutingCountry, ""},
+	}
+	for _, tt := range tests {
+		got, err := tt.f.Route(tt.region, tt.routing)
+		switch {
+		case tt.want == "" && !errors.Is(err, ErrNoRoute):
+			t.Errorf("%s from %s, %s: got %+v, %v; want ErrNoRoute", tt.f.Name, tt.region, tt.routing, got, err)
+		case tt.want != "" && (err != nil || got.ProfileID != tt.want):
+			t.Errorf("%s from %s, %s: got %+v, %v; want %s", tt.f.Name, tt.region, tt.routing, got, err, tt.want)
+		}
+	}
+	if r, _ := withCA.Route("ca-central-1", RoutingAuto); r.Geo != GeoCanada || r.Prices.In != 2.2 {
+		t.Errorf("route = %+v: want the ca profile with its prices", r)
+	}
+	if _, err := withCA.Route("ca-central-1", "nearest"); err == nil || errors.Is(err, ErrNoRoute) {
+		t.Errorf("an unknown routing: got %v, want a routing error", err)
 	}
 }

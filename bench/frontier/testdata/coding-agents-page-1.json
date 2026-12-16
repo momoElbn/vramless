@@ -1,0 +1,64 @@
+{
+  "_note": "Written by hand in the shape of Artificial Analysis's documented response (data-api/docs/reference, Coding Agents). The scores are made up for the tests: they are not Artificial Analysis's.",
+  "tier": "pro",
+  "coding_agent_index_version": "2.1",
+  "pagination": {
+    "page": 1,
+    "page_size": 3,
+    "total_pages": 2,
+    "has_more": true
+  },
+  "data": [
+    {
+      "id": "x",
+      "agent": {
+        "name": "Claude Code"
+      },
+      "model": {
+        "slug": "claude-opus-5-5",
+        "name": "Claude Opus 5.5 (max)",
+        "release_slug": "claude-opus-5-5",
+        "release_name": "Claude Opus 5.5",
+        "effort": "max",
+        "reasoning_model": true
+      },
+      "publicly_available": true,
+      "coding_agent_index": 11.5,
+      "evaluations": []
+    },
+    {
+      "id": "x",
+      "agent": {
+        "name": "Codex"
+      },
+      "model": {
+        "slug": "gpt-6-sol",
+        "name": "GPT-6 Sol (high)",
+        "release_slug": "gpt-6-sol",
+        "release_name": "GPT-6 Sol",
+        "effort": "high",
+        "reasoning_model": true
+      },
+      "publicly_available": true,
+      "coding_agent_index": 22.25,
+      "evaluations": []
+    },
+    {
+      "id": "x",
+      "agent": {
+        "name": "Internal"
+      },
+      "model": {
+        "slug": "claude-opus-5-5",
+        "name": "Claude Opus 5.5 (max)",
+        "release_slug": "claude-opus-5-5",
+        "release_name": "Claude Opus 5.5",
+        "effort": "max",
+        "reasoning_model": true
+      },
+      "publicly_available": false,
+      "coding_agent_index": 99,
+      "evaluations": []
+    }
+  ]
+}

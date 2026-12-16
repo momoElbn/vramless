@@ -7,7 +7,7 @@ Every day:
 The rest, for scripts and for looking under the hood:
   cost      Show what the current stack's requests and GPU time cost
   logs      Show the gateway's and the instance's logs
-  models    Work with the model catalog
+  models    Show the GPU, budget and frontier models a stack can use
   opencode  Connect opencode to the gateway
   serve     Run the OpenAI-compatible gateway in the foreground
   version   Print the version

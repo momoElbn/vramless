@@ -16,7 +16,6 @@ import (
 
 	"github.com/momoElbn/vramless/internal/auth"
 	"github.com/momoElbn/vramless/internal/backend"
-	"github.com/momoElbn/vramless/internal/backend/bedrock"
 	"github.com/momoElbn/vramless/internal/backend/mock"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 )
@@ -180,14 +179,6 @@ func TestBackendErrors(t *testing.T) {
 				t.Errorf("error = %+v, want code %s", e, tt.code)
 			}
 		})
-	}
-}
-
-func TestBedrockStub(t *testing.T) {
-	gw := newGateway(t, bedrock.New())
-	e := decodeError(t, post(t, gw.URL+"/v1/chat/completions", streamReq), http.StatusNotImplemented)
-	if !strings.Contains(e.Message, "not implemented") {
-		t.Errorf("message = %q", e.Message)
 	}
 }
 

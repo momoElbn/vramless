@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/momoElbn/vramless/internal/catalog"
 )
 
 // Environment variables that override the file for one run. They are never
@@ -62,17 +64,18 @@ type Config struct {
 
 // Stack is one deployment: a region, a model and how the gateway treats it.
 type Stack struct {
-	Region      string     `yaml:"region"`
-	Mode        Mode       `yaml:"mode"`
-	Model       string     `yaml:"model"`
-	IdleTimeout Duration   `yaml:"idle_timeout"`
-	MaxUptime   Duration   `yaml:"max_uptime"`
-	ColdPolicy  ColdPolicy `yaml:"cold_policy"`
-	WaitTimeout Duration   `yaml:"wait_timeout"`
-	Fallback    string     `yaml:"fallback"`
-	Gateway     Gateway    `yaml:"gateway"`
-	Telemetry   Telemetry  `yaml:"telemetry"`
-	SessionGap  Duration   `yaml:"session_gap"`
+	Region      string          `yaml:"region"`
+	Mode        Mode            `yaml:"mode"`
+	Model       string          `yaml:"model"`
+	IdleTimeout Duration        `yaml:"idle_timeout"`
+	MaxUptime   Duration        `yaml:"max_uptime"`
+	ColdPolicy  ColdPolicy      `yaml:"cold_policy"`
+	WaitTimeout Duration        `yaml:"wait_timeout"`
+	Fallback    string          `yaml:"fallback"`
+	Routing     catalog.Routing `yaml:"routing"`
+	Gateway     Gateway         `yaml:"gateway"`
+	Telemetry   Telemetry       `yaml:"telemetry"`
+	SessionGap  Duration        `yaml:"session_gap"`
 }
 
 // Gateway configures the local OpenAI-compatible gateway.
@@ -95,7 +98,8 @@ func Defaults() Stack {
 		MaxUptime:   Duration(12 * time.Hour),
 		ColdPolicy:  ColdFallback,
 		WaitTimeout: Duration(10 * time.Minute),
-		Fallback:    "sonnet",
+		Fallback:    "kimi-k3.1",
+		Routing:     catalog.RoutingAuto,
 		Gateway:     Gateway{Listen: "127.0.0.1:4141"},
 		SessionGap:  Duration(30 * time.Minute),
 	}
@@ -258,6 +262,9 @@ func (s Stack) Validate() error {
 	if !nameRE.MatchString(s.Fallback) {
 		errs = append(errs, fmt.Errorf("fallback %q is not a catalog fallback name or off", s.Fallback))
 	}
+	if !slices.Contains(catalog.Routings, s.Routing) {
+		errs = append(errs, fmt.Errorf("routing %q: want auto, country or global", s.Routing))
+	}
 	if s.ColdPolicy == ColdFallback && s.Fallback == FallbackOff {
 		errs = append(errs, errors.New("cold_policy fallback needs a fallback; set fallback to a catalog fallback, or cold_policy to wait or error"))
 	}
@@ -279,6 +286,7 @@ func (s *Stack) fillDefaults() {
 	setIfZero(&s.ColdPolicy, d.ColdPolicy)
 	setIfZero(&s.WaitTimeout, d.WaitTimeout)
 	setIfZero(&s.Fallback, d.Fallback)
+	setIfZero(&s.Routing, d.Routing)
 	setIfZero(&s.Gateway.Listen, d.Gateway.Listen)
 	setIfZero(&s.SessionGap, d.SessionGap)
 }
