@@ -63,12 +63,12 @@ func TestModelsListEmbeddedCatalog(t *testing.T) {
 }
 
 // madeUpScores are not Artificial Analysis's: the boxes only show them.
-// kimi-k3 is unscored, as a model the leaderboard doesn't list.
+// kimi-k3 is unscored, as a model Artificial Analysis doesn't list.
 func madeUpScores() (*results.Frontier, error) {
 	score := func(v float64) results.FrontierScore { return results.FrontierScore{Score: &v} }
 	return &results.Frontier{
-		Source: "Artificial Analysis", Index: "Coding Agent Index", Version: "2.1", Date: "2026-12-15",
-		URL:    "https://artificialanalysis.ai/api/v2/language/agents/coding",
+		Source: "Artificial Analysis", Index: "Intelligence Index", Version: "5", Date: "2026-12-15",
+		URL:    "https://artificialanalysis.ai/api/v2/language/models/free",
 		Models: map[string]results.FrontierScore{"kimi-k3.1": score(11.5), "opus": score(10), "gpt-6-sol": score(9.25), "kimi-k3": {}},
 	}, nil
 }
@@ -83,7 +83,7 @@ func (h *harness) models(scores scoresLoader, args ...string) string {
 }
 
 // TestModelsBoxes pins the three boxes: with scores (and a model the
-// leaderboard hasn't scored), without any score file, and without AWS.
+// source hasn't scored), without any score file, and without AWS.
 func TestModelsBoxes(t *testing.T) {
 	h := newHarness(t)
 	h.withPrices()
@@ -91,7 +91,7 @@ func TestModelsBoxes(t *testing.T) {
 
 	none := func() (*results.Frontier, error) { return nil, nil }
 	out := h.models(none)
-	contains(t, out, "Coding: no score yet", "not scored")
+	contains(t, out, "AA index: no score yet", "not scored")
 
 	h.env.aws = func(context.Context, string) (*awsx.Clients, error) { return nil, errors.New("no credentials") }
 	golden(t, "models_no_aws.golden.txt", h.models(madeUpScores))

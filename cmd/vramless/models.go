@@ -44,11 +44,11 @@ Regular   the models that run on the stack's GPU, with the GPU's instance types,
 Budget    the budget model (vramless up --budget), the same way
 Frontier  the frontier models on Bedrock, one of which answers while the GPU
           is off or busy (--fallback): open weights or not, one independent
-          coding score, the price per 1M tokens through the stack's routing,
-          and the Regions its requests may be processed in
+          score, the price per 1M tokens through the stack's routing, and the
+          Regions its requests may be processed in
 
-The coding score is the Artificial Analysis Coding Agent Index from the newest
-result of bench/frontier that this release has. Prices are the catalog's, with
+The score is the Artificial Analysis Intelligence Index, a general one, not a
+coding score, from the newest result of bench/frontier that this release has. Prices are the catalog's, with
 the date they were read. It reads AWS (Spot prices, inference profiles,
 quotas) and changes nothing; without AWS credentials those are left out.`,
 		Args: cobra.NoArgs,
@@ -248,7 +248,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	fmt.Fprintln(out)
 
 	lines := tableLines(func(tab io.Writer) {
-		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tCODING\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
+		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tAA INDEX\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
 		for _, r := range v.Frontier {
 			mark := " "
 			if r.Default {
@@ -323,9 +323,9 @@ func countries(regions []string, anywhere, aws bool) string {
 
 func scoresNote(s *scoreSource) string {
 	if s == nil {
-		return "Coding: no score yet (bench/frontier hasn't been run for this release)."
+		return "AA index: no score yet (bench/frontier hasn't been run for this release)."
 	}
-	return fmt.Sprintf("Coding: %s's %s v%s (best agent and effort), read %s (artificialanalysis.ai).", s.Source, s.Index, s.Version, s.Date)
+	return fmt.Sprintf("AA index: %s's %s v%s, read %s (artificialanalysis.ai); general, not a coding score.", s.Source, s.Index, s.Version, s.Date)
 }
 
 func newestPriceDate(c *catalog.Catalog) string {

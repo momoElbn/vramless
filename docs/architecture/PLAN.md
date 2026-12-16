@@ -95,7 +95,7 @@ vramless status [--stack dev]
 - **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows three boxes, drawn like the cost box:
   - **Regular:** the GPU models (`qwen4-35b`, `dev-tiny`), with their GPU, context and Spot $ per hour now.
   - **Budget:** `qwen4-35b-budget` (Phase 9B), the same way.
-  - **Frontier:** the catalog's Bedrock models, the default marked: name, open weights or not, one coding score (the Artificial Analysis Coding Agent Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
+  - **Frontier:** the catalog's Bedrock models, the default marked: name, open weights or not, one independent score (the Artificial Analysis Intelligence Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date, marked as general and not a coding score; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
 
   `--json` prints the same rows. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask. `vramless models list` keeps Phase 1's table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
@@ -755,8 +755,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
     - Usage: `prompt_tokens` counts cache reads and writes; `prompt_tokens_details.cached_tokens` is the reads and `prompt_tokens_details.cache_write_tokens` (Vramless's own field) the writes. Bedrock's errors keep their status, with an OpenAI error body and `Retry-After`.
     - The client tests' fixtures are written by hand in Bedrock's wire format; `go test ./internal/backend/bedrock -record` (billed: one short chat per fixture) replaces them with recorded ones.
 - Catalog: the frontier models as in the contract, with their model-card limits, the Bedrock pricing page's prices per profile (Standard tier) and `price_date`. `kimi-k3.1` is the default.
-- `bench/frontier`: reads the Artificial Analysis Coding Agent Index (one version) for each frontier model and writes `bench/results/frontier-models-<date>.json`: the score or `null`, Artificial Analysis's name for the model, the index version, the URL and the date read. Vendor-reported scores are never recorded (D12).
-  - The leaderboard is `GET https://artificialanalysis.ai/api/v2/language/agents/coding` (paginated, `x-api-key`; a Pro key or above: a free key gets 403). It scores an agent, a model and a reasoning effort together, so a model's score is its best publicly available row, and the file names that row's agent and effort. A model it doesn't list, or lists without a full result, gets `null`.
+- `bench/frontier`: reads the Artificial Analysis Intelligence Index (one version) for each frontier model and writes `bench/results/frontier-models-<date>.json`: the score or `null`, Artificial Analysis's name for the model, the index version, the URL and the date read. Vendor-reported scores are never recorded (D12).
+  - It reads `GET https://artificialanalysis.ai/api/v2/language/models/free` (paginated, `x-api-key`; a free key, 100 requests a day). A model is matched by its slug (the catalog name made into one, or the `slugs` table); one it doesn't list, or lists without the index, gets `null`.
+  - Why not a coding score (2026-12-15): the Coding Agent Index (`/language/agents/coding`) and the per-benchmark scores need the paid API tier, Artificial Analysis no longer publishes its Coding Index, and its Terms of Use forbid copying figures from the website or scraping it. A coding score comes back when one can be read under its terms.
   - The key is read from `AA_API_KEY` and written nowhere. The CLI embeds `bench/results/*.json` (package `bench/results`), so `vramless models` shows the newest file of its release.
 - `vramless models`: the Regular, Budget and Frontier boxes (CLI contract).
 - Config: `routing: auto | country | global`, and `kimi-k3.1` as the default fallback (config contract). The CLI checks that the chosen model's TPM quota for its routing isn't 0, naming the quota when it is (Sonnet's output tokens count 10x against it).
@@ -774,7 +775,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `bench/frontier` tests against a recorded Artificial Analysis response.
 
 **🟠 Live checks**
-- [ ] `go run ./bench/frontier`: the result file is committed, and `vramless models` shows its scores.
+- [ ] `go run ./bench/frontier` with a free Artificial Analysis key: the result file is committed, and `vramless models` shows its scores.
 - [ ] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;

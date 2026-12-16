@@ -84,7 +84,7 @@ Vramless never uses Kubernetes. A cluster mode on an existing EKS cluster was pl
 - Every Claude model (Sonnet, Haiku and Opus 5.5) has a tokens-per-minute quota of 0 in this account, though AWS's default for Sonnet 5.5 is above 0: AWS set this account lower, and refused an increase.
 - Kimi K3 and K3.1, Ergo 1.0, GLM 5.4, GPT-5.4, GPT-6 Sol and Luna, GPT-6.1 Sol and Terra and GPT-6.3 Astra have quotas above 0 with no request, at or above AWS's defaults. Grok 4.6 and 4.7, GPT-6.2 and the GPT-5.6 family are at 0.
 - Routes: only Claude Sonnet and Haiku have a Canada profile. Kimi, GPT and Grok have US and Global profiles (the US profile also includes ca-central-1); Ergo and GLM only Global.
-- Bedrock's pricing page lists Bedrock's Kimi K3.1 as "Kimi K3.1 Pro", the model the independent coding scores are for.
+- Bedrock's pricing page lists Bedrock's Kimi K3.1 as "Kimi K3.1 Pro", the model the independent scores are for.
 - The Bedrock FAQ: AWS and the model providers "will not use any inputs to or outputs from Amazon Bedrock to train" Amazon's or third-party models, and inputs and outputs "are not shared with any model providers". Some models require AWS to keep requests for a limited time for abuse detection, which isn't shared with providers either; the zero-retention mode is available for the models that allow it.
 
 ---
@@ -143,7 +143,7 @@ The diagrams have the visual version: networking, components and flow.
 | D9 | Terraform for every mode, driven by the CLI | Standard and reviewable | CloudFormation/CDK, Pulumi, Helm |
 | D10 | No Kubernetes in any mode (2026-12-15) | The people Vramless is for code alone or in small teams, which one GPU on an Auto Scaling group serves; a cluster adds a platform to run and is far from that user | Cluster mode on an existing EKS cluster (Helm chart, KEDA, Karpenter, Argo CD canaries), as first planned |
 | D11 | Usage is stored in SQLite (solo) or DynamoDB (team) | Nothing always-on | Postgres, Redis |
-| D12 | Numbers are published only from committed result files. A third-party coding score counts only from one independent leaderboard, recorded in such a file with its source, version and date (2026-12-15) | Credibility; one scale keeps models comparable | Estimates, vendor numbers (each vendor picks its own benchmarks) |
+| D12 | Numbers are published only from committed result files. A third-party score counts only from one independent leaderboard, recorded in such a file with its source, version and date (2026-12-15). Until a coding score can be read for free under its source's terms, it is the Artificial Analysis Intelligence Index, shown as general (2026-12-15) | Credibility; one scale keeps models comparable | Estimates, vendor numbers (each vendor picks its own benchmarks) |
 | D13 | Licence is Apache-2.0 | Permissive, with a patent grant | MIT, AGPL |
 | D14 | ca-central-1, Qwen4 35B-A3B FP8 on g7e.2xlarge, full 1M context with an NVFP4 KV cache | It is the user's region; one 96 GB GPU holds the weights and 1M-token sessions | g6e.xlarge (not in the region, and 48 GB leaves no room for long context), g6e.12xlarge (not in the region, 4× the GPUs) |
 | D15 | g7e.2xlarge is the smallest instance for FP8 in ca-central-1 | The only single GPUs offered there are 24 GB (L4, A10G) and 96 GB (RTX PRO 6000). FP8 needs about 50 GB for a 1M session. The 4× L4 g6.12xlarge would fit, but costs more ($5.11/h on-demand, Spot at the same price today) than g7e.2xlarge ($5.08/h on-demand, $2.02/h Spot) | g6.12xlarge, g5.12xlarge |

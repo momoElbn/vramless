@@ -20,7 +20,7 @@ func serve(t *testing.T, status int) (*httptest.Server, *[]string) {
 	var keys []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys = append(keys, r.Header.Get("x-api-key"))
-		if r.URL.Path != "/api/v2"+codingAgentsPath {
+		if r.URL.Path != "/api/v2"+modelsPath {
 			http.NotFound(w, r)
 			return
 		}
@@ -28,7 +28,7 @@ func serve(t *testing.T, status int) (*httptest.Server, *[]string) {
 			http.Error(w, `{"error": "subscription required"}`, status)
 			return
 		}
-		page, ok := map[string]string{"1": "coding-agents-page-1.json", "2": "coding-agents-page-2.json"}[r.URL.Query().Get("page")]
+		page, ok := map[string]string{"1": "models-free-page-1.json", "2": "models-free-page-2.json"}[r.URL.Query().Get("page")]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -67,24 +67,25 @@ func TestRecordsEachFrontierModel(t *testing.T) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Source != "Artificial Analysis" || f.Index != "Coding Agent Index" || f.Version != "2.1" || f.Date != "2026-12-15" ||
-		!strings.HasSuffix(f.URL, "/language/agents/coding") {
+	if f.Source != "Artificial Analysis" || f.Index != "Intelligence Index" || f.Version != "5" || f.Date != "2026-12-15" ||
+		!strings.HasSuffix(f.URL, "/language/models/free") {
 		t.Errorf("header = %+v", f)
 	}
 	if len(f.Models) != len(cat.Fallbacks) {
 		t.Errorf("%d models, want every one of the catalog's %d", len(f.Models), len(cat.Fallbacks))
 	}
-	// The best public row across pages; a private one doesn't count.
+	// The highest across pages, should a slug come twice.
 	opus := f.Models["opus"]
-	if opus.Score == nil || *opus.Score != 12.5 || opus.Agent != "opencode" || opus.Effort != "high" || opus.Name != "Claude Opus 5.5" {
+	if opus.Score == nil || *opus.Score != 12.5 || opus.Name != "Claude Opus 5.5 (Low)" {
 		t.Errorf("opus = %+v", opus)
 	}
+	// By the exact slug: gpt-6 is not gpt-6-sol.
 	if s := f.Models["gpt-6-sol"].Score; s == nil || *s != 22.25 {
 		t.Errorf("gpt-6-sol = %v", s)
 	}
-	// Listed without a full result, or not listed: null.
+	// Listed without an index, or not listed: null.
 	for _, name := range []string{"kimi-k3.1", "ergo"} {
-		if m := f.Models[name]; m.Score != nil || m.Agent != "" {
+		if m := f.Models[name]; m.Score != nil || m.Name != "" {
 			t.Errorf("%s = %+v, want no score", name, m)
 		}
 	}
@@ -98,9 +99,9 @@ func TestRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, _ := serve(t, http.StatusForbidden)
-	if _, err := run(context.Background(), srv.Client(), srv.URL+"/api/v2", "free", "2026-12-15", t.TempDir(), cat); err == nil || !strings.Contains(err.Error(), "needs a Pro key") {
-		t.Errorf("a 403: %v", err)
+	srv, _ := serve(t, http.StatusTooManyRequests)
+	if _, err := run(context.Background(), srv.Client(), srv.URL+"/api/v2", "k", "2026-12-15", t.TempDir(), cat); err == nil || !strings.Contains(err.Error(), "used up") {
+		t.Errorf("a 429: %v", err)
 	}
 	if _, err := run(context.Background(), srv.Client(), srv.URL+"/api/v2", "", "2026-12-15", t.TempDir(), cat); err == nil || !strings.Contains(err.Error(), "AA_API_KEY") {
 		t.Errorf("no key: %v", err)

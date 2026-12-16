@@ -1,16 +1,16 @@
-// Command frontier records one independent coding score for each frontier
-// model of the catalog (PLAN.md, Phase 10; VRAMLESS.md, D12): the
-// Artificial Analysis Coding Agent Index, read from its data API, into
+// Command frontier records one independent score for each frontier model of
+// the catalog (PLAN.md, Phase 10; VRAMLESS.md, D12): the Artificial Analysis
+// Intelligence Index, read from the free tier of its data API, into
 // bench/results/frontier-models-<date>.json. `vramless models` shows the
 // newest such file. Vendors' own scores are never recorded.
 //
-// The leaderboard scores an agent, a model and a reasoning effort together.
-// A model's score is its best publicly available row, and the file names
-// that row's agent and effort. A model the leaderboard doesn't list, or
-// lists without a full result, is recorded with a null score.
+// The Intelligence Index is general, not a coding score: Artificial
+// Analysis's Coding Agent Index needs its paid API tier, and its terms
+// forbid copying figures from its website. A model the API doesn't list
+// under the model's slug, or lists without an index, gets a null score.
 //
-// The endpoint needs an Artificial Analysis API key of the Pro tier or
-// above, read from AA_API_KEY and never written anywhere. Artificial
+// The key, of any tier, is read from AA_API_KEY and written nowhere (the
+// free tier allows 100 requests a day; one run makes one or two). Artificial
 // Analysis asks that the data be credited to it, which `vramless models`
 // does.
 //
@@ -44,13 +44,13 @@ import (
 // DefaultBase is Artificial Analysis's data API.
 const DefaultBase = "https://artificialanalysis.ai/api/v2"
 
-// codingAgentsPath is the coding agents leaderboard (Pro tier and above).
-const codingAgentsPath = "/language/agents/coding"
+// modelsPath lists the language models, free tier.
+const modelsPath = "/language/models/free"
 
-// slugs are the leaderboard's model slugs where they aren't the catalog
+// slugs are Artificial Analysis's model slugs where they aren't the catalog
 // name made into a slug ("Claude Opus 5.5" is claude-opus-5-5). Add one when
-// the command reports a model as not found under a slug the leaderboard
-// writes differently.
+// the command reports a model as not scored under a slug the API writes
+// differently.
 var slugs = map[string]string{}
 
 func main() {
@@ -72,9 +72,9 @@ func main() {
 	}
 }
 
-// page is one page of the coding agents leaderboard, as far as it is read.
+// page is one page of the language models, as far as it is read.
 type page struct {
-	Version    string `json:"coding_agent_index_version"`
+	Version    json.Number `json:"intelligence_index_version"`
 	Pagination struct {
 		HasMore bool `json:"has_more"`
 	} `json:"pagination"`
@@ -82,22 +82,16 @@ type page struct {
 }
 
 type row struct {
-	Agent struct {
-		Name string `json:"name"`
-	} `json:"agent"`
-	Model struct {
-		Slug        string `json:"slug"`
-		ReleaseSlug string `json:"release_slug"`
-		ReleaseName string `json:"release_name"`
-		Effort      string `json:"effort"`
-	} `json:"model"`
-	PubliclyAvailable bool     `json:"publicly_available"`
-	Index             *float64 `json:"coding_agent_index"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Evaluations struct {
+		Index *float64 `json:"artificial_analysis_intelligence_index"`
+	} `json:"evaluations"`
 }
 
 func run(ctx context.Context, client *http.Client, base, key, date, outDir string, cat *catalog.Catalog) (string, error) {
 	if key == "" {
-		return "", errors.New("set AA_API_KEY to an Artificial Analysis API key (Pro tier or above: the coding agents leaderboard answers 403 to a free key)")
+		return "", errors.New("set AA_API_KEY to an Artificial Analysis API key (a free one does: https://artificialanalysis.ai/data-api/docs)")
 	}
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return "", fmt.Errorf("-date %q: want YYYY-MM-DD", date)
@@ -107,8 +101,8 @@ func run(ctx context.Context, client *http.Client, base, key, date, outDir strin
 		return "", err
 	}
 	res := results.Frontier{
-		Source: "Artificial Analysis", Index: "Coding Agent Index", Version: version,
-		URL: base + codingAgentsPath, Date: date, Models: map[string]results.FrontierScore{},
+		Source: "Artificial Analysis", Index: "Intelligence Index", Version: version,
+		URL: base + modelsPath, Date: date, Models: map[string]results.FrontierScore{},
 	}
 	for _, name := range slices.Sorted(maps.Keys(cat.Fallbacks)) {
 		slug := slugOf(name, cat.Fallbacks[name].Name)
@@ -129,65 +123,66 @@ func run(ctx context.Context, client *http.Client, base, key, date, outDir strin
 	return path, nil
 }
 
-// fetch reads every page of the leaderboard.
+// fetch reads every page of the language models.
 func fetch(ctx context.Context, client *http.Client, base, key string) ([]row, string, error) {
 	var (
 		rows    []row
 		version string
 	)
 	for n := 1; n <= 100; n++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+codingAgentsPath+"?"+url.Values{"page": {strconv.Itoa(n)}}.Encode(), nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+modelsPath+"?"+url.Values{"page": {strconv.Itoa(n)}}.Encode(), nil)
 		if err != nil {
 			return nil, "", err
 		}
 		req.Header.Set("x-api-key", key)
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, "", fmt.Errorf("read the leaderboard: %w", err)
+			return nil, "", fmt.Errorf("read the models: %w", err)
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		_ = resp.Body.Close()
 		if err != nil {
-			return nil, "", fmt.Errorf("read the leaderboard: %w", err)
+			return nil, "", fmt.Errorf("read the models: %w", err)
 		}
 		switch {
-		case resp.StatusCode == http.StatusForbidden:
-			return nil, "", fmt.Errorf("the leaderboard answered 403: the coding agents leaderboard needs a Pro key or above (%s)", snippet(body))
+		case resp.StatusCode == http.StatusTooManyRequests:
+			return nil, "", fmt.Errorf("the API answered 429: the key's requests for the day are used up; retry after %s s (%s)", resp.Header.Get("Retry-After"), snippet(body))
 		case resp.StatusCode != http.StatusOK:
-			return nil, "", fmt.Errorf("the leaderboard answered %d: %s", resp.StatusCode, snippet(body))
+			return nil, "", fmt.Errorf("the API answered %d: %s", resp.StatusCode, snippet(body))
 		}
 		var p page
 		if err := json.Unmarshal(body, &p); err != nil {
 			return nil, "", fmt.Errorf("page %d: %w", n, err)
 		}
 		if p.Version == "" {
-			return nil, "", fmt.Errorf("page %d has no coding_agent_index_version", n)
+			return nil, "", fmt.Errorf("page %d has no intelligence_index_version", n)
 		}
-		if version != "" && p.Version != version {
+		if version != "" && p.Version.String() != version {
 			return nil, "", fmt.Errorf("the index version changed from %s to %s while reading", version, p.Version)
 		}
-		version = p.Version
+		version = p.Version.String()
 		rows = append(rows, p.Data...)
 		if !p.Pagination.HasMore {
 			return rows, version, nil
 		}
 	}
-	return nil, "", errors.New("the leaderboard has over 100 pages")
+	return nil, "", errors.New("the API has over 100 pages of models")
 }
 
-// best is a model's best publicly available row with a full result.
+// best is the index of the model with this slug; the highest, should the
+// API list the slug more than once.
 func best(rows []row, slug string) (results.FrontierScore, bool) {
 	var (
 		top   results.FrontierScore
 		found bool
 	)
 	for _, r := range rows {
-		if !r.PubliclyAvailable || r.Index == nil || (r.Model.ReleaseSlug != slug && r.Model.Slug != slug) {
+		if r.Slug != slug || r.Evaluations.Index == nil {
 			continue
 		}
-		if !found || *r.Index > *top.Score {
-			score := *r.Index
-			top = results.FrontierScore{Score: &score, Name: r.Model.ReleaseName, Agent: r.Agent.Name, Effort: r.Model.Effort}
+		if !found || *r.Evaluations.Index > *top.Score {
+			score := *r.Evaluations.Index
+			top = results.FrontierScore{Score: &score, Name: r.Name}
 			found = true
 		}
 	}
@@ -196,7 +191,7 @@ func best(rows []row, slug string) (results.FrontierScore, bool) {
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// slugOf is the leaderboard's slug for a catalog model.
+// slugOf is Artificial Analysis's slug for a catalog model.
 func slugOf(name, display string) string {
 	if s, ok := slugs[name]; ok {
 		return s

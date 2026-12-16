@@ -19,30 +19,26 @@ var files embed.FS
 // frontier-models-<YYYY-MM-DD>.json.
 const FrontierPrefix = "frontier-models-"
 
-// Frontier is one bench/frontier result: one independent leaderboard's
-// score for each frontier model of the catalog (VRAMLESS.md, D12).
+// Frontier is one bench/frontier result: one independent source's score
+// for each frontier model of the catalog (VRAMLESS.md, D12).
 type Frontier struct {
-	// Source names the leaderboard and Index its score, such as Artificial
-	// Analysis and its Coding Agent Index; Version is the index's version.
+	// Source names who scores and Index the score, such as Artificial
+	// Analysis and its Intelligence Index; Version is the index's version.
 	Source  string `json:"source"`
 	Index   string `json:"index"`
 	Version string `json:"version"`
 	URL     string `json:"url"`
-	Date    string `json:"date"` // YYYY-MM-DD the leaderboard was read
+	Date    string `json:"date"` // YYYY-MM-DD the source was read
 	// Models are by catalog fallback name.
 	Models map[string]FrontierScore `json:"models"`
 }
 
 // FrontierScore is a model's score, or why it has none.
 type FrontierScore struct {
-	// Score is nil when the leaderboard has no score for the model.
+	// Score is nil when the source has no score for the model.
 	Score *float64 `json:"score"`
-	// Name is the leaderboard's name for the model; Agent and Effort the
-	// configuration the score is for (the leaderboard scores agent, model
-	// and effort together). Empty when unscored.
-	Name   string `json:"name,omitempty"`
-	Agent  string `json:"agent,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	// Name is the source's name for the model; empty when unscored.
+	Name string `json:"name,omitempty"`
 }
 
 // NewestFrontier returns the newest committed frontier result, or nil when
