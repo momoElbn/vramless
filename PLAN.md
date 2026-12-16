@@ -72,8 +72,8 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--model qwen4-35b] [--fallback sonnet|off] [--hybrid sonnet|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback sonnet|off] [--hybrid sonnet|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
+vramless init [--stack dev] [--model qwen4-35b] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--idle-timeout 15m] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
 ```
@@ -81,14 +81,21 @@ vramless status [--stack dev]
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, Bedrock access and the opencode version, says how to fix each failure, then asks for the model, the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
   - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
-  - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback sonnet` to turn it back on.
+  - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback <model>` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
+  - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` below, Kimi K3.1 first as the default, and mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode, offering zero retention where the model allows it (an account setting: `init` asks first).
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
   - `--model`, `--fallback` and `--hybrid` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
   - The first `up` of a stack (nothing deployed yet), and `--dry-run`, ask how many days a week and how many hours on those days the person codes with AI (`--days-per-week`, `--hours-per-day`; `--yes` takes 5 and 4), then show an estimate of a month before asking to set it up. The estimate is the coding hours plus `idle_timeout` each day, at the Spot prices of the profile's instance types now (`DescribeSpotPriceHistory`), with the instance's disk and public IPv4 address at the AWS Price List's prices (`pricing:GetProducts`, which answers in us-east-1; only the price query goes there). Every price is read from AWS when `up` runs; none is written in the code. Without a Spot price there is no estimate, and the box says what is billed instead. An `up` that only starts the instance says the hourly Spot price.
   - On a terminal `up` shows one line per step (a spinner, then a check mark), the cost box and the problems; the Terraform plan, the instance IDs, the addresses and what is written where are left out. `--verbose`, a pipe and a log get every detail as plain lines.
+- **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows three boxes, drawn like the cost box:
+  - **Regular:** the GPU models (`qwen4-35b`, `dev-tiny`), with their GPU, context and Spot $ per hour now.
+  - **Budget:** `qwen4-35b-budget` (Phase 9B), the same way.
+  - **Frontier:** the catalog's Bedrock models, the default marked: name, open weights or not, one coding score (the Artificial Analysis Coding Agent Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
+
+  `--json` prints the same rows. Without AWS credentials the Spot prices and quotas are left out and the boxes say so.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
 - **`status`**: GPU state, instance, idle time left, uptime and $ today, fallbacks, and anything broken with the command that fixes it.
 
@@ -138,7 +145,7 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: sonnet            # sonnet | off
+    fallback: sonnet            # a frontier model (the catalog's fallbacks) | off; kimi-k3.1 from Phase 10
     gateway: { listen: 127.0.0.1:4141 }
     telemetry: { otlp_endpoint: "" }
     session_gap: 30m
@@ -150,7 +157,8 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
-- Phase 10B adds `hybrid: off` after `fallback`: `off` or `sonnet`, which sends opencode's plan agent to Sonnet on Bedrock. Like `fallback`, it names an entry of the catalog's `fallbacks` (the Bedrock models). The two are independent: hybrid mode works with the fallback off, and the other way round.
+- Phase 10 makes `kimi-k3.1` the default `fallback` (`sonnet` until then) and adds `routing: auto` after it: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
+- Phase 10B adds `hybrid: off` after `fallback`: `off` or a frontier model, which then answers opencode's plan agent. Like `fallback`, it names an entry of the catalog's `fallbacks` (the frontier models on Bedrock). The two are independent: hybrid mode works with the fallback off, and the other way round.
 - `telemetry.otlp_endpoint` is the base URL of an OTLP/HTTP collector, such as `http://127.0.0.1:4318`; spans go to `<base>/v1/traces`. Empty (the default) turns tracing off.
 - The file is written atomically with mode 0600, in a directory with mode 0700.
 
@@ -173,7 +181,7 @@ models:
                 --language-model-only, --load-format, runai_streamer]
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
-    fallback: sonnet
+    fallback: kimi-k3.1                    # sonnet until Phase 10
   - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
@@ -193,16 +201,32 @@ models:
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
-fallbacks:
-  sonnet: { bedrock_model_id: anthropic.claude-sonnet-5-5, routing: geo, endpoint: converse,
-            profiles: { geo: ca.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 },   # model card + GetInferenceProfile, 2026-12-13
-            context: 1000000, max_output: 128000,
-            price_in_per_1m: <Bedrock pricing page>, price_out_per_1m: <...>, price_cache_read_per_1m: <...>,
-            price_cache_write_per_1m: <...>, price_date: <date> }   # billed through AWS Marketplace
-# routing: in-region | geo | global. No modern model runs in-region in ca-central-1, so the default is geo through the
-# Canada profile, which routes only to ca-central-1 and ca-west-1 (Calgary): fallback requests stay in Canada. US
-# profiles (us.*) are never used: from ca-central-1 they also route to us-east-1, us-east-2 and us-west-2. global is
-# opt-in with a warning. `--fallback off` keeps every request in ca-central-1.
+fallbacks:   # the frontier models on Bedrock (D19), as the Frontier box shows them; profiles from ListInferenceProfiles, 2026-12-15
+  kimi-k3.1:     { bedrock_model_id: moonshotai.kimi-k3.1, open_weights: true, default: true,
+                   profiles: { us: us.moonshotai.kimi-k3.1, global: global.moonshotai.kimi-k3.1 } }
+  kimi-k3:       { bedrock_model_id: moonshotai.kimi-k3, open_weights: true,
+                   profiles: { us: us.moonshotai.kimi-k3, global: global.moonshotai.kimi-k3 } }
+  ergo:          { bedrock_model_id: amazon.ergo-1.0, open_weights: true, profiles: { global: global.amazon.ergo-1.0 } }
+  glm-5.4:       { bedrock_model_id: zai.glm-5.4, open_weights: true, profiles: { global: global.zai.glm-5.4 } }
+  gpt-6.3-astra: { bedrock_model_id: openai.gpt-6.3-astra, profiles: { us: us.openai.gpt-6.3-astra, global: global.openai.gpt-6.3-astra } }
+  gpt-6-sol:     { bedrock_model_id: openai.gpt-6-sol, profiles: { us: us.openai.gpt-6-sol, global: global.openai.gpt-6-sol } }
+  gpt-6-luna:    { bedrock_model_id: openai.gpt-6-luna, profiles: { us: us.openai.gpt-6-luna, global: global.openai.gpt-6-luna } }
+  gpt-6.1-sol:   { bedrock_model_id: openai.gpt-6.1-sol, profiles: { us: us.openai.gpt-6.1-sol, global: global.openai.gpt-6.1-sol } }
+  gpt-6.1-terra: { bedrock_model_id: openai.gpt-6.1-terra, profiles: { us: us.openai.gpt-6.1-terra, global: global.openai.gpt-6.1-terra } }
+  gpt-5.4:       { bedrock_model_id: openai.gpt-5.4, profiles: { us: us.openai.gpt-5.4, global: global.openai.gpt-5.4 } }
+  sonnet:        { bedrock_model_id: anthropic.claude-sonnet-5-5,
+                   profiles: { ca: ca.anthropic.claude-sonnet-5-5, us: us.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 } }
+  haiku:         { bedrock_model_id: anthropic.claude-haiku-5-5,
+                   profiles: { ca: ca.anthropic.claude-haiku-5-5, us: us.anthropic.claude-haiku-5-5, global: global.anthropic.claude-haiku-5-5 } }
+  opus:          { bedrock_model_id: anthropic.claude-opus-5-5, profiles: { us: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 } }
+  grok-4.7:      { bedrock_model_id: xai.grok-4.7, profiles: { us: us.xai.grok-4.7, global: global.xai.grok-4.7 } }
+  grok-4.6:      { bedrock_model_id: xai.grok-4.6, profiles: { us: us.xai.grok-4.6, global: global.xai.grok-4.6 } }
+# Every entry also has endpoint: converse, context and max_output (its model card), and per profile its prices per
+# 1M tokens from the Bedrock pricing page, Standard tier: prices: { us: { in: <...>, out: <...>, cache_read: <...>,
+# cache_write: <...> }, global: {...} }, with price_date. Values come in Phase 10; until then the catalog keeps the
+# Phase 1 `sonnet` entry. Profiles are keyed by the country all their destinations are in (ca, us), plus global:
+# from ca-central-1 the ca profile routes to ca-central-1 and ca-west-1, and the us profile to ca-central-1,
+# us-east-1, us-east-2 and us-west-2. The stack's `routing` picks one (config contract).
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
@@ -216,6 +240,7 @@ Validation rules:
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`) takes the same value, so that the server and opencode agree.
 - Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
+- A `fallbacks` entry has at least one profile, keyed `ca`, `us` or `global`, and exactly one entry is `default: true` (from Phase 10).
 - `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
 
 Other rules:
@@ -228,7 +253,7 @@ Other rules:
 
 - `POST /v1/chat/completions`, `POST /v1/completions`, `GET /v1/models`: OpenAI-compatible, streaming and non-streaming. `tools`, `tool_choice` and `response_format` are passed through untouched.
 - `/v1/*` needs `Authorization: Bearer <key>`: in solo mode the stack's API key, `VRAMLESS_API_KEY`. A missing or wrong key gets 401 (code `invalid_api_key`, with `WWW-Authenticate: Bearer`) before anything else, `GET /v1/models` included (from Phase 3).
-- A request names the stack's model by its `served_name` or its catalog `id`, or, with `hybrid` on, the hybrid model `vramless/<hybrid>` (such as `vramless/sonnet`). Any other model gets 404 (code `model_not_found`).
+- A request names the stack's model by its `served_name` or its catalog `id`, or, with `hybrid` on, the hybrid model `vramless/<hybrid>` (such as `vramless/kimi-k3.1`). Any other model gets 404 (code `model_not_found`).
 - Response headers: `X-Vramless-Backend: gpu|bedrock` and `X-Vramless-Cold-Wait-Ms` (the time spent waiting for the GPU) on every answer; `X-Vramless-Session` on every completion response. The session is the client's own `X-Vramless-Session` when it is 1–64 letters, digits or `._:-`; otherwise the gateway's current session, which starts anew after `session_gap` without requests.
 - Errors use the OpenAI error JSON. A 503 includes `Retry-After`; a GPU that isn't ready and has no fallback gets 503 with code `gpu_unavailable`. A broken stream ends with an SSE `data: {"error": ...}` event and is then closed; `[DONE]` is never sent after an error.
 - A streamed request queued by `cold_policy: wait` gets an SSE comment (`: waiting for the GPU`) every 15 s. The first one sends the status line (200), so for that request `X-Vramless-Backend` and `X-Vramless-Cold-Wait-Ms` come as HTTP trailers, and a failure after it (such as `wait_timeout`) is an SSE error event.
@@ -365,8 +390,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **32** before Phase 10: a terminating instance still counts against the quota, so below twice the largest type (g7e.4xlarge, 16 vCPUs) a wake soon after the GPU stops, or a Spot replacement, can't launch until the old instance is gone (Phase 9, live check 4). Requested on 2026-12-15. Also request *Running On-Demand G and VT instances* → 16 as a backup.
 - [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
 - [x] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it. **Declined:** AWS answered (2026-12-13) that it can't approve the request at this time, so the quota is still 0.
-- [ ] Get that quota approved: ask again before Phase 10. Until then the Sonnet 5.5 fallback can't answer, so the next check fails.
-- [ ] Check that `ca.anthropic.claude-sonnet-5-5` answers from ca-central-1 (the preflight's test call does this).
+- Dropped 2026-12-15: "get that quota approved" and "check that `ca.anthropic.claude-sonnet-5-5` answers". The default frontier model is now Kimi K3.1, whose quota is above 0 without a request (VRAMLESS.md, D19); Sonnet stays a choice for accounts that get the quota.
 - Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". No modern model runs in-region in ca-central-1, and the fallback is now Claude Sonnet 5.5 through the Canada geo profile (VRAMLESS.md, D8). Claude Opus 5.5 was tried first and dropped: it has no Canada profile, and Bedrock answers that it "is not available for this account".
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
 - [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
@@ -707,48 +731,56 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 10 — Bedrock fallback and Spot reclaim
+### Phase 10 — Frontier fallback and Spot reclaim
 
-**Goal:** opencode keeps working while the GPU is cold or being reclaimed, proven with injected interruptions.
+**Goal:** opencode keeps working while the GPU is cold or being reclaimed, answering from a frontier model on Bedrock (Kimi K3.1 by default, D19), proven with injected interruptions. A new user needs no Bedrock quota request.
 
 **Changes**
-- `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming (Bedrock has no OpenAI-compatible endpoint for Sonnet 5.5). Two limits from the model card shape it, and the PR documents how each is handled:
+- `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming, for every model of the Frontier box (none has an OpenAI-compatible Bedrock endpoint the gateway can rely on). The PR records, per model family (Kimi, Ergo, GLM, GPT, Claude, Grok), how tool calls, `tool_choice` and reasoning come through Converse, and how each is handled. Known for Claude Sonnet 5.5 from its model card:
   - `tool_choice` accepts only `auto` and `none`;
   - adaptive thinking is on by default and can't be disabled (only moved between tool calls), so thinking blocks need a defined place in the OpenAI-compatible stream.
-- Fallback: `sonnet` by default (the CLI checks that the TPM quota for the configured routing isn't 0; output tokens count 10x against it); `off`. Routing is `geo` (the Canada profile) unless the config says `global`. `vramless up` prints where fallback requests may be processed and that `--fallback off` keeps every request in the stack's region.
-- Send Bedrock prompt-caching hints for the long, repeated opencode system prompt, and record cache reads and writes in the usage rows.
-- The router uses the real Bedrock backend for cold, draining and overload.
-- `vramless status` shows fallback counts by reason.
+- Catalog: the frontier models as in the contract, with their model-card limits, the Bedrock pricing page's prices per profile (Standard tier) and `price_date`. `kimi-k3.1` is the default.
+- `bench/frontier`: reads the Artificial Analysis Coding Agent Index (one version) for each frontier model and writes `bench/results/frontier-models-<date>.json`: the score or `null`, Artificial Analysis's name for the model, the index version, the URL and the date read. Vendor-reported scores are never recorded (D12).
+- `vramless models`: the Regular, Budget and Frontier boxes (CLI contract).
+- Config: `routing: auto | country | global`, and `kimi-k3.1` as the default fallback (config contract). The CLI checks that the chosen model's TPM quota for its routing isn't 0, naming the quota when it is (Sonnet's output tokens count 10x against it).
+- `init` and `up` name the regions the frontier model's requests may be processed in, say that Bedrock doesn't train on them or share them with the model's maker (VRAMLESS.md §6), and that `--fallback off` keeps every request on the GPU. `init` shows the region's Bedrock data retention mode and offers zero retention where the model allows it.
+- Send Bedrock prompt-caching hints for the long, repeated opencode system prompt where the model supports them, and record cache reads and writes in the usage rows.
+- The router uses the Bedrock backend for cold, draining and overload.
+- `vramless status` shows fallback counts by reason, and the frontier model's name.
 - `vramless up --chaos` turns on the FIS template from Phase 6.
 
 **Done when**
-- [ ] Bedrock client tests against a recorded HTTP fixture: a streaming chat with a tool call, error mapping, and a SigV4 header present.
-- [ ] Converse adapter tests for round-tripping tools and tool results, and for the `tool_choice` and thinking cases above.
+- [ ] Bedrock client tests against recorded HTTP fixtures, for Kimi K3.1 and Claude Sonnet 5.5 at least: a streaming chat with a tool call, error mapping, and a SigV4 header present.
+- [ ] Converse adapter tests for round-tripping tools and tool results, and for each model family's `tool_choice` and reasoning cases recorded above.
+- [ ] Catalog tests: every frontier model has a profile and model-card limits, exactly one is the default, and prices have a date. Routing tests: `auto`, `country` and `global` pick the profiles above from ca-central-1, and `country` refuses a model without a Canada profile.
+- [ ] `vramless models` golden output with the three boxes: with scores, with a model Artificial Analysis hasn't scored, and without AWS credentials.
+- [ ] `bench/frontier` tests against a recorded Artificial Analysis response.
 
 **🟠 Live checks**
-- [ ] With the GPU at zero and fallback `sonnet`, the first opencode request starts streaming quickly from Bedrock, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [ ] `go run ./bench/frontier`: the result file is committed, and `vramless models` shows its scores.
+- [ ] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
-  - requests that haven't started streaming finish on Sonnet;
+  - requests that haven't started streaming finish on the fallback;
   - a replacement becomes ready without manual action;
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
 - [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
-**Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap), and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1 (AWS declined the first request on 2026-12-13; see "Before the first PR").
+**Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap). No Bedrock quota request: Kimi K3.1's quota is above 0 by default (VRAMLESS.md, 2026-12-15).
 
 **Cost cap:** $15.
 
 ---
 
-### Phase 10B — Hybrid mode: the plan agent on Bedrock
+### Phase 10B — Hybrid mode: the plan agent on a frontier model
 
-**Goal:** on a solo or team stack, opencode's plan agent answers from Claude Sonnet 5.5 on Bedrock and its build agent from the GPU, so the hardest work (architecture, design) gets a frontier model. opencode chooses by agent; the gateway never guesses (VRAMLESS.md, D17).
+**Goal:** on a solo or team stack, opencode's plan agent answers from a frontier model on Bedrock (Kimi K3.1 by default, or any model of the Frontier box) and its build agent from the GPU, so the hardest work (architecture, design) gets a frontier model. opencode chooses by agent; the gateway never guesses (VRAMLESS.md, D17, D19).
 
 **Changes**
-- Config `hybrid: off | sonnet` and `--hybrid` on `init` and `up`, saved like `--fallback` (see the CLI and config contracts). `init` asks for it after the fallback; its Bedrock check runs when either is on.
+- Config `hybrid: off | <frontier model>` and `--hybrid` on `init` and `up`, saved like `--fallback` (see the CLI and config contracts). `init` asks for it after the fallback, offering the Frontier box with the fallback's model first; its Bedrock check runs when either is on.
 - The gateway serves the hybrid model next to the GPU's model, through the Bedrock backend from Phase 10 and the routing rule in the contracts: no wake, no cold policy, no move to the GPU on an error.
 - `up` writes the hybrid model into the opencode block and sets the plan agent's model in `OPENCODE_CONFIG_CONTENT` (the opencode contract). It checks the opencode version first.
-- `up` says that the plan agent's requests go to Sonnet 5.5 on Bedrock, through the Canada profile, billed per token. The cost box lists Bedrock at the catalog's prices per token and gives no monthly figure for it until a committed result (Phase 13's `hybrid` scenario) measures a session's share of tokens.
+- `up` says which frontier model answers the plan agent, the regions its requests may be processed in, and that it is billed per token. The cost box lists its catalog prices per 1M tokens and gives no monthly figure until a committed result (Phase 13's `hybrid` scenario) measures a session's share of tokens.
 - Usage rows need no new column: a hybrid request has the hybrid model in `model` and `bedrock` in `backend`; a fallback request has the GPU's model. `status` shows today's hybrid requests, tokens and $ apart from the fallbacks, and `vramless cost --by model` splits them.
 
 **Done when**
@@ -758,10 +790,10 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] Golden files for `status` and `cost` with hybrid and fallback requests on the same day.
 
 **🟠 Live checks**
-- [ ] With the GPU at zero, a request from opencode's plan agent answers from Bedrock (`X-Vramless-Backend: bedrock`) and the GPU stays off; switching to the build agent wakes the GPU and answers from it.
+- [ ] With the GPU at zero, a request from opencode's plan agent answers from Kimi K3.1 on Bedrock (`X-Vramless-Backend: bedrock`) and the GPU stays off; switching to the build agent wakes the GPU and answers from it.
 - [ ] `vramless cost` shows the session's Bedrock tokens for hybrid apart from the fallback's, and they match Bedrock's CloudWatch token counts for that hour.
 
-**Needs:** Phase 10 (the Bedrock backend) and a Sonnet 5.5 tokens-per-minute quota above 0 in ca-central-1.
+**Needs:** Phase 10 (the Bedrock backend). No Bedrock quota request for the default model.
 
 **Cost cap:** $5.
 
@@ -793,6 +825,32 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks**
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
 - [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
+
+**Cost cap:** $10.
+
+---
+
+### Phase 11B — US regions
+
+**Goal:** a stack in us-east-1, us-east-2 or us-west-2 works like one in ca-central-1, with its frontier models routed through US profiles. Canada stays the default.
+
+**Changes**
+- `init` and `--region` accept the three US regions next to ca-central-1; any other region is refused with the list.
+- The stack's country comes from its region (`ca` or `us`), so `routing: auto` and `country` take a US stack's `us` profiles, and a Canadian stack's routing is unchanged.
+- The catalog's GPU profiles say where their types differ by region (`instance_types` per region where needed, read from the offerings as in Phase 6); the preflight's checks and the cost box already take the stack's region.
+- The catalog may add Bedrock models offered only in US regions, with the regions they are in, each with its model card and a coding score like the others.
+- VRAMLESS.md and the docs list the supported regions, and the regions each frontier model's requests may be processed in from each.
+
+**Done when**
+- [ ] Config and catalog tests: the region list, each region's country, a GPU profile's types per region, and a frontier model refused in a region it isn't in.
+- [ ] Routing tests: a US stack takes `us` profiles under `auto` and `country`.
+- [ ] `up --dry-run` and `vramless models` golden output for a stack in us-east-1.
+
+**🟠 Live checks**
+- [ ] `up` in a US region serves the default model and answers opencode, with the fallback through a `us` profile. Spot placement scores and launches for the region are in `bench/results/spot-<region>-<date>.json`.
+- [ ] The budget tier in a US region, if its Spot placement score allows it: Phase 9B's live checks, recorded with the region.
+
+**Needs:** a G Spot quota in the chosen US region.
 
 **Cost cap:** $10.
 
@@ -951,11 +1009,33 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
+### Phase 18 — Your own OpenAI-compatible API (open to contributors)
+
+Not scheduled: left for a contributor or the maintainer once v0.1 is out (VRAMLESS.md, D19).
+
+**Goal:** a person who prefers an API they already pay for (Qwen4-Max on Alibaba Cloud, DeepSeek, Kimi on Moonshot, OpenRouter and the like) can use it as the fallback or hybrid mode's model instead of Bedrock.
+
+**Changes**
+- `internal/backend/api`: any OpenAI-compatible endpoint. It reuses the `vllm` backend's HTTP and SSE code, with normal certificate checks and the API's own key; the request's `model` becomes the provider's name and the answer's is set back; streamed requests ask for `stream_options.include_usage`; its 401 or 403 is answered with 502.
+- Config `apis.<name>`: `base_url` (HTTPS), `model`, `location` (where the provider processes requests, as the person states it), `context` and `max_output`, and optional prices with a date. A name can't be a catalog name or `off`; `fallback` and `hybrid` may name it.
+- `init` sets one up: the key, typed without echo or read from standard input, goes to SSM as `/vramless/<stack>/api/<name>/key` with the stack's tags and never into a file, a log or opencode's config; a free `GET <base_url>/models` must list the model; `init` says that this API, unlike Bedrock, sends the code to the provider under its terms, and where, and asks to confirm (`--yes` answers).
+- `X-Vramless-Backend: api` and `backend = api` in usage rows; `vramless models` lists the person's APIs under the Frontier box.
+
+**Done when**
+- [ ] API backend tests against a fake OpenAI-compatible server: a streamed chat with a tool call, the model name swapped both ways, the key sent only to its base URL, usage read, and errors mapped.
+- [ ] `init` tests: the key is only in SSM (fake); a non-HTTPS URL, a catalog name and an unlisted model are refused; the confirmation is asked, and `--yes` answers it.
+
+**🟠 Live check:** the fallback and hybrid mode answer from an API the person pays for, and its usage rows have tokens.
+
+**Cost cap:** $0 on AWS; the API's tokens are the person's.
+
+---
+
 ## Money caps
 
 | Phase | Cap |
 |---|---|
-| 0–5, 7, 17 | $0 |
+| 0–5, 7, 17, 18 | $0 |
 | 6 Terraform | $1 |
 | 8 CPU end-to-end | $5 |
 | 8B Guided setup | $2 |
@@ -964,11 +1044,12 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 | 10 Fallback + chaos | $15 |
 | 10B Hybrid | $5 |
 | 11 Cost + release | $10 |
+| 11B US regions | $10 |
 | 12 Team on ASG | $10 |
 | 13 Benchmarks | $40 |
 | 14 Baked AMI | $10 |
 | 15 Observability | $5 |
 | 16 Evals | $20 |
-| **Total** | **≈ $158** |
+| **Total** | **≈ $168** |
 
 AWS credits can cover these. A Budget alert is the backstop.
