@@ -53,18 +53,18 @@ func TestSummarizeSessions(t *testing.T) {
 		}
 	}
 	a := rep.Groups[0]
-	if a.Requests != 3 || a.Failed != 1 || a.GPURequests != 1 || a.BedrockRequests != 1 {
+	if a.Requests != 3 || a.Failed != 1 || a.GPURequests != 1 || a.FrontierRequests != 1 {
 		t.Errorf("session s-a counts: %+v", a.Totals)
 	}
 	if !a.First.Equal(t0) || !a.Last.Equal(t0.Add(2*time.Minute)) {
 		t.Errorf("session s-a spans %v to %v", a.First, a.Last)
 	}
 	// Only the Bedrock request is charged: 1M in at 1, 0.5M out at 2.
-	if a.BedrockCostUSD == nil || *a.BedrockCostUSD != 2 {
-		t.Errorf("session s-a Bedrock cost = %v, want 2", a.BedrockCostUSD)
+	if a.FrontierCostUSD == nil || *a.FrontierCostUSD != 2 {
+		t.Errorf("session s-a Bedrock cost = %v, want 2", a.FrontierCostUSD)
 	}
-	if b := rep.Groups[1]; b.BedrockCostUSD == nil || *b.BedrockCostUSD != 0 {
-		t.Errorf("a session on the GPU only costs %v on Bedrock, want 0", b.BedrockCostUSD)
+	if b := rep.Groups[1]; b.FrontierCostUSD == nil || *b.FrontierCostUSD != 0 {
+		t.Errorf("a session on the GPU only costs %v on Bedrock, want 0", b.FrontierCostUSD)
 	}
 }
 
@@ -134,13 +134,13 @@ func TestSummarizeUnknownPrices(t *testing.T) {
 	reqs, ups := fixture()
 	rep := Summarize("dev", t0, t0.Add(48*time.Hour), ByNone, Prices{Fallback: "sonnet"}, reqs, ups)
 	// There are Bedrock tokens and no price: the cost is unknown, not zero.
-	if rep.Total.BedrockCostUSD != nil || rep.TotalCostUSD != nil {
-		t.Errorf("costs with no price: Bedrock %v, total %v", rep.Total.BedrockCostUSD, rep.TotalCostUSD)
+	if rep.Total.FrontierCostUSD != nil || rep.TotalCostUSD != nil {
+		t.Errorf("costs with no price: Bedrock %v, total %v", rep.Total.FrontierCostUSD, rep.TotalCostUSD)
 	}
 	// With no Bedrock tokens, the missing price doesn't matter.
 	onGPU := Summarize("dev", t0, t0.Add(48*time.Hour), ByNone, Prices{}, reqs[1:2], nil)
-	if onGPU.Total.BedrockCostUSD == nil || *onGPU.Total.BedrockCostUSD != 0 || onGPU.TotalCostUSD == nil {
-		t.Errorf("GPU-only costs: %v, %v", onGPU.Total.BedrockCostUSD, onGPU.TotalCostUSD)
+	if onGPU.Total.FrontierCostUSD == nil || *onGPU.Total.FrontierCostUSD != 0 || onGPU.TotalCostUSD == nil {
+		t.Errorf("GPU-only costs: %v, %v", onGPU.Total.FrontierCostUSD, onGPU.TotalCostUSD)
 	}
 	// Unpriced GPU hours also leave the total unknown.
 	unpriced := Summarize("dev", t0, t0.Add(time.Hour), ByNone, testPrices, nil, []Uptime{{Start: t0}})
@@ -157,15 +157,15 @@ func TestCachedTokensCost(t *testing.T) {
 	p := Prices{Fallback: "kimi-k3.1", InPer1M: 4, OutPer1M: 20, CacheReadPer1M: 0.2, CacheWritePer1M: 5}
 	rep := Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil)
 	// 0.1M plain at 4, 0.6M read at 0.2, 0.3M written at 5, 0.1M out at 20.
-	if c := rep.Total.BedrockCostUSD; c == nil || *c != 0.4+0.12+1.5+2 {
+	if c := rep.Total.FrontierCostUSD; c == nil || *c != 0.4+0.12+1.5+2 {
 		t.Errorf("cost = %v, want 4.02", c)
 	}
-	if rep.Total.BedrockCacheReadTokens != 600_000 || rep.Total.BedrockCacheWriteTokens != 300_000 || rep.Total.FallbackReasons != nil {
+	if rep.Total.FrontierCacheReadTokens != 600_000 || rep.Total.FrontierCacheWriteTokens != 300_000 || rep.Total.FallbackReasons != nil {
 		t.Errorf("totals = %+v", rep.Total)
 	}
 	p.CacheWritePer1M = 0
 	rep = Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil)
-	if c := rep.Total.BedrockCostUSD; c == nil || *c != 0.4+0.12+1.2+2 {
+	if c := rep.Total.FrontierCostUSD; c == nil || *c != 0.4+0.12+1.2+2 {
 		t.Errorf("cost without a cache write price = %v, want 3.72", c)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/momoElbn/vramless/bench/results"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -22,7 +23,7 @@ func TestModelsListTable(t *testing.T) {
 		},
 		{ID: "small", Status: catalog.StatusCandidate, GPUProfile: "cpu", Fallback: "off"},
 	}}
-	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return c, nil }, nil, cloudEnv{})
+	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return c, nil }, nil, nil, cloudEnv{})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{"list"})
@@ -40,7 +41,7 @@ func TestModelsListTable(t *testing.T) {
 
 func TestModelsListLoadError(t *testing.T) {
 	boom := errors.New("bad catalog")
-	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return nil, boom }, nil, cloudEnv{})
+	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return nil, boom }, nil, nil, cloudEnv{})
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"list"})
@@ -73,34 +74,101 @@ func madeUpScores() (*results.Frontier, error) {
 	}, nil
 }
 
+// madeUpCoding is not Epoch's: the boxes only show it. ergo is unscored.
+func madeUpCoding() (*results.Coding, error) {
+	score := func(v float64) results.CodingScore { return results.CodingScore{Score: &v} }
+	return &results.Coding{
+		Source: "Epoch AI", Benchmark: "MirrorCode", License: "CC BY 4.0", Date: "2026-12-16", URL: "https://epoch.ai/data/benchmark_data.zip",
+		Models: map[string]results.CodingScore{"kimi-k3.1": score(40), "sonnet": score(95.5), "opus": score(90), "gpt-6-luna": score(25), "grok-4.7": score(55), "ergo": {}},
+	}, nil
+}
+
 func (h *harness) models(scores scoresLoader, args ...string) string {
 	h.t.Helper()
-	out, err := h.run(newModelsCmd(models.Load, scores, h.env), "", args...)
+	out, err := h.run(newModelsCmd(models.Load, scores, madeUpCoding, h.env), "", args...)
 	if err != nil {
 		h.t.Fatalf("models: %v\n%s", err, out)
 	}
 	return out
 }
 
-// TestModelsBoxes pins the three boxes: with scores (and a model the
-// source hasn't scored), without any score file, and without AWS.
+// TestModelsBoxes pins the boxes: through OpenRouter, the default, with
+// coding bars, cost levels and prices from OpenRouter; on Bedrock; without
+// any score file; and without AWS.
 func TestModelsBoxes(t *testing.T) {
 	h := newHarness(t)
 	h.withPrices()
+	h.env.frontier.openRouter = openrouter.Client{Site: newFakeOpenRouter(t).srv.URL}
 	golden(t, "models_scored.golden.txt", h.models(madeUpScores))
+	golden(t, "models_bedrock.golden.txt", h.models(madeUpScores, "--provider", "bedrock"))
 
 	none := func() (*results.Frontier, error) { return nil, nil }
 	out := h.models(none)
-	contains(t, out, "AA index: no score yet", "not scored")
+	contains(t, out, "AA: no score yet", "-")
+
+	// Sorted by coding: the best first, the unscored last.
+	out = h.models(madeUpScores, "--sort", "coding")
+	if i, j := strings.Index(out, "Claude Sonnet 5.5"), strings.Index(out, "Kimi K3.1 (kimi-k3.1)"); i < 0 || j < 0 || i > j {
+		t.Errorf("--sort coding doesn't put Sonnet (95.5) before Kimi K3.1 (40):\n%s", out)
+	}
+	// Sorted by cost: the cheapest first.
+	out = h.models(madeUpScores, "--sort", "cost")
+	if i, j := strings.Index(out, "GPT-6 Luna"), strings.Index(out, "Claude Opus 5.5"); i < 0 || j < 0 || i > j {
+		t.Errorf("--sort cost doesn't put GPT-6 Luna before Opus:\n%s", out)
+	}
+	if _, err := h.run(newModelsCmd(models.Load, madeUpScores, madeUpCoding, h.env), "", "--sort", "speed"); err == nil {
+		t.Error("--sort speed was taken")
+	}
+
+	// OpenRouter unreachable: no prices, said so.
+	h.env.frontier.openRouter = openrouter.Client{Site: "http://127.0.0.1:1"}
+	contains(t, h.models(madeUpScores), "No prices or cost levels: OpenRouter's prices couldn't be read now.")
 
 	h.env.aws = func(context.Context, string) (*awsx.Clients, error) { return nil, errors.New("no credentials") }
-	golden(t, "models_no_aws.golden.txt", h.models(madeUpScores))
+	golden(t, "models_no_aws.golden.txt", h.models(madeUpScores, "--provider", "bedrock"))
+}
+
+func TestCostLevelsAndBars(t *testing.T) {
+	rows := []frontierRow{{Name: "a", InPer1M: 1, OutPer1M: 1}, {Name: "b", InPer1M: 2, OutPer1M: 2}, {Name: "c", InPer1M: 3, OutPer1M: 3},
+		{Name: "d", InPer1M: 3, OutPer1M: 3}, {Name: "e"}}
+	setCostLevels(rows, costBasis{InputShare: 0.5})
+	for i, want := range []string{"low", "medium", "high", "high", ""} {
+		if rows[i].Cost != want {
+			t.Errorf("%s: %q, want %q", rows[i].Name, rows[i].Cost, want)
+		}
+	}
+	// The mix matters: input-heavy use makes cheap input the cheaper model.
+	rows = []frontierRow{{Name: "cheap-in", InPer1M: 1, OutPer1M: 20}, {Name: "cheap-out", InPer1M: 5, OutPer1M: 5}}
+	setCostLevels(rows, costBasis{InputShare: 0.95})
+	if rows[0].Cost != "low" || rows[1].Cost != "high" {
+		t.Errorf("input-heavy: %+v", rows)
+	}
+	score := func(v float64) *float64 { return &v }
+	for _, tc := range []struct {
+		s    *float64
+		utf8 bool
+		want string
+	}{
+		{score(97.8), true, "█████████▊ 97.8"},
+		{score(43.3), true, "████▍░░░░░ 43.3"}, // 34.64 eighths: 35
+		{score(0), true, "░░░░░░░░░░ 0"},
+		{score(100), true, "██████████ 100"},
+		{score(43.3), false, "####...... 43.3"},
+		{nil, true, "not scored"},
+	} {
+		if got := codingBar(tc.s, tc.utf8); got != tc.want {
+			t.Errorf("codingBar(%v, %v) = %q, want %q", tc.s, tc.utf8, got, tc.want)
+		}
+	}
+	if costMark("medium", true) != "●●○ medium" || costMark("high", false) != "high" || costMark("", true) != "-" {
+		t.Error("costMark")
+	}
 }
 
 func TestModelsJSONAndRouting(t *testing.T) {
 	h := newHarness(t)
 	h.withPrices()
-	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n    routing: country\n")
+	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n    provider: bedrock\n    routing: country\n")
 	golden(t, "models.golden.json", h.models(madeUpScores, "--json"))
 
 	var v modelsView
@@ -121,6 +189,7 @@ func TestModelsJSONAndRouting(t *testing.T) {
 // A profile whose Regions can't be read is "unknown", never "any Region".
 func TestModelsUnreadProfile(t *testing.T) {
 	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {provider: bedrock}}\n")
 	h.cloud.Errors["GetInferenceProfile"] = errors.New("ThrottlingException")
 	out := h.models(madeUpScores)
 	if strings.Contains(out, "any Region") || !strings.Contains(out, "unknown") {

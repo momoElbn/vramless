@@ -69,3 +69,66 @@ func newestFrontier(fsys fs.FS) (*Frontier, error) {
 	}
 	return &f, nil
 }
+
+// CodingPrefix starts the name of bench/frontier's coding result files:
+// frontier-coding-<YYYY-MM-DD>.json.
+const CodingPrefix = "frontier-coding-"
+
+// Coding is one bench/frontier coding result: an independent coding
+// benchmark's score for each frontier model of the catalog (VRAMLESS.md,
+// D12), on a 0–100 scale.
+type Coding struct {
+	// Source and Benchmark name who ran which benchmark, such as Epoch AI
+	// and MirrorCode; License and Citation are how the data may be reused
+	// and must be credited.
+	Source    string `json:"source"`
+	Benchmark string `json:"benchmark"`
+	License   string `json:"license"`
+	Citation  string `json:"citation"`
+	URL       string `json:"url"`
+	Date      string `json:"date"` // YYYY-MM-DD the source was read
+	// Column is the source's score column; scores are it times 100.
+	Column string `json:"column"`
+	// Models are by catalog fallback name.
+	Models map[string]CodingScore `json:"models"`
+}
+
+// CodingScore is a model's coding score, or why it has none.
+type CodingScore struct {
+	// Score is 0–100; nil when the source hasn't run the model.
+	Score *float64 `json:"score"`
+	// Version is the source's model version the score is for, such as
+	// claude-sonnet-5-5_max: the best of the settings it ran.
+	Version string `json:"version,omitempty"`
+}
+
+// NewestCoding returns the newest committed coding result, or nil when none
+// is committed yet.
+func NewestCoding() (*Coding, error) {
+	return newestCoding(files)
+}
+
+func newestCoding(fsys fs.FS) (*Coding, error) {
+	names, err := fs.Glob(fsys, CodingPrefix+"*.json")
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	newest := slices.Max(names)
+	data, err := fs.ReadFile(fsys, newest)
+	if err != nil {
+		return nil, err
+	}
+	var c Coding
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", newest, err)
+	}
+	if want := strings.TrimSuffix(strings.TrimPrefix(path.Base(newest), CodingPrefix), ".json"); c.Date != want {
+		return nil, fmt.Errorf("%s: date %q, want %q as its name says", newest, c.Date, want)
+	}
+	for name, s := range c.Models {
+		if s.Score != nil && (*s.Score < 0 || *s.Score > 100) {
+			return nil, fmt.Errorf("%s: %s scores %v, outside 0–100", newest, name, *s.Score)
+		}
+	}
+	return &c, nil
+}

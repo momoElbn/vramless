@@ -111,7 +111,7 @@ billed, and changes nothing in AWS.`,
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
-	f.StringVar(&o.fallback, "fallback", "", "frontier model on Bedrock that answers while the GPU is off (see `vramless models`), or off")
+	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
 	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
 	f.BoolVar(&o.chaos, "chaos", false, "add the FIS experiment that interrupts the GPU's Spot instance, to test the fallback; an up without it removes it")
@@ -132,10 +132,12 @@ type deployment struct {
 	configChanged bool
 	// contextOverride is set when VRAMLESS_CONTEXT chose the context.
 	contextOverride bool
-	// frontier and route are the stack's frontier model and the inference
-	// profile its routing picks; unset with the fallback off.
+	// frontier is the stack's frontier model; route is the inference profile
+	// its routing picks on Bedrock; via names where it runs (Bedrock,
+	// OpenRouter or your API <name>). Unset with the fallback off.
 	frontier catalog.Fallback
 	route    catalog.Route
+	via      string
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
@@ -203,8 +205,21 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
 	}
 	if d.stack.Fallback != config.FallbackOff {
-		if d.frontier, d.route, err = frontierRoute(d.catalog, d.stack); err != nil {
-			return d, err
+		a, isAPI := d.cfg.APIs[d.stack.Fallback]
+		switch {
+		case isAPI:
+			d.frontier, d.via = catalog.Fallback{Name: a.Model}, "your API "+d.stack.Fallback
+		case d.stack.Provider == config.ProviderOpenRouter:
+			fb, ok := d.catalog.Fallbacks[d.stack.Fallback]
+			if !ok || !fb.OnOpenRouter() {
+				return d, fmt.Errorf("fallback %q isn't offered through OpenRouter: use %s, an API of yours, or off", d.stack.Fallback, strings.Join(d.catalog.OnOpenRouter(), ", "))
+			}
+			d.frontier, d.via = fb, "OpenRouter"
+		default:
+			if d.frontier, d.route, err = frontierRoute(d.catalog, d.stack); err != nil {
+				return d, err
+			}
+			d.via = "Bedrock"
 		}
 	}
 	if v := env.getenv(envContext); v != "" {
@@ -366,11 +381,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	if d.stack.Fallback != config.FallbackOff {
-		frontierStatement(ctx, u, clients, d.stack.Fallback, d.frontier, d.route)
-		if q := awsx.BedrockQuotaCheck(ctx, clients, d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
-			q.Warning = true // the GPU still works; the fallback's requests would fail
-			showChecks(u, []awsx.Check{q})
-		}
+		frontierCheck(ctx, u, clients, d)
 	}
 	switch {
 	case d.model.ID == budgetModel:
@@ -985,7 +996,7 @@ func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 		return err
 	}
 	u.Donef(say("Instance starting · %s answers until the model is ready",
-		"The instance is starting; %s on Bedrock answers until the model is ready (`vramless status` follows it)."), d.frontier.Name)
+		"The instance is starting; %s through %s answers until the model is ready (`vramless status` follows it)."), d.frontier.Name, d.via)
 	return nil
 }
 
@@ -1143,4 +1154,31 @@ func gatewayStack(ctx context.Context, baseURL string) (string, error) {
 		return "", err
 	}
 	return body.Stack, nil
+}
+
+// frontierCheck says where the frontier model's requests go, and warns when
+// they would fail: a Bedrock quota of 0, or a provider key that isn't in
+// SSM. The GPU works either way.
+func frontierCheck(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deployment) {
+	switch d.via {
+	case "Bedrock":
+		frontierStatement(ctx, u, clients, d.stack.Fallback, d.frontier, d.route)
+		if q := awsx.BedrockQuotaCheck(ctx, clients, d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
+			q.Warning = true // the GPU still works; the fallback's requests would fail
+			showChecks(u, []awsx.Check{q})
+		}
+		return
+	case "OpenRouter":
+		u.Notef("Frontier model: %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data.", d.frontier.Name, d.stack.Fallback)
+		param := awsx.OpenRouterKeyParam(d.name)
+		if _, err := awsx.ReadSecret(ctx, clients.SSM, param); err != nil {
+			showChecks(u, []awsx.Check{{Name: "OpenRouter", Problem: "the stack has no OpenRouter key, so its requests would fail", Fix: "vramless init", Warning: true}})
+		}
+	default:
+		api := d.cfg.APIs[d.stack.Fallback]
+		u.Notef("Frontier model: %s through %s (%s), which runs requests in %s.", api.Model, d.via, api.BaseURL, api.Location)
+		if _, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(d.name, d.stack.Fallback)); err != nil {
+			showChecks(u, []awsx.Check{{Name: "Your API", Problem: "its key isn't in SSM, so its requests would fail", Fix: "vramless init", Warning: true}})
+		}
+	}
 }

@@ -58,6 +58,10 @@ type cloudEnv struct {
 	// prompter asks the questions; the line prompter when nil.
 	prompter func(in io.Reader, out io.Writer) ui.Prompter
 
+	// frontier is what init's frontier questions reach: the browser,
+	// OpenRouter, the person's own API.
+	frontier frontierEnv
+
 	// agentPort and timing are changed by tests; zero means the defaults.
 	agentPort int
 	timing    timing
@@ -86,6 +90,7 @@ func realCloudEnv() cloudEnv {
 		prompter: func(in io.Reader, out io.Writer) ui.Prompter {
 			return ui.NewPrompter(in, out, os.Getenv)
 		},
+		frontier: realFrontierEnv(runtime.GOOS, os.Getenv),
 	}
 }
 

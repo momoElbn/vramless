@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,12 +17,13 @@ import (
 
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 )
 
 // defaultSince is how far back `vramless cost` looks without --since.
 const defaultSince = "7d"
 
-func newCostCmd(load catalogLoader, now func() time.Time) *cobra.Command {
+func newCostCmd(load catalogLoader, now func() time.Time, or openrouter.Client) *cobra.Command {
 	var since, by string
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -30,10 +32,12 @@ func newCostCmd(load catalogLoader, now func() time.Time) *cobra.Command {
 		Long: `Show what the current stack (VRAMLESS_STACK, "dev" by default) cost over the
 last --since (7d by default; Go durations such as 36h also work).
 
-Bedrock cost is the tokens the fallback answered, at the prices in the model
-catalog. A price the catalog doesn't have yet leaves the cost "unknown"
-instead of showing zero. Cached tokens aren't metered separately: every
-prompt token is charged at the input price.
+Frontier cost is the tokens the fallback answered, at its prices: on Bedrock
+the model catalog's; on OpenRouter the median price of the zero-retention
+providers that serve it, read from OpenRouter now (an estimate: OpenRouter
+picks the provider per request, and ` + "`vramless status`" + ` shows what the key
+really spent). A price that isn't known, such as your own API's, leaves the
+cost "unknown" instead of showing zero.
 
 GPU cost is the instances' running time from the usage database, at the Spot
 price recorded with each one. It is shown for the whole span, not per group:
@@ -66,7 +70,7 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 			if err != nil {
 				return err
 			}
-			prices, err := fallbackPrices(load, stack)
+			prices, err := fallbackPrices(cmd.Context(), load, cfg, stack, or)
 			if err != nil {
 				return err
 			}
@@ -139,10 +143,13 @@ func parseSince(s string) (time.Duration, error) {
 // fallbackPrices returns the catalog's prices for the stack's frontier
 // model, through the inference profile its routing picks. A stack with no
 // fallback has no prices, and nothing to charge them to.
-func fallbackPrices(load catalogLoader, stack config.Stack) (meter.Prices, error) {
+func fallbackPrices(ctx context.Context, load catalogLoader, cfg *config.Config, stack config.Stack, or openrouter.Client) (meter.Prices, error) {
 	name := stack.Fallback
 	if name == "" || name == config.FallbackOff {
 		return meter.Prices{}, nil
+	}
+	if _, ok := cfg.APIs[name]; ok {
+		return meter.Prices{Fallback: name, Profile: "your API"}, nil // its prices aren't known here
 	}
 	c, err := load()
 	if err != nil {
@@ -151,6 +158,17 @@ func fallbackPrices(load catalogLoader, stack config.Stack) (meter.Prices, error
 	fb, ok := c.Fallbacks[name]
 	if !ok {
 		return meter.Prices{}, fmt.Errorf("the stack's fallback %q is not in the catalog", name)
+	}
+	if stack.Provider == config.ProviderOpenRouter {
+		eps, err := or.ZDREndpoints(ctx)
+		if err != nil {
+			return meter.Prices{Fallback: name, Profile: "OpenRouter"}, nil //nolint:nilerr // unreachable: the report says the cost is unknown
+		}
+		p, ok := openrouter.TypicalPrices(eps, fb.OpenRouter)
+		if !ok {
+			return meter.Prices{Fallback: name, Profile: "OpenRouter"}, nil
+		}
+		return meter.Prices{Fallback: name, Profile: "OpenRouter", InPer1M: p.In, OutPer1M: p.Out, CacheReadPer1M: p.CacheRead}, nil
 	}
 	route, err := fb.Route(stack.Region, stack.Routing)
 	if err != nil {
@@ -166,14 +184,14 @@ func writeCost(w io.Writer, rep meter.Report) error {
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	row := func(key string, t meter.Totals) {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.BedrockRequests,
-			t.PromptTokens, t.CompletionTokens, money(t.BedrockCostUSD))
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.FrontierRequests,
+			t.PromptTokens, t.CompletionTokens, money(t.FrontierCostUSD))
 	}
 	label := "GROUP"
 	if rep.By != meter.ByNone {
 		label = strings.ToUpper(string(rep.By))
 	}
-	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tBEDROCK\tPROMPT TOK\tCOMPLETION TOK\tBEDROCK COST\t\n", label)
+	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tFRONTIER\tPROMPT TOK\tCOMPLETION TOK\tFRONTIER COST\t\n", label)
 	for _, g := range rep.Groups {
 		row(g.Key, g.Totals)
 	}
@@ -185,11 +203,18 @@ func writeCost(w io.Writer, rep meter.Report) error {
 	fmt.Fprintln(w)
 	switch {
 	case rep.Prices.Fallback == "":
-		fmt.Fprintln(w, "Bedrock: the stack has no fallback.")
+		fmt.Fprintln(w, "Frontier: the stack has no fallback.")
+	case rep.Prices.Profile == "your API":
+		fmt.Fprintf(w, "Frontier: Vramless doesn't know your API's prices, so token costs are unknown; your provider's bill has them.\n")
+	case !rep.Prices.Known() && rep.Prices.Profile == "OpenRouter":
+		fmt.Fprintf(w, "Frontier: OpenRouter's prices for %s couldn't be read, so token costs are unknown; `vramless status` shows what the key spent.\n", rep.Prices.Fallback)
 	case !rep.Prices.Known():
-		fmt.Fprintf(w, "Bedrock: the catalog has no price for %s yet, so token costs are unknown.\n", rep.Prices.Fallback)
+		fmt.Fprintf(w, "Frontier: the catalog has no price for %s yet, so token costs are unknown.\n", rep.Prices.Fallback)
+	case rep.Prices.Profile == "OpenRouter":
+		fmt.Fprintf(w, "Frontier: %s on OpenRouter at %s in and %s out per 1M tokens, the median of its zero-retention providers now (an estimate; `vramless status` shows what the key spent).\n",
+			rep.Prices.Fallback, money(&rep.Prices.InPer1M), money(&rep.Prices.OutPer1M))
 	default:
-		fmt.Fprintf(w, "Bedrock: %s at %s in and %s out per 1M tokens.\n", rep.Prices.Fallback,
+		fmt.Fprintf(w, "Frontier: %s on Bedrock at %s in and %s out per 1M tokens.\n", rep.Prices.Fallback,
 			money(&rep.Prices.InPer1M), money(&rep.Prices.OutPer1M))
 	}
 	if rep.GPU.Hours == 0 {

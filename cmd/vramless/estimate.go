@@ -153,8 +153,11 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 		if d.stack.ColdPolicy != config.ColdFallback {
 			when = "When the GPU is busy or fails (cold_policy: " + string(d.stack.ColdPolicy) + ")"
 		}
-		line := fmt.Sprintf("%s, %s answers on Bedrock, per token", when, d.frontier.Name)
-		if p := d.route.Prices; p.Known() {
+		line := fmt.Sprintf("%s, %s answers through %s, per token", when, d.frontier.Name, d.via)
+		if d.via == "OpenRouter" {
+			line += " (`vramless models` shows its cost level; `vramless status` what the key spent)"
+		}
+		if p := d.route.Prices; d.via == "Bedrock" && p.Known() {
 			line += fmt.Sprintf(": $%s in, $%s out per 1M (catalog, %s)", perMillion(p.In), perMillion(p.Out), d.frontier.PriceDate)
 		}
 		lines = append(lines, line+".")

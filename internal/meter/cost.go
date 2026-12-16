@@ -66,22 +66,25 @@ type Totals struct {
 	Requests         int `json:"requests"`
 	Failed           int `json:"failed"` // status 400 and above
 	GPURequests      int `json:"gpu_requests"`
-	BedrockRequests  int `json:"bedrock_requests"`
+	FrontierRequests int `json:"frontier_requests"`
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 
-	BedrockPromptTokens     int `json:"bedrock_prompt_tokens"`
-	BedrockCompletionTokens int `json:"bedrock_completion_tokens"`
-	// BedrockCacheReadTokens and BedrockCacheWriteTokens are the part of
-	// BedrockPromptTokens read from and written to the prompt cache.
-	BedrockCacheReadTokens  int `json:"bedrock_cache_read_tokens"`
-	BedrockCacheWriteTokens int `json:"bedrock_cache_write_tokens"`
-	// FallbackReasons count the Bedrock requests by why the GPU didn't
-	// answer them.
+	FrontierPromptTokens     int `json:"frontier_prompt_tokens"`
+	FrontierCompletionTokens int `json:"frontier_completion_tokens"`
+	// FrontierCacheReadTokens and FrontierCacheWriteTokens are the part of
+	// FrontierPromptTokens read from and written to the prompt cache.
+	FrontierCacheReadTokens  int `json:"frontier_cache_read_tokens"`
+	FrontierCacheWriteTokens int `json:"frontier_cache_write_tokens"`
+	// FallbackReasons count the frontier model's requests by why the GPU
+	// didn't answer them.
 	FallbackReasons map[string]int `json:"fallback_reasons,omitempty"`
-	// BedrockCostUSD is nil when there are Bedrock tokens and the catalog
+	// FallbackRefusals count the requests the frontier model refused, so
+	// that they waited for the GPU, by cause.
+	FallbackRefusals map[string]int `json:"fallback_refusals,omitempty"`
+	// FrontierCostUSD is nil when there are Bedrock tokens and the catalog
 	// has no price for them.
-	BedrockCostUSD *float64 `json:"bedrock_cost_usd"`
+	FrontierCostUSD *float64 `json:"frontier_cost_usd"`
 }
 
 func (t *Totals) add(r Request) {
@@ -91,15 +94,21 @@ func (t *Totals) add(r Request) {
 	}
 	t.PromptTokens += r.PromptTokens
 	t.CompletionTokens += r.CompletionTokens
+	if r.FallbackRefused != "" {
+		if t.FallbackRefusals == nil {
+			t.FallbackRefusals = map[string]int{}
+		}
+		t.FallbackRefusals[r.FallbackRefused]++
+	}
 	switch r.Backend {
 	case BackendGPU:
 		t.GPURequests++
-	case BackendBedrock:
-		t.BedrockRequests++
-		t.BedrockPromptTokens += r.PromptTokens
-		t.BedrockCompletionTokens += r.CompletionTokens
-		t.BedrockCacheReadTokens += r.CacheReadTokens
-		t.BedrockCacheWriteTokens += r.CacheWriteTokens
+	case BackendBedrock, BackendOpenRouter, BackendAPI:
+		t.FrontierRequests++
+		t.FrontierPromptTokens += r.PromptTokens
+		t.FrontierCompletionTokens += r.CompletionTokens
+		t.FrontierCacheReadTokens += r.CacheReadTokens
+		t.FrontierCacheWriteTokens += r.CacheWriteTokens
 		if r.FallbackReason != "" {
 			if t.FallbackReasons == nil {
 				t.FallbackReasons = map[string]int{}
@@ -110,17 +119,17 @@ func (t *Totals) add(r Request) {
 }
 
 func (t *Totals) price(p Prices) {
-	if t.BedrockPromptTokens == 0 && t.BedrockCompletionTokens == 0 {
+	if t.FrontierPromptTokens == 0 && t.FrontierCompletionTokens == 0 {
 		zero := 0.0
-		t.BedrockCostUSD = &zero
+		t.FrontierCostUSD = &zero
 		return
 	}
 	if !p.Known() {
-		t.BedrockCostUSD = nil
+		t.FrontierCostUSD = nil
 		return
 	}
-	c := round6(p.cost(t.BedrockPromptTokens, t.BedrockCompletionTokens, t.BedrockCacheReadTokens, t.BedrockCacheWriteTokens))
-	t.BedrockCostUSD = &c
+	c := round6(p.cost(t.FrontierPromptTokens, t.FrontierCompletionTokens, t.FrontierCacheReadTokens, t.FrontierCacheWriteTokens))
+	t.FrontierCostUSD = &c
 }
 
 // Group is the requests of one session, day or model.
@@ -221,8 +230,8 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 	rep.GPU.CostUSD = round6(rep.GPU.CostUSD)
 	rep.GPU.UnpricedHours = round6(rep.GPU.UnpricedHours)
 
-	if rep.Total.BedrockCostUSD != nil && rep.GPU.UnpricedHours == 0 {
-		t := round6(*rep.Total.BedrockCostUSD + rep.GPU.CostUSD)
+	if rep.Total.FrontierCostUSD != nil && rep.GPU.UnpricedHours == 0 {
+		t := round6(*rep.Total.FrontierCostUSD + rep.GPU.CostUSD)
 		rep.TotalCostUSD = &t
 	}
 	return rep

@@ -216,3 +216,41 @@ func TestRoute(t *testing.T) {
 		t.Errorf("an unknown routing: got %v, want a routing error", err)
 	}
 }
+
+func TestFallbackProviders(t *testing.T) {
+	bedrock := Fallback{Name: "B", BedrockModelID: "maker.b", Endpoint: EndpointConverse, Context: 1000,
+		Profiles: map[Geo]string{GeoGlobal: "global.maker.b"}}
+	for _, tc := range []struct {
+		name    string
+		f       Fallback
+		wantErr string
+	}{
+		{"openrouter only", Fallback{Name: "O", OpenRouter: "maker/o", OpenRouterChecked: "2026-12-16", Context: 1000}, ""},
+		{"bedrock only", bedrock, ""},
+		{"both", func() Fallback { f := bedrock; f.OpenRouter, f.OpenRouterChecked = "maker/b", "2026-12-16"; return f }(), ""},
+		{"neither", Fallback{Name: "N", Context: 1000}, "give openrouter, bedrock_model_id, or both"},
+		{"bad id", Fallback{Name: "O", OpenRouter: "Maker O", OpenRouterChecked: "2026-12-16", Context: 1000}, "want OpenRouter's"},
+		{"no date", Fallback{Name: "O", OpenRouter: "maker/o", Context: 1000}, "openrouter_checked"},
+		{"date alone", Fallback{Name: "O", OpenRouterChecked: "2026-12-16", BedrockModelID: "maker.o", Endpoint: EndpointConverse,
+			Context: 1000, Profiles: map[Geo]string{GeoUS: "us.maker.o"}}, "openrouter_checked without openrouter"},
+		{"bedrock fields without bedrock", Fallback{Name: "O", OpenRouter: "maker/o", OpenRouterChecked: "2026-12-16", Context: 1000,
+			Profiles: map[Geo]string{GeoUS: "us.maker.o"}}, "they need bedrock_model_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := errors.Join(tc.f.validate("m")...)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("validate: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("validate = %v, want an error with %q", err, tc.wantErr)
+			}
+		})
+	}
+	c := &Catalog{Fallbacks: map[string]Fallback{"b": bedrock, "o": {OpenRouter: "maker/o"}}}
+	if got := c.OnOpenRouter(); !reflect.DeepEqual(got, []string{"o"}) {
+		t.Errorf("OnOpenRouter = %q, want [o]", got)
+	}
+	if !bedrock.OnBedrock() || bedrock.OnOpenRouter() {
+		t.Error("a Bedrock-only model reports the wrong providers")
+	}
+}

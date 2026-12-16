@@ -199,17 +199,28 @@ func (m Model) FallbackName() string {
 	return m.Fallback
 }
 
-// Fallback is a frontier model on Bedrock (VRAMLESS.md, D19): it answers
-// while the GPU is cold, draining or full, and in hybrid mode.
+// Fallback is a frontier model (VRAMLESS.md, D20): it answers while the GPU
+// is cold, draining or full, and in hybrid mode. It is reached through
+// OpenRouter (its OpenRouter ID) or Bedrock (its Bedrock fields), whichever
+// the stack's provider is.
 type Fallback struct {
-	Name           string    `yaml:"name"` // as people know it, such as "Kimi K3.1"
-	BedrockModelID string    `yaml:"bedrock_model_id"`
+	Name string `yaml:"name"` // as people know it, such as "Kimi K3.1"
+	// OpenRouter is OpenRouter's ID for the model, such as
+	// moonshotai/kimi-k3.1-pro, when OpenRouter serves it through a
+	// zero-retention provider with tool calls (checked on OpenRouterChecked,
+	// against its list of zero-retention endpoints). Empty: not offered
+	// through OpenRouter.
+	OpenRouter        string `yaml:"openrouter,omitempty"`
+	OpenRouterChecked string `yaml:"openrouter_checked,omitempty"` // YYYY-MM-DD
+	// BedrockModelID and the fields after it are for Bedrock. Empty: not
+	// offered through Bedrock.
+	BedrockModelID string    `yaml:"bedrock_model_id,omitempty"`
 	OpenWeights    bool      `yaml:"open_weights,omitempty"`
 	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
-	Endpoint       Endpoint  `yaml:"endpoint"`
+	Endpoint       Endpoint  `yaml:"endpoint,omitempty"`
 	Retention      Retention `yaml:"retention,omitempty"`
 	// Profiles are the system-defined inference profile IDs by Geo.
-	Profiles map[Geo]string `yaml:"profiles"`
+	Profiles map[Geo]string `yaml:"profiles,omitempty"`
 	// Quotas are the Service Quotas codes of the model's tokens-per-minute
 	// quotas in Bedrock: QuotaGeo for its ca and us profiles, QuotaGlobal
 	// for its global one.
@@ -236,6 +247,12 @@ type Prices struct {
 
 // Known reports whether the input and output prices are set.
 func (p Prices) Known() bool { return p.In > 0 && p.Out > 0 }
+
+// OnBedrock reports whether the model is offered through Bedrock.
+func (f Fallback) OnBedrock() bool { return f.BedrockModelID != "" }
+
+// OnOpenRouter reports whether the model is offered through OpenRouter.
+func (f Fallback) OnOpenRouter() bool { return f.OpenRouter != "" }
 
 // Family is the model's maker as its Bedrock model ID names it, such as
 // anthropic or moonshotai. The Converse adapter's rules differ by family.
@@ -303,6 +320,18 @@ func (c *Catalog) DefaultFallback() string {
 		}
 	}
 	return ""
+}
+
+// OnOpenRouter returns, sorted, the names of the fallbacks offered through
+// OpenRouter.
+func (c *Catalog) OnOpenRouter() []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].OnOpenRouter() {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // HasProfile returns, sorted, the names of the fallbacks with a profile for

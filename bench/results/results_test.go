@@ -31,3 +31,28 @@ func TestCommittedFrontier(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNewestCoding(t *testing.T) {
+	fsys := fstest.MapFS{
+		"frontier-coding-2026-12-01.json": {Data: []byte(`{"date":"2026-12-01","models":{}}`)},
+		"frontier-coding-2026-12-16.json": {Data: []byte(`{"source":"Epoch AI","date":"2026-12-16","models":{"sonnet":{"score":97.8,"version":"claude-sonnet-5-5_max"},"ergo":{"score":null}}}`)},
+	}
+	c, err := newestCoding(fsys)
+	if err != nil || c == nil || c.Date != "2026-12-16" || *c.Models["sonnet"].Score != 97.8 || c.Models["ergo"].Score != nil {
+		t.Fatalf("newestCoding = %+v, %v", c, err)
+	}
+	for name, body := range map[string]string{
+		"frontier-coding-2026-12-17.json": `{"date":"2026-12-01","models":{}}`,
+		"frontier-coding-2026-12-18.json": `{"date":"2026-12-18","models":{"x":{"score":143}}}`,
+	} {
+		if _, err := newestCoding(fstest.MapFS{name: {Data: []byte(body)}}); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if c, err := newestCoding(fstest.MapFS{}); c != nil || err != nil {
+		t.Errorf("no file: %v, %v", c, err)
+	}
+	if _, err := NewestCoding(); err != nil {
+		t.Errorf("the committed coding result: %v", err)
+	}
+}

@@ -643,10 +643,17 @@ func (c *Cloud) PutParameter(ctx context.Context, in *ssm.PutParameterInput, _ .
 	if err != nil {
 		return nil, err
 	}
+	if aws.ToBool(in.Overwrite) && len(in.Tags) > 0 { // as AWS: tags only on a new parameter
+		return nil, apiError("ValidationException", "Invalid request: tags and overwrite can't be used together")
+	}
 	if _, ok := c.Params[name]; ok && !aws.ToBool(in.Overwrite) {
 		return nil, apiError("ParameterAlreadyExists", "%s exists", name)
 	}
+	_, existed := c.Params[name]
 	c.Params[name], c.ParamTypes[name] = aws.ToString(in.Value), string(in.Type)
+	if existed && aws.ToBool(in.Overwrite) {
+		return &ssm.PutParameterOutput{}, nil // the tags stay
+	}
 	tags := map[string]string{}
 	for _, t := range in.Tags {
 		tags[aws.ToString(t.Key)] = aws.ToString(t.Value)

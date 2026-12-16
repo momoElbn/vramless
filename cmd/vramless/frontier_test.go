@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -15,7 +16,7 @@ import (
 
 func stackWith(fallback string, routing catalog.Routing) config.Stack {
 	s := config.Defaults()
-	s.Fallback, s.Routing = fallback, routing
+	s.Fallback, s.Routing, s.Provider = fallback, routing, config.ProviderBedrock
 	return s
 }
 
@@ -77,16 +78,38 @@ func TestFrontierOptions(t *testing.T) {
 	}
 }
 
-// serve's fallback is the Bedrock backend on the route's profile.
+// serve's fallback is the provider's backend: Bedrock on the route's
+// profile, OpenRouter with the key in SSM, or the person's own API.
 func TestFrontierBackend(t *testing.T) {
+	ctx := context.Background()
 	cloud := awsfake.New("ca-central-1")
 	logger := slog.New(slog.DiscardHandler)
-	b, err := frontierBackend(models.Load, stackWith("kimi-k3.1", catalog.RoutingAuto), cloud.Clients(), logger)
-	if err != nil || b == nil {
-		t.Fatalf("backend = %v, %v", b, err)
+	cfg := &config.Config{APIs: map[string]config.API{"my-qwen": {BaseURL: "https://api.example.com/v1", Model: "qwen4-max", Location: "Singapore"}}}
+	b, name, err := frontierBackend(ctx, models.Load, cfg, "dev", stackWith("kimi-k3.1", catalog.RoutingAuto), cloud.Clients(), logger)
+	if err != nil || b == nil || name != "bedrock" {
+		t.Fatalf("bedrock: backend = %v, %s, %v", b, name, err)
 	}
-	if _, err := frontierBackend(models.Load, stackWith("kimi-k3.1", catalog.RoutingCountry), cloud.Clients(), logger); err == nil {
+	if _, _, err := frontierBackend(ctx, models.Load, cfg, "dev", stackWith("kimi-k3.1", catalog.RoutingCountry), cloud.Clients(), logger); err == nil {
 		t.Error("a fallback the routing can't reach was built")
+	}
+
+	or := stackWith("kimi-k3.1", catalog.RoutingAuto)
+	or.Provider = config.ProviderOpenRouter
+	if _, _, err := frontierBackend(ctx, models.Load, cfg, "dev", or, cloud.Clients(), logger); err == nil || !strings.Contains(err.Error(), "vramless init") {
+		t.Errorf("openrouter without a key: %v, want a pointer to init", err)
+	}
+	cloud.Params[awsx.OpenRouterKeyParam("dev")] = "sk-or-v1-test"
+	if b, name, err := frontierBackend(ctx, models.Load, cfg, "dev", or, cloud.Clients(), logger); err != nil || b == nil || name != "openrouter" {
+		t.Errorf("openrouter: %v, %s, %v", b, name, err)
+	}
+
+	own := stackWith("my-qwen", catalog.RoutingAuto)
+	if _, _, err := frontierBackend(ctx, models.Load, cfg, "dev", own, cloud.Clients(), logger); err == nil {
+		t.Error("an API without its key was built")
+	}
+	cloud.Params[awsx.ProviderAPIKeyParam("dev", "my-qwen")] = "sk-test"
+	if b, name, err := frontierBackend(ctx, models.Load, cfg, "dev", own, cloud.Clients(), logger); err != nil || b == nil || name != "api" {
+		t.Errorf("own API: %v, %s, %v", b, name, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -428,5 +429,22 @@ func TestNoteKeepsBlankLinesBlank(t *testing.T) {
 	New(&out, Env{Terminal: true, UTF8: true, Width: 80}).Notef("\nDry run: nothing was created.")
 	if got := out.String(); got != "\n  Dry run: nothing was created.\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestLinePrompterSecret(t *testing.T) {
+	var out strings.Builder
+	p := NewLinePrompter(strings.NewReader("\n sk-123 \n"), &out)
+	got, err := p.Secret(context.Background(), "Key", func(s string) error {
+		if s == "" {
+			return errors.New("paste the key")
+		}
+		return nil
+	})
+	if err != nil || got != "sk-123" {
+		t.Fatalf("Secret = %q, %v", got, err)
+	}
+	if !strings.Contains(out.String(), "Key: ") || !strings.Contains(out.String(), "paste the key") || strings.Contains(out.String(), "sk-123") {
+		t.Errorf("output %q: want the question twice, the error, and never the key", out.String())
 	}
 }

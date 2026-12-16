@@ -13,14 +13,14 @@
     "requests": 7,
     "failed": 2,
     "gpu_requests": 3,
-    "bedrock_requests": 2,
+    "frontier_requests": 2,
     "prompt_tokens": 1257100,
     "completion_tokens": 601010,
-    "bedrock_prompt_tokens": 1250000,
-    "bedrock_completion_tokens": 600000,
-    "bedrock_cache_read_tokens": 0,
-    "bedrock_cache_write_tokens": 0,
-    "bedrock_cost_usd": 2.45
+    "frontier_prompt_tokens": 1250000,
+    "frontier_completion_tokens": 600000,
+    "frontier_cache_read_tokens": 0,
+    "frontier_cache_write_tokens": 0,
+    "frontier_cost_usd": 2.45
   },
   "gpu": {
     "hours": 27,

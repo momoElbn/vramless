@@ -187,7 +187,43 @@ func (f Fallback) validate(name string) []error {
 	if f.Name == "" {
 		add("name is missing")
 	}
-	if f.BedrockModelID == "" || !strings.Contains(f.BedrockModelID, ".") {
+	if f.OpenRouter != "" {
+		if !openRouterRE.MatchString(f.OpenRouter) {
+			add("openrouter %q: want OpenRouter's <maker>/<model> ID", f.OpenRouter)
+		}
+		if _, err := time.Parse(time.DateOnly, f.OpenRouterChecked); err != nil {
+			add("openrouter_checked %q: the date OpenRouter's zero-retention list was checked, as YYYY-MM-DD", f.OpenRouterChecked)
+		}
+	} else if f.OpenRouterChecked != "" {
+		add("openrouter_checked without openrouter")
+	}
+	if !f.OnBedrock() {
+		if f.OpenRouter == "" {
+			add("give openrouter, bedrock_model_id, or both")
+		}
+		if len(f.Profiles) > 0 || len(f.Quotas) > 0 || len(f.Prices) > 0 || f.Endpoint != "" {
+			add("profiles, quotas, prices and endpoint are Bedrock's: they need bedrock_model_id")
+		}
+	} else {
+		errs = append(errs, f.validateBedrock(name)...)
+	}
+	if f.Context <= 0 {
+		add("context must be positive")
+	}
+	if f.MaxOutput < 0 || f.MaxOutput > f.Context {
+		add("max_output must be at most context (0 when the model card states none)")
+	}
+
+	return errs
+}
+
+// validateBedrock checks the fields a model reached through Bedrock needs.
+func (f Fallback) validateBedrock(name string) []error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("fallback %q: "+format, append([]any{name}, args...)...))
+	}
+	if !strings.Contains(f.BedrockModelID, ".") {
 		add("bedrock_model_id %q: want <maker>.<model>", f.BedrockModelID)
 	}
 	if len(f.Profiles) == 0 {
@@ -213,18 +249,6 @@ func (f Fallback) validate(name string) []error {
 	if f.Endpoint != EndpointConverse {
 		add("endpoint %q: want converse", f.Endpoint)
 	}
-	switch f.Retention {
-	case "", RetentionZero, RetentionRequired:
-	default:
-		add("retention %q: want zero, required or nothing", f.Retention)
-	}
-	if f.Context <= 0 {
-		add("context must be positive")
-	}
-	if f.MaxOutput < 0 || f.MaxOutput > f.Context {
-		add("max_output must be at most context (0 when the model card states none)")
-	}
-
 	for _, g := range slices.Sorted(maps.Keys(f.Prices)) {
 		p := f.Prices[g]
 		if f.Profiles[g] == "" {
@@ -251,6 +275,7 @@ func validGeo(g Geo) bool {
 
 var (
 	quotaCodeRE    = regexp.MustCompile(`^L-[0-9A-F]{8}$`)
+	openRouterRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
 	nameRE         = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 	hfRepoRE       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	revisionRE     = regexp.MustCompile(`^[0-9a-f]{40}$`)

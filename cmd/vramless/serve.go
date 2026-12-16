@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -20,10 +21,12 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/bedrock"
+	"github.com/momoElbn/vramless/internal/backend/openai"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/router"
 	"github.com/momoElbn/vramless/internal/telemetry"
 	"github.com/momoElbn/vramless/internal/version"
@@ -109,6 +112,9 @@ request.`,
 				gpu      *asg.Source
 				clients  *awsx.Clients
 				frontier backend.Backend // nil: no fallback
+				// frontierName is the frontier backend's name: bedrock,
+				// openrouter or api.
+				frontierName string
 			)
 			if local {
 				if b, err = vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256}); err != nil {
@@ -153,7 +159,7 @@ request.`,
 				}
 				b, states = gpu.Backend(key), gpu
 				if stack.Fallback != config.FallbackOff {
-					if frontier, err = frontierBackend(load, stack, clients, logger); err != nil {
+					if frontier, frontierName, err = frontierBackend(cmd.Context(), load, cfg, stackName, stack, clients, logger); err != nil {
 						return err
 					}
 				}
@@ -172,6 +178,8 @@ request.`,
 			rt, err := router.New(router.Config{
 				GPU:            b,
 				Fallback:       frontier,
+				FallbackName:   frontierName,
+				Classify:       openrouter.Refusal,
 				States:         states,
 				Models:         modelNames(model),
 				ColdPolicy:     stack.ColdPolicy,
@@ -304,21 +312,55 @@ func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, logger *slo
 	return nil
 }
 
-// frontierBackend is the stack's frontier model on Bedrock, through the
-// inference profile its routing picks.
-func frontierBackend(load catalogLoader, stack config.Stack, clients *awsx.Clients, logger *slog.Logger) (backend.Backend, error) {
+// frontierBackend is the stack's frontier model: the person's own API
+// when the fallback names one, else the catalog's model through the stack's
+// provider (OpenRouter, or Bedrock through the inference profile its
+// routing picks). It returns the backend's name for the router.
+func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
+	clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
+	if a, ok := cfg.APIs[stack.Fallback]; ok {
+		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(stackName, stack.Fallback))
+		if err != nil {
+			return nil, "", fmt.Errorf("the key of API %s: %w; run `vramless init` to store it again", stack.Fallback, err)
+		}
+		b, err := openai.New(openai.Config{BaseURL: a.BaseURL, APIKey: key, Model: a.Model})
+		if err != nil {
+			return nil, "", err
+		}
+		logger.Info("fallback", slog.String("api", stack.Fallback), slog.String("model", a.Model), slog.String("location", a.Location))
+		return b, meter.BackendAPI, nil
+	}
 	cat, err := load()
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if stack.Provider == config.ProviderOpenRouter {
+		fb, ok := cat.Fallbacks[stack.Fallback]
+		if !ok || !fb.OnOpenRouter() {
+			return nil, "", fmt.Errorf("fallback %q isn't offered through OpenRouter: use %s, an API of yours, or off", stack.Fallback, strings.Join(cat.OnOpenRouter(), ", "))
+		}
+		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(stackName))
+		if errors.Is(err, awsx.ErrNotFound) {
+			return nil, "", fmt.Errorf("stack %q has no OpenRouter key: run `vramless init` to connect OpenRouter (%w)", stackName, err)
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		b, err := openai.New(openai.Config{BaseURL: openrouter.BaseURL, APIKey: key, Model: fb.OpenRouter, OpenRouter: true})
+		if err != nil {
+			return nil, "", err
+		}
+		logger.Info("fallback", slog.String("model", stack.Fallback), slog.String("openrouter", fb.OpenRouter))
+		return b, meter.BackendOpenRouter, nil
 	}
 	fb, route, err := frontierRoute(cat, stack)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	b, err := bedrock.New(bedrock.Config{Client: clients.Bedrock, Model: fb, ProfileID: route.ProfileID, Credentials: clients.Credentials, Logger: logger})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	logger.Info("fallback", slog.String("model", stack.Fallback), slog.String("profile", route.ProfileID))
-	return b, nil
+	return b, meter.BackendBedrock, nil
 }

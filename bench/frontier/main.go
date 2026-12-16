@@ -1,8 +1,14 @@
-// Command frontier records one independent score for each frontier model of
-// the catalog (PLAN.md, Phase 10; VRAMLESS.md, D12): the Artificial Analysis
-// Intelligence Index, read from the free tier of its data API, into
-// bench/results/frontier-models-<date>.json. `vramless models` shows the
-// newest such file. Vendors' own scores are never recorded.
+// Command frontier records independent scores for each frontier model of
+// the catalog (PLAN.md, Phases 10 and 10A; VRAMLESS.md, D12):
+//
+//   - a coding score: Epoch AI's MirrorCode, from its free benchmark data
+//     (CC BY 4.0), into bench/results/frontier-coding-<date>.json;
+//   - a general score, when AA_API_KEY is set: the Artificial Analysis
+//     Intelligence Index, from the free tier of its data API, into
+//     bench/results/frontier-models-<date>.json.
+//
+// `vramless models` shows the newest of each. Vendors' own scores are never
+// recorded.
 //
 // The Intelligence Index is general, not a coding score: Artificial
 // Analysis's Coding Agent Index needs its paid API tier, and its terms
@@ -14,10 +20,12 @@
 // Analysis asks that the data be credited to it, which `vramless models`
 // does.
 //
-//	AA_API_KEY=... go run ./bench/frontier
+//	go run ./bench/frontier                  # Epoch only
+//	AA_API_KEY=... go run ./bench/frontier   # and Artificial Analysis
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,20 +64,51 @@ var slugs = map[string]string{}
 func main() {
 	out := flag.String("out", "bench/results", "directory of the result file")
 	base := flag.String("base", DefaultBase, "Artificial Analysis's data API")
+	epoch := flag.String("epoch", EpochZip, "Epoch AI's benchmark data zip")
 	date := flag.String("date", time.Now().UTC().Format(time.DateOnly), "date of the reading, YYYY-MM-DD")
 	flag.Parse()
 	cat, err := models.Load()
 	if err == nil {
 		var path string
-		path, err = run(context.Background(), http.DefaultClient, *base, os.Getenv("AA_API_KEY"), *date, *out, cat)
-		if err == nil {
+		if path, err = runCoding(context.Background(), http.DefaultClient, *epoch, *date, *out, cat); err == nil {
 			fmt.Println("wrote", path)
 		}
+	}
+	if key := os.Getenv("AA_API_KEY"); err == nil && key != "" {
+		var path string
+		if path, err = run(context.Background(), http.DefaultClient, *base, key, *date, *out, cat); err == nil {
+			fmt.Println("wrote", path)
+		}
+	} else if err == nil {
+		fmt.Println("AA_API_KEY isn't set: the Artificial Analysis index isn't read")
 	}
 	if err != nil {
 		slog.Error("frontier", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+}
+
+// runCoding writes Epoch's coding scores.
+func runCoding(ctx context.Context, client *http.Client, zipURL, date, outDir string, cat *catalog.Catalog) (string, error) {
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return "", fmt.Errorf("-date %q: want YYYY-MM-DD", date)
+	}
+	res, err := codingFromEpoch(ctx, client, zipURL, date, cat)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res); err != nil {
+		return "", err
+	}
+	path := filepath.Join(outDir, results.CodingPrefix+date+".json")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil { //nolint:gosec // G306: a result file committed to the repository
+		return "", err
+	}
+	return path, nil
 }
 
 // page is one page of the language models, as far as it is read.

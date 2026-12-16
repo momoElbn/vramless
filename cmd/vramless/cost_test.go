@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -30,6 +34,7 @@ func priced(in, out float64) catalogLoader {
 // seedUsage fills ~/.vramless/usage.db of the isolated home.
 func seedUsage(t *testing.T, home string) {
 	t.Helper()
+	writeConfig(t, home, "stacks:\n  dev:\n    provider: bedrock\n") // the catalog's prices
 	store, err := meter.OpenSQLite(filepath.Join(home, ".vramless", "usage.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +69,7 @@ func seedUsage(t *testing.T, home string) {
 
 func runCost(t *testing.T, load catalogLoader, args ...string) (string, error) {
 	t.Helper()
-	cmd := newCostCmd(load, func() time.Time { return costNow })
+	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: "http://127.0.0.1:1"})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -232,4 +237,28 @@ func TestParseSince(t *testing.T) {
 			t.Errorf("parseSince(%q) = %v, %v; want %v", s, got, err, want)
 		}
 	}
+}
+
+// Through OpenRouter, the cost uses the median price of the zero-retention
+// providers, read from OpenRouter, and says it is an estimate.
+func TestCostThroughOpenRouter(t *testing.T) {
+	home := isolate(t)
+	seedUsage(t, home)
+	writeConfig(t, home, "stacks:\n  dev:\n    provider: openrouter\n")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[{"model_id":"m/k","service_tier":null,"status":0,"pricing":{"prompt":"0.000001","completion":"0.000004"},"supported_parameters":["tools"]}]`)
+	}))
+	defer srv.Close()
+	load := func() (*catalog.Catalog, error) {
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"kimi-k3.1": {OpenRouter: "m/k"}}}, nil
+	}
+	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: srv.URL})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out.String(), "Frontier: kimi-k3.1 on OpenRouter at $1.0000 in and $4.0000 out per 1M tokens, the median of its zero-retention providers now",
+		"$3.0000") // 1M in at $1, 0.5M out at $4
 }

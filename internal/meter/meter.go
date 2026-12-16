@@ -21,9 +21,17 @@ const BackendNone = "none"
 
 // Backend names in rows. They match the X-Vramless-Backend header.
 const (
-	BackendGPU     = "gpu"
-	BackendBedrock = "bedrock"
+	BackendGPU        = "gpu"
+	BackendBedrock    = "bedrock"
+	BackendOpenRouter = "openrouter"
+	BackendAPI        = "api" // the person's own OpenAI-compatible API
 )
+
+// Frontier reports whether backend is one of the frontier model's: Bedrock,
+// OpenRouter or the person's own API.
+func Frontier(backend string) bool {
+	return backend == BackendBedrock || backend == BackendOpenRouter || backend == BackendAPI
+}
 
 // Request is one completion request, written when it ends.
 type Request struct {
@@ -33,7 +41,8 @@ type Request struct {
 	// Model is the model the request asked for; empty when the body had
 	// none.
 	Model string
-	// Backend is BackendGPU, BackendBedrock or BackendNone.
+	// Backend is BackendGPU, a frontier backend (BackendBedrock,
+	// BackendOpenRouter, BackendAPI) or BackendNone.
 	Backend string
 	// PromptTokens and CompletionTokens are what the backend reported. They
 	// are zero when it reported none: a request that failed, or a stream
@@ -63,6 +72,10 @@ type Request struct {
 	// FallbackReason says why Bedrock answered instead of the GPU: cold,
 	// warming, draining, overload or gpu_failed; empty otherwise.
 	FallbackReason string
+	// FallbackRefused is why the frontier model refused the request (402
+	// or 429), so that the GPU answered it after all: credits, key_limit,
+	// busy, new_account, rate_limited or payment. Empty otherwise.
+	FallbackRefused string
 }
 
 // Uptime is one stretch of time an instance ran. The gateway writes them, and

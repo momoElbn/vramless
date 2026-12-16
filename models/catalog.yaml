@@ -105,6 +105,8 @@ fallbacks:
   kimi-k3.1:
     # The default (D19). Bedrock calls it "Kimi K3.1 Pro - Highspeed". The card states no max output.
     name: Kimi K3.1
+    openrouter: moonshotai/kimi-k3.1-pro
+    openrouter_checked: 2026-12-16
     bedrock_model_id: moonshotai.kimi-k3.1
     open_weights: true
     default: true
@@ -119,6 +121,8 @@ fallbacks:
 
   kimi-k3:
     name: Kimi K3
+    openrouter: moonshotai/kimi-k3
+    openrouter_checked: 2026-12-16
     bedrock_model_id: moonshotai.kimi-k3
     open_weights: true
     endpoint: converse
@@ -133,6 +137,8 @@ fallbacks:
   ergo:
     # Its card: zero data retention and zero operator access on Bedrock.
     name: Amazon Ergo 1.0
+    openrouter: amazon/ergo-1.0
+    openrouter_checked: 2026-12-16
     bedrock_model_id: amazon.ergo-1.0
     open_weights: true
     endpoint: converse
@@ -147,6 +153,8 @@ fallbacks:
 
   glm-5.4:
     name: GLM 5.4
+    openrouter: z-ai/glm-5.4
+    openrouter_checked: 2026-12-16
     bedrock_model_id: zai.glm-5.4
     open_weights: true
     endpoint: converse
@@ -161,6 +169,8 @@ fallbacks:
   gpt-6.3-astra:
     # OpenAI's models need retention unless the account opted in to OpenAI's zero data retention.
     name: GPT-6.3 Astra
+    openrouter: openai/gpt-6.3-astra
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-6.3-astra
     endpoint: converse
     retention: required
@@ -175,6 +185,8 @@ fallbacks:
 
   gpt-6-sol:
     name: GPT-6 Sol
+    openrouter: openai/gpt-6-sol
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-6-sol
     endpoint: converse
     retention: required
@@ -189,6 +201,8 @@ fallbacks:
 
   gpt-6-luna:
     name: GPT-6 Luna
+    openrouter: openai/gpt-6-luna
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-6-luna
     endpoint: converse
     retention: required
@@ -203,6 +217,8 @@ fallbacks:
 
   gpt-6.1-sol:
     name: GPT-6.1 Sol
+    openrouter: openai/gpt-6.1-sol
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-6.1-sol
     endpoint: converse
     retention: required
@@ -217,6 +233,8 @@ fallbacks:
 
   gpt-6.1-terra:
     name: GPT-6.1 Terra
+    openrouter: openai/gpt-6.1-terra
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-6.1-terra
     endpoint: converse
     retention: required
@@ -232,6 +250,8 @@ fallbacks:
   gpt-5.4:
     # The price list has no global price for it yet.
     name: GPT-5.4
+    openrouter: openai/gpt-5.4
+    openrouter_checked: 2026-12-16
     bedrock_model_id: openai.gpt-5.4
     endpoint: converse
     retention: required
@@ -246,6 +266,8 @@ fallbacks:
   sonnet:
     # Most accounts get a quota of 0 for Anthropic's models: it takes a request to AWS.
     name: Claude Sonnet 5.5
+    openrouter: anthropic/claude-sonnet-5.5
+    openrouter_checked: 2026-12-16
     bedrock_model_id: anthropic.claude-sonnet-5-5
     endpoint: converse
     profiles: { ca: ca.anthropic.claude-sonnet-5-5, us: us.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 }
@@ -261,6 +283,8 @@ fallbacks:
 
   haiku:
     name: Claude Haiku 5.5
+    openrouter: anthropic/claude-haiku-5.5
+    openrouter_checked: 2026-12-16
     bedrock_model_id: anthropic.claude-haiku-5-5
     endpoint: converse
     profiles: { ca: ca.anthropic.claude-haiku-5-5, us: us.anthropic.claude-haiku-5-5, global: global.anthropic.claude-haiku-5-5 }
@@ -276,6 +300,8 @@ fallbacks:
 
   opus:
     name: Claude Opus 5.5
+    openrouter: anthropic/claude-opus-5.5
+    openrouter_checked: 2026-12-16
     bedrock_model_id: anthropic.claude-opus-5-5
     endpoint: converse
     profiles: { us: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 }
@@ -291,6 +317,8 @@ fallbacks:
   grok-4.7:
     # Input and output share the 524,288 tokens; the card states no other output limit.
     name: Grok 4.7
+    openrouter: x-ai/grok-4.7
+    openrouter_checked: 2026-12-16
     bedrock_model_id: xai.grok-4.7
     endpoint: converse
     profiles: { us: us.xai.grok-4.7, global: global.xai.grok-4.7 }
@@ -303,6 +331,8 @@ fallbacks:
 
   grok-4.6:
     name: Grok 4.6
+    openrouter: x-ai/grok-4.6
+    openrouter_checked: 2026-12-16
     bedrock_model_id: xai.grok-4.6
     endpoint: converse
     profiles: { us: us.xai.grok-4.6, global: global.xai.grok-4.6 }

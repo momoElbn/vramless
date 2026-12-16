@@ -69,8 +69,12 @@ func TestDownRemoveKeepsTheBucket(t *testing.T) {
 		t.Fatal("something was done without a confirmation")
 	}
 
+	h.cloud.Params[awsx.OpenRouterKeyParam("dev")] = "sk-or-v1-x"
 	out := h.mustDown("--remove", "--yes")
-	contains(t, out, "is deleted", "is kept, with the weights")
+	contains(t, out, "is deleted", "is kept, with the weights", "The OpenRouter key is deleted from SSM. It still works at OpenRouter")
+	if _, ok := h.cloud.Params[awsx.OpenRouterKeyParam("dev")]; ok {
+		t.Error("the OpenRouter key is still in SSM")
+	}
 	group, key, bucket := h.deployed()
 	if group || key || !bucket || h.destroys != 1 {
 		t.Errorf("group %v, key %v, bucket %v, destroys %d", group, key, bucket, h.destroys)

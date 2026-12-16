@@ -54,6 +54,7 @@ type call struct {
 	backend      string
 	coldWait     time.Duration
 	fallback     string
+	refused      string // why the frontier model refused the request, if it did
 	// status is how the request ended when the status line doesn't say so:
 	// a client that left, or an answer that broke after it started. Zero
 	// means the status line is the outcome.
@@ -212,7 +213,8 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, c *call) {
 		TS: c.start, Stack: s.stack, Model: truncate(c.model, maxModelLen), Backend: c.backend,
 		PromptTokens: c.prompt, CompletionTokens: c.completion,
 		CacheReadTokens: c.cacheRead, CacheWriteTokens: c.cacheWrite, FallbackReason: c.fallback,
-		TTFT: c.ttft, Duration: dur, Status: status, SessionID: c.session, ColdWait: c.coldWait,
+		FallbackRefused: c.refused,
+		TTFT:            c.ttft, Duration: dur, Status: status, SessionID: c.session, ColdWait: c.coldWait,
 	}
 	if s.meter != nil {
 		// The client may be gone, which cancels the request's context.
@@ -240,6 +242,9 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, c *call) {
 		attribute.Int("http.response.status_code", status))
 	if c.fallback != "" {
 		c.span.SetAttributes(attribute.String("vramless.fallback_reason", c.fallback))
+	}
+	if c.refused != "" {
+		c.span.SetAttributes(attribute.String("vramless.fallback_refused", c.refused))
 	}
 	if status >= 500 {
 		c.span.SetStatus(codes.Error, http.StatusText(status))
