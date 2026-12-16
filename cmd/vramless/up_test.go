@@ -141,7 +141,7 @@ func TestUp(t *testing.T) {
 	if err := json.Unmarshal([]byte(files[".vramless/stacks/dev/stack.tfvars.json"]), &vars); err != nil {
 		t.Fatal(err)
 	}
-	args, _ := json.Marshal(vars["vllm_args"])
+	args, _ := json.Marshal(vars["engine_args"])
 	contains(t, string(args),
 		`"--model","s3://`+testBucket+`/models/Qwen/Qwen2.5-Coder-1.5B-Instruct/2e1fd397ee46e1388853d2af2c993145b0f1098a/"`,
 		`"--served-model-name","dev-tiny"`, `"--load-format","runai_streamer"`)
@@ -448,9 +448,8 @@ func TestUpShowsHowFarTheWeightsAreCopied(t *testing.T) {
 	}
 }
 
-// --budget says the context it will get before anything is applied: measured,
-// or not yet. The pin and the numbers are made up: the shipped budget model
-// isn't pinned until Phase 9B.
+// --budget says what it serves and the context it will get before anything
+// is applied: measured, or not yet. The numbers are made up.
 func TestUpBudgetSaysItsContext(t *testing.T) {
 	budget := func(context, maxOutput int) catalogLoader {
 		return func() (*catalog.Catalog, error) {
@@ -460,9 +459,6 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 			}
 			for i := range c.Models {
 				if c.Models[i].ID == budgetModel {
-					c.Models[i].HFRepo = "Test/Qwen4-35B-A3B-4bit"
-					c.Models[i].Revision = strings.Repeat("e", 40)
-					c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("f", 64)
 					c.Models[i].Context, c.Models[i].MaxOutput = context, maxOutput
 				}
 			}
@@ -475,24 +471,56 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model's context on g6.2xlarge or g6.4xlarge isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
 
 	h = newHarness(t)
 	h.load = budget(20480, 5120)
-	contains(t, h.mustUp("--budget", "--dry-run"), "The budget model serves 20,480 tokens of context on g6.2xlarge or g6.4xlarge, as measured, with up to 5,120 per answer.")
+	contains(t, h.mustUp("--budget", "--dry-run"), "served by llama.cpp, with 20,480 tokens of context as measured and up to 5,120 per answer.")
 }
 
-// Until Phase 9B pins it, the shipped budget model refuses to deploy and
-// says what to use instead.
-func TestUpBudgetIsNotDeployableYet(t *testing.T) {
+// The shipped budget model: what `up --budget --dry-run` says, pinned.
+func TestUpBudgetDryRun(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
-	out, err := h.up("--budget", "--dry-run")
-	if err == nil {
-		t.Fatalf("up --budget deployed an unpinned model:\n%s", out)
+	out := h.mustUp("--budget", "--dry-run")
+	golden(t, "up_budget_dry_run.golden.txt", strings.ReplaceAll(out, h.home, "$HOME"))
+}
+
+// llama.cpp is told the names it answers to, after the catalog's args, which
+// name its file; the files to copy and the engine go to Terraform.
+func TestUpBudgetVars(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	h.mustUp("--budget", "--dry-run")
+	v := h.planned
+	if args := v.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget" || args[2] != "--model" {
+		t.Errorf("engine_args = %q", args)
 	}
-	contains(t, err.Error(), "model qwen4-35b-budget can't be deployed yet")
+	if v.Engine != "llamacpp" || !slices.Equal(v.ModelFiles, []string{"UD-Q4_K_XL/*"}) {
+		t.Errorf("engine %q, model_files %q", v.Engine, v.ModelFiles)
+	}
+}
+
+// VRAMLESS_CONTEXT serves another context for one run, as the context sweep
+// does; it changes the engine's argument and the limits opencode is told.
+func TestUpContextOverride(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	t.Setenv("VRAMLESS_CONTEXT", "262144")
+	out := h.mustUp("--budget", "--dry-run")
+	contains(t, out, "with 262,144 tokens of context for this run (VRAMLESS_CONTEXT) and up to 32,768 per answer")
+	if strings.Contains(out, "as measured") {
+		t.Errorf("a context for one run is called measured:\n%s", out)
+	}
+	if args := h.planned.EngineArgs; slices.Index(args, "--ctx-size") < 0 || args[slices.Index(args, "--ctx-size")+1] != "262144" {
+		t.Errorf("engine_args = %q, want --ctx-size 262144", args)
+	}
+
+	t.Setenv("VRAMLESS_CONTEXT", "lots")
+	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), "want a number of tokens") {
+		t.Errorf("VRAMLESS_CONTEXT=lots: %v", err)
+	}
 }

@@ -1,34 +1,22 @@
 #!/usr/bin/env bash
-# Finds out whether the budget model (qwen4-35b-budget) serves on its L4, and
-# with how much context, then writes it down. It needs the budget model
-# pinned, which Phase 9B does; 9B also turns it into a sweep for llama.cpp,
-# where a longer context costs speed (PLAN.md, Phase 9B):
-# models/catalog.yaml gets its --max-model-len, context and max_output, and
-# the measurement goes to bench/results/budget-context-<date>.json.
+# Measures what the budget model's context costs in speed, so that its
+# context is chosen from a measurement (PLAN.md, Phase 9B). With llama.cpp a
+# longer context leaves fewer experts on the L4, so answers get slower.
 #
-# vLLM starts the model with --max-model-len auto: the largest context the
-# GPU's cache holds. This script reads that value from vLLM.
+# For 131,072, 262,144, 524,288 and 1,048,576 tokens (or VRAMLESS_CONTEXTS,
+# comma-separated), bench/sweep brings the budget model up with that context,
+# times a prefill of about 16k tokens and an answer of 512, and writes
+# bench/results/budget-context-<date>.json. Then choose a context and run:
 #
-# Billed: `vramless up --budget` asks first, then runs a g6 Spot instance until
-# the script ends and turns it off. The stack (VRAMLESS_STACK, default dev)
+#   go run ./bench/sweep -write <context> -from bench/results/budget-context-<date>.json
+#
+# Billed: each context starts a new g6 Spot instance, which the sweep turns
+# off when it ends (Ctrl-C included). The stack (VRAMLESS_STACK, default dev)
 # keeps the budget model afterwards: `bin/vramless up --model qwen4-35b`
 # switches back, and `bin/vramless down --remove` deletes the setup.
-#
-# If vLLM can't start the model (it doesn't fit), `up` never sees it ready:
-# stop it with Ctrl-C, read why with `bin/vramless logs`, and turn the GPU off
-# with `bin/vramless down`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 stack=${VRAMLESS_STACK:-dev}
 make build
-bin/vramless up --stack "$stack" --budget --no-code
-trap 'bin/vramless down --stack "$stack"' EXIT
-
-result="bench/results/budget-context-$(date -u +%F).json"
-go run ./bench/context -stack "$stack" -out "$result" -write
-make build
-
-echo
-echo "Commit models/catalog.yaml and $result."
-echo "bin/vramless up --stack $stack --budget now serves it with the measured context."
+go run ./bench/sweep -stack "$stack" -vramless bin/vramless ${VRAMLESS_CONTEXTS:+-contexts "$VRAMLESS_CONTEXTS"}

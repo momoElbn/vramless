@@ -5,14 +5,18 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
 // Validate enforces the rules in PLAN.md, Contracts: Model catalog:
 //
 //   - a set revision is a commit SHA and a set image is pinned by digest;
+//   - the engine is vllm or llamacpp; a llamacpp model has files, and its
+//     args name one of them under /models with --model;
 //   - a model's context and max_output are set together, with max_output
 //     below context;
 //   - every gpu_profile exists;
@@ -82,8 +86,20 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	if m.Revision != "" && !revisionRE.MatchString(m.Revision) {
 		add("revision %q is not pinned: use the full 40-character commit SHA", m.Revision)
 	}
-	if m.VLLMImage != "" && !imageRE.MatchString(m.VLLMImage) {
-		add("vllm_image %q is not pinned: use name@sha256:<64 hex digits>", m.VLLMImage)
+	if m.Image != "" && !imageRE.MatchString(m.Image) {
+		add("image %q is not pinned: use name@sha256:<64 hex digits>", m.Image)
+	}
+	for _, p := range m.Files {
+		if _, err := path.Match(p, ""); err != nil || p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+			add("files: %q is not a pattern of the repository's paths", p)
+		}
+	}
+	switch m.EngineName() {
+	case EngineVLLM:
+	case EngineLlamaCpp:
+		errs = append(errs, m.validateLlamaCpp()...)
+	default:
+		add("engine %q: want vllm or llamacpp", m.Engine)
 	}
 	if m.MaxConcurrency < 1 {
 		add("max_concurrency must be at least 1")
@@ -121,6 +137,31 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 		}
 	default:
 		add("status %q: want candidate or stable", m.Status)
+	}
+	return errs
+}
+
+// validateLlamaCpp checks what llama.cpp needs: the files to copy to the
+// instance, and --model naming one of them under /models.
+func (m Model) validateLlamaCpp() []error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("model %q: "+format, append([]any{m.ID}, args...)...))
+	}
+	if len(m.Files) == 0 {
+		add("engine llamacpp needs files: the patterns of the GGUF files to copy")
+	}
+	model := ""
+	for i, a := range m.Args {
+		if (a == "--model" || a == "-m") && i+1 < len(m.Args) {
+			model = m.Args[i+1]
+		}
+	}
+	switch file, ok := strings.CutPrefix(model, LlamaCppModels+"/"); {
+	case model == "" && len(m.Args) > 0:
+		add("engine llamacpp needs --model %s/<file> in args", LlamaCppModels)
+	case model != "" && (!ok || !m.Wants(file)):
+		add("--model %s is not under %s/ or not one of the files", model, LlamaCppModels)
 	}
 	return errs
 }

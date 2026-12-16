@@ -2,7 +2,7 @@
 # Embedded in the CLI by models.go. `go test ./models` validates it, including
 # the rule that `status: stable` needs evals/results/<id>-<revision>-*.json.
 #
-# A model is enabled (deployable) once hf_repo, revision and vllm_image are all
+# A model is enabled (deployable) once hf_repo, revision and image are all
 # set. Values that a later phase pins or measures are left out until then.
 
 models:
@@ -11,14 +11,14 @@ models:
     hf_repo: Qwen/Qwen4-35B-A3B-FP8
     revision: 96ea0a8503cae69ab63ba4710bce595e50d2998e
     # The image vLLM's Qwen4 recipe names; Qwen4 isn't in a vLLM release yet.
-    vllm_image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+    image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
     served_name: vramless/qwen4-35b
     gpu_profile: rtxpro6000-96g
     # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B,
     # 2026-12-15), reading the weights from S3. The n-gram table stays in host
     # RAM, vLLM's default. --max-model-len auto becomes the measured context
     # (bench/context), and context and max_output are set with it.
-    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, "1048576",
+    args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, "1048576",
                 --disable-flashinfer-autotune,
                 --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
@@ -32,21 +32,51 @@ models:
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
-    # Not deployable yet: Phase 9B serves it with llama.cpp, from Unsloth's
-    # 4-bit GGUF. vLLM keeps every weight on the GPU, and on an L4 the 4-bit
-    # builds of Qwen4 leave no room for the cache; llama.cpp keeps the experts
-    # that don't fit in host RAM and reads the n-gram table from disk.
-    gpu_profile: l4-24g
+    # Unsloth's 4-bit GGUF, served by llama.cpp (Phase 9B, D18). vLLM keeps
+    # every weight on the GPU, and on an L4 the 4-bit builds of Qwen4 leave no
+    # room for the cache; llama.cpp keeps the experts that don't fit in host
+    # RAM and reads the n-gram table from disk.
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+    served_name: vramless/qwen4-35b-budget
+    gpu_profile: budget-gpu
+    engine: llamacpp
+    # llama.cpp's CUDA 12 server image, build b13326 (0da2b846, 2026-12-15),
+    # which has Qwen4 (ggml-org/llama.cpp#33626).
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:975f38f9d9eebbd53c0c0eeb76f9c1589683ac2bc659173836c79fcd0c5b0f10
+    # The model (part 1, 23.0 GiB) and its IQ4_NL n-gram table (part 2,
+    # 10.7 GiB). MTP is in every quantization: no draft model to copy.
+    files: ["UD-Q4_K_XL/*"]
+    # Unsloth's llama-server command for UD-Q4_K_XL (unsloth.ai/docs/models/qwen4,
+    # 2026-12-08), for one session:
+    # - --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU: the n-gram
+    #   table stays on disk and its rows are read when needed;
+    # - --spec-type draft-mtp --spec-draft-n-max 2: MTP drafting at the depth
+    #   Unsloth found fastest;
+    # - the sampling Qwen recommends for thinking mode;
+    # - --fit on: llama.cpp puts on the GPU what fits and keeps the other
+    #   experts in RAM for the CPU (its default, written out);
+    # - an 8-bit KV cache, --parallel 1 (max_concurrency), --metrics for the
+    #   agent's /agent/metrics, and no web page.
+    # --ctx-size is left to the context sweep (scripts/check-budget-model.sh);
+    # until then llama.cpp chooses it.
+    args: [--model, /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf,
+           --jinja, --parallel, "1", --fit, "on", --flash-attn, "on",
+           --cache-type-k, q8_0, --cache-type-v, q8_0,
+           --load-mode, mmap, --lazy-mode, "on", --override-tensor, per_layer_token_embd=CPU,
+           --spec-type, draft-mtp, --spec-draft-n-max, "2",
+           --temp, "1.0", --top-p, "0.95", --top-k, "20", --min-p, "0.0",
+           --metrics, --no-webui]
     max_concurrency: 1
 
   - id: dev-tiny
     status: candidate
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     revision: 2e1fd397ee46e1388853d2af2c993145b0f1098a
-    vllm_image: vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
+    image: vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
     gpu_profile: cpu
     # The weights are read from S3: vLLM only picks the S3 streamer when told to.
-    vllm_args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
+    args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
     context: 32768   # the model's own maximum; opencode's first prompt doesn't fit in 8192
     max_output: 4096
 
@@ -65,5 +95,11 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # an L4 each; Phase 9B sets the types and order for llama.cpp
+  # One small GPU: an L4 (g6, gr6) or a T4 (g4dn, 16 GB). llama.cpp computes
+  # on the CPU the experts the GPU can't hold. Each has an NVMe instance store
+  # for the model's files. Not every zone has every type (gr6 and g4dn aren't
+  # in ca-central-1d), so the order isn't a priority: each zone launches what
+  # it has, cheapest first among those with Spot capacity. Four types in three
+  # zones give more chances when Spot GPUs are scarce.
+  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

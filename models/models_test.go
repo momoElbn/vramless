@@ -78,8 +78,8 @@ func TestDevTinyContextMatchesTheLocalBackend(t *testing.T) {
 		t.Fatalf("docker-compose.yml: %v", err)
 	}
 	for name, args := range map[string][]string{
-		"the catalog's vllm_args": tiny.VLLMArgs,
-		"docker-compose.yml":      compose.Services["vllm"].Command,
+		"the catalog's args": tiny.Args,
+		"docker-compose.yml": compose.Services["vllm"].Command,
 	} {
 		i := slices.Index(args, "--max-model-len")
 		if i < 0 || i+1 >= len(args) || args[i+1] != want {

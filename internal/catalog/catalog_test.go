@@ -35,16 +35,25 @@ func TestValidCatalogLoads(t *testing.T) {
 		t.Fatalf("Validate: %v", err)
 	}
 
-	if got := len(c.Models); got != 2 {
-		t.Fatalf("%d models, want 2", got)
+	if got := len(c.Models); got != 3 {
+		t.Fatalf("%d models, want 3", got)
 	}
-	big, small := c.Models[0], c.Models[1]
+	big, small, gguf := c.Models[0], c.Models[1], c.Models[2]
 	if !big.Enabled() || big.Status != StatusStable || big.FallbackName() != "sonnet" {
 		t.Errorf("big = %+v: want enabled, stable, fallback sonnet", big)
 	}
 	wantArgs := []string{"--enable-prefix-caching", "--max-model-len", "auto"}
-	if !reflect.DeepEqual(big.VLLMArgs, wantArgs) {
-		t.Errorf("big.VLLMArgs = %q, want %q", big.VLLMArgs, wantArgs)
+	if !reflect.DeepEqual(big.Args, wantArgs) {
+		t.Errorf("big.Args = %q, want %q", big.Args, wantArgs)
+	}
+	if big.EngineName() != EngineVLLM || big.ContextArg() != "--max-model-len" || !big.Wants("any/file.safetensors") {
+		t.Errorf("big: engine %s, context arg %s: want vllm's, and every file", big.EngineName(), big.ContextArg())
+	}
+	if gguf.EngineName() != EngineLlamaCpp || gguf.EngineTitle() != "llama.cpp" || gguf.ContextArg() != "--ctx-size" || !gguf.Enabled() {
+		t.Errorf("gguf = %+v: want enabled, on llama.cpp", gguf)
+	}
+	if !gguf.Wants("Q4/Big-Q4-00002-of-00002.gguf") || gguf.Wants("Q8/Big-Q8.gguf") || gguf.Wants("README.md") {
+		t.Errorf("gguf wants the wrong files: %q", gguf.Files)
 	}
 	// Defaults, and "off" meaning no fallback.
 	if small.Enabled() || small.Status != StatusCandidate || small.MaxConcurrency != 1 || small.FallbackName() != "" {
@@ -84,7 +93,7 @@ func TestInvalidFixtures(t *testing.T) {
 	want := map[string]string{
 		// The four rules from the contract.
 		"unpinned-revision":       `model "big": revision "main" is not pinned`,
-		"unpinned-image":          `model "big": vllm_image "vllm/vllm-openai:latest" is not pinned`,
+		"unpinned-image":          `model "big": image "vllm/vllm-openai:latest" is not pinned`,
 		"unknown-gpu-profile":     `model "small": gpu_profile "tpu" is not in gpu_profiles`,
 		"unknown-fallback":        `model "big": fallback "opus" is not in fallbacks`,
 		"stable-without-revision": `model "big": status stable needs a pinned revision`,
@@ -96,6 +105,11 @@ func TestInvalidFixtures(t *testing.T) {
 		"bad-status":          `model "big": status "beta"`,
 		"bad-instance-type":   `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
 		"fallback-named-off":  `fallback "off": use lowercase`,
+		// The engine, and the files llama.cpp reads.
+		"unknown-engine":              `model "gguf": engine "tgi": want vllm or llamacpp`,
+		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
+		"llamacpp-model-not-in-files": `model "gguf": --model /models/Q8/Big-Q4-00001-of-00002.gguf is not under /models/ or not one of the files`,
+		"bad-files-pattern":           `model "gguf": files: "../etc/*" is not a pattern`,
 		// A model's token limits.
 		"context-without-max-output": `model "small": context 32768 and max_output 0: set both`,
 		"max-output-fills-context":   `model "small": context 4096 and max_output 4096: set both`,

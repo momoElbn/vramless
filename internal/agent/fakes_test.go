@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -186,7 +187,9 @@ type fakeStore struct {
 	nextID   int
 	puts     []string // keys, in the order they appeared
 	aborted  int
-	pageSize int // objects per ListObjectsV2 page; 0 means all
+	pageSize int      // objects per ListObjectsV2 page; 0 means all
+	gets     []string // GetObject keys and ranges
+	failGets int      // the next GetObject calls to fail
 }
 
 func newFakeStore() *fakeStore {
@@ -225,6 +228,35 @@ func (f *fakeStore) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, 
 		out.Contents = append(out.Contents, types.Object{Key: aws.String(k), Size: aws.Int64(int64(len(f.objects[k])))})
 	}
 	return out, nil
+}
+
+func (f *fakeStore) GetObject(_ context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key, rng := aws.ToString(in.Key), aws.ToString(in.Range)
+	f.gets = append(f.gets, strings.TrimSpace(key+" "+rng))
+	if f.failGets > 0 {
+		f.failGets--
+		return nil, errors.New("InternalError: we encountered an internal error")
+	}
+	body, ok := f.objects[key]
+	if !ok {
+		return nil, &types.NoSuchKey{}
+	}
+	if rng != "" {
+		var start, end int
+		if _, err := fmt.Sscanf(rng, "bytes=%d-%d", &start, &end); err != nil || start > end || start >= len(body) {
+			return nil, fmt.Errorf("InvalidRange: %q", rng)
+		}
+		body = body[start:min(end+1, len(body))]
+	}
+	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(slices.Clone(body))), ContentLength: aws.Int64(int64(len(body)))}, nil
+}
+
+func (f *fakeStore) getCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.gets)
 }
 
 func (f *fakeStore) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -435,6 +467,7 @@ type testAgent struct {
 	vllm  *fakeVLLM
 	url   string // https://127.0.0.1:port
 	cfg   Config
+	gpu   bool // whether the instance has an NVIDIA GPU
 }
 
 func testConfig(t *testing.T) Config {
@@ -477,7 +510,7 @@ func startAgent(t *testing.T, before ...func(*testAgent)) *testAgent {
 	a.agent, err = New(a.cfg, Options{
 		Instance: instance, IMDS: md, SSM: a.ssm, ASG: a.asg, Store: a.store,
 		Logger:  slog.New(slog.DiscardHandler),
-		VLLMURL: vllmServer.URL, HubURL: hub.URL, Now: a.clock.Now,
+		VLLMURL: vllmServer.URL, HubURL: hub.URL, Now: a.clock.Now, HasGPU: func() bool { return a.gpu },
 		SpotInterval: 2 * time.Millisecond, HealthInterval: 2 * time.Millisecond, TickInterval: 2 * time.Millisecond,
 	})
 	if err != nil {

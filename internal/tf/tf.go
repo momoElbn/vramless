@@ -53,8 +53,10 @@ type Vars struct {
 	ModelRepo       string   `json:"model_repo"`
 	ModelRevision   string   `json:"model_revision"`
 	ServedName      string   `json:"served_name"`
-	VLLMImage       string   `json:"vllm_image"`
-	VLLMArgs        []string `json:"vllm_args"`
+	Engine          string   `json:"engine,omitempty"` // empty: vllm, the module's default
+	EngineImage     string   `json:"engine_image"`
+	EngineArgs      []string `json:"engine_args"`
+	ModelFiles      []string `json:"model_files"`
 	AgentSHA256     string   `json:"agent_sha256"`
 	IdleTimeout     string   `json:"idle_timeout"`
 	MaxUptime       string   `json:"max_uptime"`

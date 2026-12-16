@@ -30,10 +30,26 @@ install -d -m 0755 /etc/vramless
 %{ for path, content in files ~}
 echo '${content}' | base64 --decode >'${path}'
 %{ endfor ~}
-chmod 0755 /usr/local/bin/vramless-vllm
+chmod 0755 /usr/local/bin/vramless-engine
+%{ if model_dir != "" ~}
+
+# llama.cpp reads the model from this instance's disk: the NVMe instance store
+# when there is one (it is wiped when the instance stops, which suits a copy),
+# else the root volume. Some GPU AMIs mount the store themselves.
+install -d -m 0755 '${model_dir}'
+store=$(lsblk --nodeps --noheadings --output PATH,MODEL | awk '/Amazon EC2 NVMe Instance Storage/ { print $1; exit }')
+if mountpoint -q /opt/dlami/nvme; then
+  install -d -m 0755 /opt/dlami/nvme/vramless-models
+  mount --bind /opt/dlami/nvme/vramless-models '${model_dir}'
+elif [[ -n $store ]] && mkfs -t xfs -f -q "$store" && mount -o noatime "$store" '${model_dir}'; then
+  echo "vramless: the model goes to the instance store $store"
+else
+  echo "vramless: no instance store; the model goes to the root volume"
+fi
+%{ endif ~}
 
 systemctl daemon-reload
 systemctl enable --now vramless-agent.service
 # Waits for the agent's weights-ready file, so don't block on it.
-systemctl enable vramless-vllm.service
-systemctl start --no-block vramless-vllm.service
+systemctl enable vramless-engine.service
+systemctl start --no-block vramless-engine.service

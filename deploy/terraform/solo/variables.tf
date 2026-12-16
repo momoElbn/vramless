@@ -116,23 +116,46 @@ variable "served_name" {
   }
 }
 
-variable "vllm_image" {
-  description = "vLLM container image, pinned by digest."
+variable "engine" {
+  description = "The model's engine: vllm (reads the weights from S3) or llamacpp (reads them from the instance's disk)."
   type        = string
+  default     = "vllm"
 
   validation {
-    condition     = can(regex("^[A-Za-z0-9._/:-]+@sha256:[0-9a-f]{64}$", var.vllm_image))
-    error_message = "vllm_image must be pinned as name@sha256:<64 hex digits>."
+    condition     = contains(["vllm", "llamacpp"], var.engine)
+    error_message = "engine must be vllm or llamacpp."
   }
 }
 
-variable "vllm_args" {
-  description = "Arguments of `vllm serve`: the catalog's vllm_args, after --model and --served-model-name. --host and --port are added on the instance."
+variable "engine_image" {
+  description = "The engine's container image, pinned by digest."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._/:-]+@sha256:[0-9a-f]{64}$", var.engine_image))
+    error_message = "engine_image must be pinned as name@sha256:<64 hex digits>."
+  }
+}
+
+variable "engine_args" {
+  description = "The engine's arguments: for vLLM, those of `vllm serve` after the model's location and name; for llama.cpp, the catalog's args after the model's name. --host and --port are added on the instance."
   type        = list(string)
 
   validation {
-    condition     = alltrue([for a in var.vllm_args : can(regex("^[^\\r\\n]+$", a))])
-    error_message = "vllm_args must not be empty strings or contain line breaks."
+    condition     = alltrue([for a in var.engine_args : can(regex("^[^\\r\\n]+$", a))])
+    error_message = "engine_args must not be empty strings or contain line breaks."
+  }
+}
+
+variable "model_files" {
+  description = "Patterns of the repository's files to mirror (path.Match); empty means every file."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for p in var.model_files : can(regex("^[^,\\s]+$", p))])
+    error_message = "model_files must not be empty or contain commas or spaces."
   }
 }
 
