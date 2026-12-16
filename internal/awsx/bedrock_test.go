@@ -17,15 +17,21 @@ import (
 func TestProfileRegions(t *testing.T) {
 	cloud := awsfake.New(region)
 	cloud.ProfileRegions = map[string][]string{"us.moonshotai.kimi-k3.1": {"us-west-2", "ca-central-1", "us-east-1", "us-west-2"}}
-	got, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "us.moonshotai.kimi-k3.1")
-	if want := []string{"ca-central-1", "us-east-1", "us-west-2"}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("regions = %v, %v; want %v, sorted and once each", got, err, want)
+	got, anywhere, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "us.moonshotai.kimi-k3.1")
+	if want := []string{"ca-central-1", "us-east-1", "us-west-2"}; err != nil || anywhere || !slices.Equal(got, want) {
+		t.Errorf("regions = %v, %v, %v; want %v, sorted and once each", got, anywhere, err, want)
+	}
+	// A global profile, as Bedrock lists it (read 2026-12-15): a Region-less
+	// ARN for any Region, and the source Region. It is not "ca-central-1".
+	got, anywhere, err = awsx.ProfileRegions(context.Background(), cloud.Clients(), "global.amazon.ergo-1.0")
+	if err != nil || !anywhere || !slices.Equal(got, []string{"ca-central-1"}) {
+		t.Errorf("global profile: %v, %v, %v; want anywhere", got, anywhere, err)
 	}
 	cloud.ProfileRegions["empty"] = nil
-	if _, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "empty"); err == nil {
+	if _, _, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "empty"); err == nil {
 		t.Error("a profile without Regions was taken")
 	}
-	if _, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "eu.x.y"); err == nil || !strings.Contains(err.Error(), "eu.x.y") {
+	if _, _, err := awsx.ProfileRegions(context.Background(), cloud.Clients(), "eu.x.y"); err == nil || !strings.Contains(err.Error(), "eu.x.y") {
 		t.Errorf("an unknown profile: %v", err)
 	}
 }

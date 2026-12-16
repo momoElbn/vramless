@@ -49,6 +49,7 @@ func TestUpDryRun(t *testing.T) {
 	// The frontier model: where its requests go, and its catalog prices.
 	contains(t, out, "Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1",
 		"doesn't use its requests to train any model", "$4.4 in, $22 out per 1M (catalog, 2026-12-15)")
+	contains(t, out, "While the GPU is off or busy, Kimi K3.1 answers")
 	if h.applies != 0 || len(h.launches) != 0 || len(h.serviceCmds) != 0 {
 		t.Errorf("a dry run applied %d times, launched %v, ran %v", h.applies, h.launches, h.serviceCmds)
 	}
@@ -540,4 +541,12 @@ func TestUpChaos(t *testing.T) {
 	if h.planned.EnableChaos {
 		t.Error("an up without --chaos kept the FIS template")
 	}
+}
+
+// Under cold_policy wait the fallback only takes what a busy GPU can't, and
+// the cost box says so.
+func TestUpDryRunColdPolicyWait(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: wait}}\n")
+	contains(t, h.mustUp("--dry-run"), "When the GPU is busy or fails (cold_policy: wait), Kimi K3.1 answers")
 }

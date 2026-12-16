@@ -22,27 +22,32 @@ type BedrockControl interface {
 const bedrockService = "bedrock"
 
 // ProfileRegions returns, sorted, the Regions an inference profile may send
-// a request to, read from its models' ARNs.
-func ProfileRegions(ctx context.Context, c *Clients, profileID string) ([]string, error) {
+// a request to, read from its models' ARNs. anywhere is true when one of
+// them names no Region: a global profile lists the model as
+// arn:aws:bedrock:::foundation-model/<id>, for any Region Bedrock serves it
+// in, next to the source Region; regions then holds only the named ones and
+// isn't the whole list.
+func ProfileRegions(ctx context.Context, c *Clients, profileID string) (regions []string, anywhere bool, err error) {
 	out, err := c.BedrockControl.GetInferenceProfile(ctx, &bedrock.GetInferenceProfileInput{InferenceProfileIdentifier: aws.String(profileID)})
 	if err != nil {
-		return nil, fmt.Errorf("read inference profile %s: %w", profileID, err)
+		return nil, false, fmt.Errorf("read inference profile %s: %w", profileID, err)
 	}
-	var regions []string
 	for _, m := range out.Models {
 		a, err := arn.Parse(aws.ToString(m.ModelArn))
-		if err != nil || a.Region == "" {
+		switch {
+		case err != nil:
 			continue
-		}
-		if !slices.Contains(regions, a.Region) {
+		case a.Region == "":
+			anywhere = true
+		case !slices.Contains(regions, a.Region):
 			regions = append(regions, a.Region)
 		}
 	}
 	slices.Sort(regions)
-	if len(regions) == 0 {
-		return nil, fmt.Errorf("inference profile %s names no Region", profileID)
+	if len(regions) == 0 && !anywhere {
+		return nil, false, fmt.Errorf("inference profile %s names no Region", profileID)
 	}
-	return regions, nil
+	return regions, anywhere, nil
 }
 
 // DataRetention returns the account's Bedrock data retention mode in the

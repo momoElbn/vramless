@@ -124,7 +124,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		}
 	}
 
-	row("Bedrock", "%s", fallbackLine(load, r.stack))
+	row("Bedrock", "%s", fallbackLine(ctx, load, clients, r.stack, &found))
 
 	if err := today(ctx, env, r, row); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
@@ -306,7 +306,10 @@ func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, strin
 }
 
 // fallbackLine names the frontier model that answers while the GPU is off.
-func fallbackLine(load catalogLoader, stack config.Stack) string {
+// It follows cold_policy: under wait or error the fallback only takes the
+// requests a busy or failing GPU can't. With clients, a quota of 0 for the
+// model's routing is a problem, as requests sent there would all fail.
+func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, stack config.Stack, found *problems) string {
 	if stack.Fallback == config.FallbackOff {
 		return "off (--fallback off): requests wait for the GPU"
 	}
@@ -316,9 +319,19 @@ func fallbackLine(load catalogLoader, stack config.Stack) string {
 	}
 	fb, route, err := frontierRoute(cat, stack)
 	if err != nil {
-		return fmt.Sprintf("%s (%v)", stack.Fallback, err)
+		found.add(err.Error(), "vramless up --fallback <model>")
+		return stack.Fallback + ", which the stack's routing can't reach"
 	}
-	return fmt.Sprintf("%s answers while the GPU is off, through %s", fb.Name, route.ProfileID)
+	if clients != nil {
+		if q := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
+			found.add(fmt.Sprintf("the fallback, %s: %s", fb.Name, q.Problem), q.Fix)
+		}
+	}
+	when := "while the GPU is off or busy"
+	if stack.ColdPolicy != config.ColdFallback {
+		when = fmt.Sprintf("only when the GPU is busy or fails (cold_policy: %s)", stack.ColdPolicy)
+	}
+	return fmt.Sprintf("%s answers %s, through %s", fb.Name, when, route.ProfileID)
 }
 
 // reasons writes fallback counts by reason: " (cold 3, overload 1)".

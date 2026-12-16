@@ -9,6 +9,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -86,5 +87,29 @@ func TestFrontierBackend(t *testing.T) {
 	}
 	if _, err := frontierBackend(models.Load, stackWith("kimi-k3.1", catalog.RoutingCountry), cloud.Clients(), logger); err == nil {
 		t.Error("a fallback the routing can't reach was built")
+	}
+}
+
+// The statement never says a global profile's requests stay in one Region.
+func TestFrontierStatementRegions(t *testing.T) {
+	cat, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud := awsfake.New("ca-central-1")
+	for name, want := range map[string]string{
+		"glm-5.4":   "processed in any AWS Region Bedrock serves it in, worldwide (a global profile)",
+		"kimi-k3.1": "processed in ca-central-1, us-east-1, us-east-2 or us-west-2",
+		"sonnet":    "processed in ca-central-1 or ca-west-1",
+	} {
+		fb, route, err := frontierRoute(cat, stackWith(name, catalog.RoutingAuto))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		frontierStatement(context.Background(), ui.New(&out, ui.Env{}), cloud.Clients(), name, fb, route)
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%s:\n%s\nwant %q", name, out.String(), want)
+		}
 	}
 }

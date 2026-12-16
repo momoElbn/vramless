@@ -98,11 +98,14 @@ type frontierRow struct {
 	Score *float64 `json:"score"`
 	// Profile is the inference profile the stack's routing picks; empty
 	// when it can't reach the model.
-	Profile    string   `json:"profile"`
-	InPer1M    float64  `json:"price_in_per_1m"`
-	OutPer1M   float64  `json:"price_out_per_1m"`
-	PriceDate  string   `json:"price_date"`
+	Profile   string  `json:"profile"`
+	InPer1M   float64 `json:"price_in_per_1m"`
+	OutPer1M  float64 `json:"price_out_per_1m"`
+	PriceDate string  `json:"price_date"`
+	// Regions are where its requests may be processed; with AnyRegion
+	// (a global profile) any Region worldwide, Regions only those named.
 	Regions    []string `json:"regions"`
+	AnyRegion  bool     `json:"any_region"`
 	QuotaZero  *bool    `json:"quota_zero"` // nil when not read
 	QuotaCode  string   `json:"quota_code"`
 	NoRouteWhy string   `json:"no_route,omitempty"`
@@ -188,8 +191,8 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 			go func() {
 				defer wg.Done()
 				r := &v.Frontier[i]
-				if rs, err := awsx.ProfileRegions(ctx, clients, route.ProfileID); err == nil {
-					r.Regions = rs
+				if rs, anywhere, err := awsx.ProfileRegions(ctx, clients, route.ProfileID); err == nil {
+					r.Regions, r.AnyRegion = rs, anywhere
 				}
 				if route.QuotaCode != "" {
 					q := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode)
@@ -265,7 +268,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 				if r.InPer1M > 0 {
 					price = perMillion(r.InPer1M) + " / " + perMillion(r.OutPer1M)
 				}
-				where = countries(r.Regions, v.AWS)
+				where = countries(r.Regions, r.AnyRegion, v.AWS)
 			} else {
 				where = r.NoRouteWhy
 			}
@@ -298,12 +301,14 @@ func tableLines(write func(w io.Writer)) []string {
 }
 
 // countries are the countries of Regions: ca-central-1 and ca-west-1 are
-// CA. Without them (AWS unread, or a global profile) it says so.
-func countries(regions []string, aws bool) string {
-	if len(regions) == 0 {
-		if aws {
-			return "any commercial Region"
-		}
+// CA. A global profile may use any Region; unread, it is "-".
+func countries(regions []string, anywhere, aws bool) string {
+	switch {
+	case anywhere:
+		return "any Region"
+	case len(regions) == 0 && aws:
+		return "any Region"
+	case len(regions) == 0:
 		return "-"
 	}
 	var cs []string

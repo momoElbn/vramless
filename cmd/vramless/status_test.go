@@ -139,8 +139,14 @@ func TestStatusShowsTheFallbacks(t *testing.T) {
 		}
 	}
 	_ = store.Close()
-	contains(t, h.status(), "Bedrock:  Kimi K3.1 answers while the GPU is off, through us.moonshotai.kimi-k3.1",
+	contains(t, h.status(), "Bedrock:  Kimi K3.1 answers while the GPU is off or busy, through us.moonshotai.kimi-k3.1",
 		"3 answered by Bedrock (cold 2, overload 1)")
+
+	// Under cold_policy wait it only takes what a busy GPU can't; a quota
+	// of 0 (Sonnet's, in the fake as in the account) is a problem to fix.
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: sonnet, cold_policy: wait}}\n")
+	contains(t, h.status(), "Bedrock:  Claude Sonnet 5.5 answers only when the GPU is busy or fails (cold_policy: wait), through ca.anthropic.claude-sonnet-5-5",
+		"the fallback, Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)")
 
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: \"off\", cold_policy: wait}}\n")
 	contains(t, h.status(), "Bedrock:  off (--fallback off)")

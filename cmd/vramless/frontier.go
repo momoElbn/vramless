@@ -44,7 +44,11 @@ func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, 
 // It only reads from AWS.
 func frontierStatement(ctx context.Context, u *ui.UI, c *awsx.Clients, name string, fb catalog.Fallback, route catalog.Route) {
 	regions := "the Regions of " + route.ProfileID
-	if rs, err := awsx.ProfileRegions(ctx, c, route.ProfileID); err == nil {
+	switch rs, anywhere, err := awsx.ProfileRegions(ctx, c, route.ProfileID); {
+	case err != nil:
+	case anywhere:
+		regions = "any AWS Region Bedrock serves it in, worldwide (a global profile)"
+	default:
 		regions = orList(rs)
 	}
 	u.Notef("Frontier model: %s (%s) through %s, processed in %s.", fb.Name, name, route.ProfileID, regions)

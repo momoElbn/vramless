@@ -881,7 +881,7 @@ func (c *Cloud) GetInferenceProfile(ctx context.Context, in *bedrock.GetInferenc
 		regions = map[string][]string{
 			"ca":     {"ca-central-1", "ca-west-1"},
 			"us":     {"ca-central-1", "us-east-1", "us-east-2", "us-west-2"},
-			"global": {"ca-central-1", "us-east-1"},
+			"global": {"", "ca-central-1"}, // as Bedrock lists it: any Region, and the source
 		}[prefix]
 		if regions == nil {
 			return nil, apiError("ResourceNotFoundException", "no inference profile %s", id)

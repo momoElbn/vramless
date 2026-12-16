@@ -149,7 +149,11 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 		lines = append(lines, "Each start copies the model from the bucket to the instance's disk, where llama.cpp reads it.")
 	}
 	if d.stack.Fallback != config.FallbackOff {
-		line := fmt.Sprintf("While the GPU is off or busy, %s answers on Bedrock, per token", d.frontier.Name)
+		when := "While the GPU is off or busy"
+		if d.stack.ColdPolicy != config.ColdFallback {
+			when = "When the GPU is busy or fails (cold_policy: " + string(d.stack.ColdPolicy) + ")"
+		}
+		line := fmt.Sprintf("%s, %s answers on Bedrock, per token", when, d.frontier.Name)
 		if p := d.route.Prices; p.Known() {
 			line += fmt.Sprintf(": $%s in, $%s out per 1M (catalog, %s)", perMillion(p.In), perMillion(p.Out), d.frontier.PriceDate)
 		}
