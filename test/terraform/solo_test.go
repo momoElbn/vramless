@@ -31,8 +31,8 @@ func cpuVars(more map[string]any) map[string]any {
 		"model_repo":       "Qwen/Qwen2.5-Coder-1.5B-Instruct",
 		"model_revision":   "2e1fd397ee46e1388853d2af2c993145b0f1098a",
 		"served_name":      "dev-tiny",
-		"vllm_image":       "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
-		"vllm_args":        []string{"--model", "s3://bucket/models/m", "--max-model-len", "32768"},
+		"engine_image":     "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
+		"engine_args":      []string{"--model", "s3://bucket/models/m", "--max-model-len", "32768"},
 	}
 	maps.Copy(vars, more)
 	return vars
@@ -86,11 +86,64 @@ func TestSoloPlan(t *testing.T) {
 
 		script, files := userData(t, p)
 		checkBoot(t, script, files)
+		if want := "--model\ns3://bucket/models/m\n--max-model-len\n32768\n"; files["/etc/vramless/engine.args"] != want {
+			t.Errorf("engine.args = %q, want %q", files["/etc/vramless/engine.args"], want)
+		}
 		if strings.Contains(script, "sha256sum") {
 			t.Error("user data checks the agent's hash although none was given")
 		}
 		if !strings.Contains(script, "source_url='s3://"+bucket+"/agent/v0.0.1-test/vramless-agent'") {
 			t.Error("user data doesn't download the agent from the models bucket")
+		}
+		// vLLM streams the weights from S3: nothing is copied to the instance.
+		if !strings.Contains(files["/etc/vramless/boot.env"], "VRAMLESS_ENGINE=vllm\n") || strings.Contains(script, "instance store") {
+			t.Errorf("a vLLM model gets llama.cpp's setup:\n%s", files["/etc/vramless/boot.env"])
+		}
+		if env := files["/etc/vramless/agent.env"]; !strings.Contains(env, "VRAMLESS_MODEL_FILES=\n") || !strings.Contains(env, "VRAMLESS_MODEL_DIR=\n") {
+			t.Errorf("agent.env names files or a local directory for vLLM:\n%s", files["/etc/vramless/agent.env"])
+		}
+	})
+
+	t.Run("llama.cpp on an L4 or a T4", func(t *testing.T) {
+		p := m.plan(t, cpuVars(map[string]any{
+			"gpu_profile":    "budget-gpu",
+			"instance_types": []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge", "g4dn.4xlarge"},
+			"root_gb":        120,
+			"engine":         "llamacpp",
+			"engine_image":   "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:" + strings.Repeat("c", 64),
+			"engine_args":    []string{"--alias", "vramless/budget", "--model", "/models/Q4/m-00001-of-00002.gguf"},
+			"model_files":    []string{"Q4/*"},
+		}))
+		// g6 is in all three zones, gr6 and g4dn in two: the group uses the
+		// three, and each zone launches the types it has.
+		checkMixedZonesGroup(t, p, []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge", "g4dn.4xlarge"})
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d"}) {
+			t.Errorf("zones = %v, want the three subnets' zones", got)
+		}
+		if lt := p.one(t, "aws_launch_template"); lt["instance_type"] != nil {
+			t.Errorf("the launch template names %v: the group chooses the type", lt["instance_type"])
+		}
+		script, files := userData(t, p)
+		checkBoot(t, script, files)
+		for _, want := range [][2]string{
+			{"/etc/vramless/boot.env", "VRAMLESS_ENGINE=llamacpp"},
+			{"/etc/vramless/boot.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_FILES=Q4/*"},
+			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/engine.args", "--alias\nvramless/budget\n--model\n/models/Q4/m-00001-of-00002.gguf"},
+		} {
+			if !strings.Contains(files[want[0]], want[1]+"\n") {
+				t.Errorf("%s lacks %s", want[0], want[1])
+			}
+		}
+		// The model goes to the instance store, mounted before the agent
+		// starts copying.
+		mount, agent := strings.Index(script, "mount -o noatime \"$store\" '/opt/vramless/models'"), strings.Index(script, "systemctl enable --now vramless-agent.service")
+		if mount < 0 || agent < mount || !strings.Contains(script, "mount --bind /opt/dlami/nvme/vramless-models '/opt/vramless/models'") {
+			t.Errorf("user data doesn't mount the instance store at /opt/vramless/models before starting the agent:\n%s", script)
+		}
+		if engine := files["/usr/local/bin/vramless-engine"]; !strings.Contains(engine, `--volume "$VRAMLESS_MODEL_DIR:/models:ro"`) {
+			t.Error("vramless-engine doesn't give llama.cpp the model's directory")
 		}
 	})
 
@@ -163,11 +216,11 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
-	t.Run("types that share no zone", func(t *testing.T) {
+	t.Run("a type in no zone", func(t *testing.T) {
 		_, output, err := m.tryPlan(t, cpuVars(map[string]any{"instance_types": []string{"m7i.xlarge", "none.xlarge"}}))
 		flat := strings.Join(strings.Fields(output), " ") // terraform wraps its messages
-		if err == nil || !strings.Contains(flat, "No zone of this stack's subnets offers all of the instance types m7i.xlarge, none.xlarge") {
-			t.Errorf("planned types that share no zone: %v\n%s", err, output)
+		if err == nil || !strings.Contains(flat, "No zone of this stack's subnets offers none.xlarge") {
+			t.Errorf("planned a type no zone offers: %v\n%s", err, output)
 		}
 	})
 
@@ -179,9 +232,11 @@ func TestSoloPlan(t *testing.T) {
 			{"open to the world", "client_cidr", "0.0.0.0/0"},
 			{"a whole network", "client_cidr", "203.0.113.0/24"},
 			{"a long stack name", "stack", strings.Repeat("a", 21)},
-			{"an unpinned image", "vllm_image", "vllm/vllm-openai:latest"},
+			{"an unpinned image", "engine_image", "vllm/vllm-openai:latest"},
 			{"a branch as revision", "model_revision", "main"},
-			{"a line break in an argument", "vllm_args", []string{"--a\nb"}},
+			{"a line break in an argument", "engine_args", []string{"--a\nb"}},
+			{"an unknown engine", "engine", "tgi"},
+			{"a comma in a file pattern", "model_files", []string{"a,b"}},
 			{"a quote in the agent URL", "agent_source", "https://example.com/'; true"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -342,6 +397,40 @@ func checkAutoScalingGroup(t *testing.T, p *plan, types []string) {
 	}
 }
 
+// checkMixedZonesGroup checks a group whose types aren't all in every zone:
+// it lists them as allowed types, and AWS chooses per zone.
+func checkMixedZonesGroup(t *testing.T, p *plan, types []string) {
+	t.Helper()
+	g := p.one(t, "aws_autoscaling_group")
+	dist := at(t, g, "mixed_instances_policy", 0, "instances_distribution", 0)
+	for key, want := range map[string]any{
+		"spot_allocation_strategy":                 "price-capacity-optimized",
+		"on_demand_allocation_strategy":            "lowest-price",
+		"on_demand_base_capacity":                  0.0,
+		"on_demand_percentage_above_base_capacity": 0.0,
+	} {
+		if got := at(t, dist, key); got != want {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
+	}
+	overrides := at(t, g, "mixed_instances_policy", 0, "launch_template", 0, "override").([]any)
+	if len(overrides) != 1 {
+		t.Fatalf("%d overrides, want one with the allowed types", len(overrides))
+	}
+	if typ := at(t, overrides[0], "instance_type"); typ != nil && typ != "" {
+		t.Errorf("the override names %v", typ)
+	}
+	// The provider refuses a minimum under 1, but only on apply.
+	for _, key := range []string{"vcpu_count", "memory_mib"} {
+		if min, _ := at(t, overrides[0], "instance_requirements", 0, key, 0, "min").(float64); min < 1 {
+			t.Errorf("instance_requirements %s min = %v, want at least 1", key, min)
+		}
+	}
+	if got := toStrings(at(t, overrides[0], "instance_requirements", 0, "allowed_instance_types")); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(types))) {
+		t.Errorf("allowed types = %v, want %v", got, types)
+	}
+}
+
 func checkLaunchTemplate(t *testing.T, p *plan, rootGB float64) {
 	t.Helper()
 	lt := p.one(t, "aws_launch_template")
@@ -479,9 +568,9 @@ func userData(t *testing.T, p *plan) (string, map[string]string) {
 func checkBoot(t *testing.T, script string, files map[string]string) {
 	t.Helper()
 	for _, path := range []string{
-		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/vllm.args",
-		"/usr/local/bin/vramless-vllm",
-		"/etc/systemd/system/vramless-agent.service", "/etc/systemd/system/vramless-vllm.service",
+		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/engine.args",
+		"/usr/local/bin/vramless-engine",
+		"/etc/systemd/system/vramless-agent.service", "/etc/systemd/system/vramless-engine.service",
 		"/etc/systemd/system/vramless-scale-down.service",
 	} {
 		if _, ok := files[path]; !ok {
@@ -505,15 +594,12 @@ func checkBoot(t *testing.T, script string, files map[string]string) {
 	if _, err := agent.ConfigFromEnv(func(name string) string { return env[name] }); err != nil {
 		t.Errorf("agent.env: %v", err)
 	}
-	if want := "--model\ns3://bucket/models/m\n--max-model-len\n32768\n"; files["/etc/vramless/vllm.args"] != want {
-		t.Errorf("vllm.args = %q, want %q", files["/etc/vramless/vllm.args"], want)
-	}
 	if !strings.Contains(script, "trap 'on_error $LINENO' ERR") {
 		t.Error("a failed boot doesn't turn the instance off")
 	}
 
 	shellCheck(t, "user data", script)
-	shellCheck(t, "vramless-vllm", files["/usr/local/bin/vramless-vllm"])
+	shellCheck(t, "vramless-engine", files["/usr/local/bin/vramless-engine"])
 }
 
 // shellCheck parses a script with bash, and lints it where shellcheck is

@@ -13,7 +13,7 @@ func TestModelsListTable(t *testing.T) {
 	c := &catalog.Catalog{Models: []catalog.Model{
 		{
 			ID: "big", Status: catalog.StatusStable, GPUProfile: "gpu-96g", Fallback: "sonnet",
-			HFRepo: "Example/Big", Revision: strings.Repeat("a", 40), VLLMImage: "img@sha256:" + strings.Repeat("b", 64),
+			HFRepo: "Example/Big", Revision: strings.Repeat("a", 40), Image: "img@sha256:" + strings.Repeat("b", 64),
 		},
 		{ID: "small", Status: catalog.StatusCandidate, GPUProfile: "cpu", Fallback: "off"},
 	}}

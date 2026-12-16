@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,7 +54,7 @@ const (
 	awsTimeout    = 30 * time.Second
 )
 
-// imageReadyFile sits next to the weights-ready file. vramless-vllm creates
+// imageReadyFile sits next to the weights-ready file. vramless-engine creates
 // it once the vLLM image is pulled.
 const imageReadyFile = "image-ready"
 
@@ -67,8 +68,9 @@ type Options struct {
 	Logger   *slog.Logger
 
 	// The rest have defaults; tests replace them.
-	VLLMURL        string // http://127.0.0.1:8000
-	HubURL         string // https://huggingface.co
+	VLLMURL        string      // http://127.0.0.1:8000
+	HubURL         string      // https://huggingface.co
+	HasGPU         func() bool // whether the instance has an NVIDIA GPU
 	Now            func() time.Time
 	SpotInterval   time.Duration
 	HealthInterval time.Duration
@@ -88,6 +90,8 @@ type Agent struct {
 	vllmURL   string
 	transport *http.Transport
 	mirror    *mirror
+	copy      *localCopy
+	hasGPU    func() bool
 
 	spotInterval   time.Duration
 	healthInterval time.Duration
@@ -113,6 +117,9 @@ func New(cfg Config, o Options) (*Agent, error) {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.HasGPU == nil {
+		o.HasGPU = hasNVIDIA
 	}
 	for _, d := range []struct {
 		value *time.Duration
@@ -142,6 +149,8 @@ func New(cfg Config, o Options) (*Agent, error) {
 		vllmURL:        o.VLLMURL,
 		transport:      transport,
 		mirror:         newMirror(cfg, o.Store, o.HubURL, o.Logger),
+		copy:           newLocalCopy(cfg, o.Store, o.Logger),
+		hasGPU:         o.HasGPU,
 		spotInterval:   o.SpotInterval,
 		healthInterval: o.HealthInterval,
 		tickInterval:   o.TickInterval,
@@ -323,13 +332,23 @@ func (a *Agent) scaleDownIfDue(ctx context.Context) {
 	a.logger.Info("turning the instance off", slog.String("reason", reason), slog.String("group", a.instance.ASG))
 }
 
-// mirrorWeights puts the model in the bucket if it isn't there, then lets
-// vLLM start. It retries until it works; a mirror that never does is ended
+// mirrorWeights puts the model in the bucket if it isn't there, copies it to
+// the instance's disk for an engine that reads local files, then lets the
+// engine start. It retries until it works; a mirror that never does is ended
 // by the boot timeout.
 func (a *Agent) mirrorWeights(ctx context.Context) {
 	wait := 5 * time.Second
 	for {
 		err := a.mirror.run(ctx)
+		if err == nil && a.cfg.ModelDir != "" {
+			// The CPU instance that only mirrors the weights has no use
+			// for them on its disk.
+			if a.hasGPU() {
+				err = a.copy.run(ctx, a.mirror.files)
+			} else {
+				a.logger.Info("no GPU: the model isn't copied to this instance's disk")
+			}
+		}
 		if err == nil {
 			err = a.signalWeights()
 		}
@@ -346,7 +365,19 @@ func (a *Agent) mirrorWeights(ctx context.Context) {
 	}
 }
 
-// signalWeights creates the file vramless-vllm waits for. After a restart of
+// hasNVIDIA reports whether a PCI device of the instance is NVIDIA's, as
+// vramless-engine checks too.
+func hasNVIDIA() bool {
+	vendors, _ := filepath.Glob("/sys/bus/pci/devices/*/vendor")
+	for _, v := range vendors {
+		if b, err := os.ReadFile(v); err == nil && strings.TrimSpace(string(b)) == "0x10de" {
+			return true
+		}
+	}
+	return false
+}
+
+// signalWeights creates the file vramless-engine waits for. After a restart of
 // the agent it exists already, and its time is when the weights were ready.
 func (a *Agent) signalWeights() error {
 	at, ok := modTime(a.cfg.WeightsReady)
@@ -365,7 +396,7 @@ func (a *Agent) signalWeights() error {
 	return nil
 }
 
-// noteImage records when the vLLM image was pulled, once vramless-vllm has
+// noteImage records when the engine image was pulled, once vramless-engine has
 // said so.
 func (a *Agent) noteImage() {
 	a.mu.Lock()

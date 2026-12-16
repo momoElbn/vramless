@@ -147,7 +147,7 @@ stacks:
 Rules:
 - Keys missing from a stack take the defaults above. A missing or empty file means one `dev` stack with the defaults. Unknown keys are errors.
 - Durations use Go units (`15m`, `12h`). A bare number is an error, so it can't be read as nanoseconds.
-- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved.
+- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
 - Phase 10B adds `hybrid: off` after `fallback`: `off` or `sonnet`, which sends opencode's plan agent to Sonnet on Bedrock. Like `fallback`, it names an entry of the catalog's `fallbacks` (the Bedrock models). The two are independent: hybrid mode works with the fallback off, and the other way round.
@@ -164,9 +164,9 @@ models:
     revision: <commit sha>                 # always pinned
     served_name: vramless/qwen4-35b
     gpu_profile: rtxpro6000-96g
-    vllm_image: vllm/vllm-openai:qwen4@sha256:<digest>
+    image: vllm/vllm-openai:qwen4@sha256:<digest>   # the engine's image; engine: vllm, the default
     # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
-    vllm_args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
+    args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
                 --disable-flashinfer-autotune, --kv-cache-dtype, nvfp4, --attention-config.indexer_kv_dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, qwen4, --reasoning-parser, qwen4,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}',
@@ -174,14 +174,22 @@ models:
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
     fallback: sonnet
-  - id: qwen4-35b-budget                   # selected by --budget; served by llama.cpp from Phase 9B
-    hf_repo: <unsloth/Qwen4-35B-A3B-GGUF, Phase 9B>   # the 4-bit GGUF (UD-Q4_K_XL) and its 4-bit n-gram table
-    gpu_profile: l4-24g
+  - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: <commit sha>
+    served_name: vramless/qwen4-35b-budget
+    gpu_profile: budget-gpu
+    engine: llamacpp
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:<digest>
+    files: ["UD-Q4_K_XL/*"]                # the 4-bit GGUF and its 4-bit n-gram table; MTP is in every quantization
+    args: [--ctx-size, <chosen from the sweep>, --model, /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf,
+           --jinja, --parallel, "1", --fit, "on", ...]   # each one explained in the catalog
+    context: <chosen from the sweep>
     max_concurrency: 1
   - id: dev-tiny
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     gpu_profile: cpu
-    vllm_args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
+    args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
@@ -198,20 +206,21 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  l4-24g:         { instance_types: [g6.2xlarge, g6.4xlarge], root_gb: 120 }   # an L4 each; Phase 9B sets the types and their order for llama.cpp
+  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }   # an L4 or a T4, with an NVMe instance store; the CPU computes the experts the GPU can't hold
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
 Validation rules:
-- A set `revision` is the full 40-character commit SHA, and a set `vllm_image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
-- A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and `--max-model-len` takes the same value, so that the server and opencode agree.
+- A set `revision` is the full 40-character commit SHA, and a set `image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
+- `engine` is `vllm` (the default) or `llamacpp`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`.
+- A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`) takes the same value, so that the server and opencode agree.
 - Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
 
 Other rules:
 - Values shown as `<…>` are left out of the file until the phase that pins or measures them.
-- A model is **enabled** (deployable) once `hf_repo`, `revision` and `vllm_image` are all set. `vramless models list` shows the others as not enabled.
+- A model is **enabled** (deployable) once `hf_repo`, `revision` and `image` are all set. `vramless models list` shows the others as not enabled.
 - Defaults: `status: candidate`, `max_concurrency: 1`. Unknown keys are errors.
 - The CLI embeds the catalog (`models/models.go`). Installed binaries have no `evals/`, so the stable-evidence rule runs in CI (`go test ./models`).
 
@@ -280,7 +289,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 ### Agent API (on the instance, behind TLS)
 
 - Port 443, TLS 1.3 only, with a self-signed ECDSA certificate made at each start; its hash is in `cert-sha256` before the first request is served. The agent serves nothing until it has read the API key.
-- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}, "mirror": {"copied": n, "total": n}}`. It needs no key. `uptime_s` counts from the instance's launch; a boot time is `null` until that step has happened. `mirror` is the weights copy in bytes (what has been read from Hugging Face, counting the files already in the bucket) and is `null` unless a copy is running; `up` draws it as a progress bar, and `status` prints it.
+- `GET /healthz` → `{"state": "starting|ready|draining", "inflight": n, "model": "...", "uptime_s": n, "boot": {"launch":..,"agent":..,"image":..,"weights":..,"ready":..}, "mirror": {"copied": n, "total": n}, "copy": {"copied": n, "total": n}}`. It needs no key. `uptime_s` counts from the instance's launch; a boot time is `null` until that step has happened. `mirror` is the weights copy in bytes (what has been read from Hugging Face, counting the files already in the bucket) and is `null` unless a copy is running; `up` draws it as a progress bar, and `status` prints it. `copy` is, for an engine that reads local files (llama.cpp), the copy of the model from the bucket to the instance's disk, `null` unless it is running; `up` draws it too.
 - `/v1/*` is proxied to vLLM after the bearer-key check (401 as in the gateway). `/agent/metrics`, with the same key, is the Prometheus endpoint: the agent's `vramless_agent_*` series followed by vLLM's.
 - State: `ready` once vLLM's `/health` answers, `starting` again after three failures in a row, and `draining` after a Spot notice or once the agent has asked for the group to be 0. Unless ready, `/v1/*` answers 503 with `X-Vramless-State: starting|draining`, `Retry-After` and code `gpu_unavailable`; requests already in flight finish.
 - The agent sets its group (named by the `aws:autoscaling:groupName` instance tag) to 0 on:
@@ -301,11 +310,11 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 A root module: the CLI applies it with its own state, one per stack. It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
 
-- **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `vllm_image` (pinned by digest), `vllm_args`.
-- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`.
+- **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `engine_image` (pinned by digest), `engine_args`.
+- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm` or `llamacpp`, default `vllm`); `model_files` (the catalog's `files`, default none: every file).
 - **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`, `zones`.
-- The subnets are in up to three of the region's zones. The group launches only in those that offer every one of `instance_types` (`aws_ec2_instance_type_offerings`): AWS refuses a type in a zone without it (`InvalidFleetConfiguration`). In ca-central-1, g7e is in 1a only. The plan fails, with the types named, if no zone offers them all. `zones` lists the zones the group uses.
-- `vllm_args` is everything after `vllm serve` except `--host` and `--port`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `vllm_args`.
+- The subnets are in up to three of the region's zones. The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
+- `engine_args` are the engine's arguments except `--host` and `--port`. For vLLM, everything after `vllm serve`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `args`. For llama.cpp, the CLI puts `--alias <served_name>,<id>` before them; the catalog's `args` name the model file under `/models`.
 - The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
 - Terraform creates the `cert-sha256` parameter (value `unset` until the agent writes it). The CLI, not Terraform, creates `api-key`, with the stack's tags, so the key never enters the state; `--remove` deletes it.
 - Applying again never changes the group's desired capacity.
@@ -314,8 +323,10 @@ A root module: the CLI applies it with its own state, one per stack. It is check
 
 User data installs Docker if the AMI lacks it, downloads the agent to `/usr/local/bin/vramless-agent`, and writes two systemd units. If it fails, or the agent keeps crashing (5 starts in 300 s), the instance sets its own group to 0.
 
-- `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`.
-- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3. Only then does `vramless-vllm.service` start vLLM, published on `127.0.0.1:8000`, its output in the stack's log group (stream `vllm/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time). On a GPU stack's instance without an NVIDIA GPU it exits instead: that instance only mirrors the weights.\n- The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
+- `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`; optional, `VRAMLESS_MODEL_FILES` (the patterns, comma-separated) and `VRAMLESS_MODEL_DIR` (where to copy them, for llama.cpp).
+- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3, and, for llama.cpp on an instance with a GPU, copied to `VRAMLESS_MODEL_DIR`. Only then does `vramless-engine.service` start the engine, vLLM or llama.cpp in Docker (`/etc/vramless/boot.env` names it and its image; `/etc/vramless/engine.args` holds its arguments), published on `127.0.0.1:8000` with `/v1`, `/health` and `/metrics`, its output in the stack's log group (stream `vllm/<instance-id>` or `llamacpp/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time). On a GPU stack's instance without an NVIDIA GPU it exits instead: that instance only mirrors the weights, and the agent doesn't copy them to its disk.
+- For llama.cpp, the user data mounts the instance's NVMe instance store at `/opt/vramless/models` before the agent starts (the store the Deep Learning AMI mounts at `/opt/dlami/nvme` if it did; else the root volume), and the engine's container gets it read-only as `/models`. The store is wiped when the instance stops, so each boot copies the model again.
+- The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
 
 ### On the user's machine (from Phase 8)
 
@@ -374,7 +385,7 @@ These steps can't be done by an agent and some take days, so do them first:
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (the `l4-24g` profile's first type), g5.xlarge and m7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (in the `budget-gpu` profile), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
@@ -666,24 +677,26 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Changes**
 - **Catalog:**
   - `engine: vllm | llamacpp` (default `vllm`). `vllm_image` and `vllm_args` become `image` and `args` for both engines; the Terraform inputs (`engine_image`, `engine_args`) and the on-instance unit (`vramless-engine.service`) follow.
-  - `files`: the patterns of the repository's files to mirror. The Unsloth repository holds every quantization; the budget model mirrors one, `UD-Q4_K_XL/*` (the model and its 4-bit n-gram table), plus the MTP sidecar if drafting pays.
-  - `qwen4-35b-budget`: `unsloth/Qwen4-35B-A3B-GGUF` at a pinned revision; `ghcr.io/ggml-org/llama.cpp:server-cuda` (or `server-cuda13`) pinned by digest, a build with the Qwen4 fixes; args starting from `--jinja --fit on -c <context> --parallel 1 --metrics`, an 8-bit KV cache, and the expert, lazy-read and drafting options the measurement keeps. The PR records each arg and why.
-- **Weights on the instance:** llama.cpp reads local files, not S3. The user data mounts the instance's NVMe instance store (every g6 has one; it is wiped when the instance stops, which suits a copy) at `/opt/vramless/models`, else a directory on the root volume. The agent copies the mirrored files there from S3 before it creates the weights-ready file; the `weights` boot time and `mirror` progress cover the copy. The n-gram table is read from that disk.
+  - `files`: the patterns of the repository's files to mirror. The Unsloth repository holds every quantization; the budget model mirrors one, `UD-Q4_K_XL/*`: the model (23.0 GiB) and its IQ4_NL n-gram table (10.7 GiB). Unsloth builds MTP into every quantization, so there is no draft model to copy.
+  - `qwen4-35b-budget`: `unsloth/Qwen4-35B-A3B-GGUF` at a pinned revision; `ghcr.io/ggml-org/llama.cpp:server-cuda` pinned by digest (build b13326, which has Qwen4, ggml-org/llama.cpp#33626). Its args, each explained in the catalog: Unsloth's command for UD-Q4_K_XL (`--load-mode mmap --lazy-mode on --override-tensor per_layer_token_embd=CPU`, which reads the n-gram table from disk; `--spec-type draft-mtp --spec-draft-n-max 2`; Qwen's thinking-mode sampling), plus `--jinja --parallel 1 --fit on --flash-attn on`, an 8-bit KV cache, `--metrics` and `--no-webui`. `--moe-cache-mib` is left out until a measurement shows it helps next to `--fit`; `--ctx-size` comes from the sweep.
+- **Weights on the instance:** llama.cpp reads local files, not S3. The user data mounts the instance's NVMe instance store (every g6 has one; it is wiped when the instance stops, which suits a copy) at `/opt/vramless/models`, else a directory on the root volume. The agent copies the mirrored files there from S3 (ranges read in parallel) before it creates the weights-ready file, only on an instance with a GPU: the `weights` boot time covers the copy, and `/healthz` shows it as `copy`, apart from `mirror` (the copy from Hugging Face). The n-gram table is read from that disk.
 - **On the instance:** either engine is a container that publishes `127.0.0.1:8000` with `/v1`, `/health` (llama.cpp answers 503 while it loads) and `/metrics` (llama.cpp's `--metrics`). The agent's readiness and `/agent/metrics` use them unchanged. vLLM-only settings (`VLLM_ENGINE_READY_TIMEOUT_S`, the Run:ai streamer) stay on vLLM.
-- **Profile `l4-24g`:** g6.4xlarge first (16 vCPUs for the experts the CPU computes, 64 GiB of RAM, a 600 GB instance store), then g6.2xlarge and gr6.4xlarge. Each fits the 16-vCPU G Spot quota.
-- **Context is chosen, not just measured:** with llama.cpp a longer context leaves fewer experts on the GPU, so answers get slower. `scripts/check-budget-model.sh` becomes a sweep: for 131,072, 262,144, 524,288 and 1,048,576 tokens it starts the model, measures prefill on a 16k prompt and decode speed, and writes `bench/results/budget-context-<date>.json`. The PR picks the context from that file and says why; `-write` sets it in the catalog (`-c`, `context`, `max_output` by the existing rule).
-- **`up --budget`:** says it serves Qwen4 at 4-bit on an L4 through llama.cpp, with the measured context; the cost box already uses the profile's Spot prices.
-- **Tool calls:** the opencode conformance checks of Phase 5 run against llama.cpp's Qwen4 parser (the gateway passes tools through untouched).
+- **Profile `budget-gpu`:** g6.4xlarge (16 vCPUs for the experts the CPU computes, 64 GiB of RAM, a 600 GB instance store), g6.2xlarge, gr6.4xlarge and g4dn.4xlarge (a T4 with 16 GB, 16 vCPUs, 64 GiB). Each fits the 16-vCPU G Spot quota. The T4 is there because Spot L4s were unavailable in ca-central-1 on 2026-12-15 (every L4 type had a Spot placement score of 1 in every zone, and every launch failed with `UnfulfillableCapacity`); g4dn and gr6 aren't in 1d, so the group chooses per zone (Terraform module). The sweep records the type each context ran on: a context measured on one GPU says little about the other.
+- **Context is chosen, not just measured:** with llama.cpp a longer context leaves fewer experts on the GPU, so answers get slower. `scripts/check-budget-model.sh` runs `bench/sweep`: for 131,072, 262,144, 524,288 and 1,048,576 tokens it runs `vramless up --budget` with `VRAMLESS_CONTEXT` (a new instance each time), reads the context llama.cpp serves (`meta.n_ctx` in `/v1/models`), times a prefill of about 16k tokens and an answer of 512, three times each (llama.cpp's `timings` and the wall time), and writes `bench/results/budget-context-<date>.json`, then turns the GPU off. The context is chosen from that file, with the reason recorded; `go run ./bench/sweep -write <context> -from <file>` sets it in the catalog (`--ctx-size`, `context`, `max_output` by the existing rule). Until then llama.cpp chooses the context and `up --budget` says it isn't measured.
+- **`up --budget`:** says it serves Qwen4 at 4-bit on one L4 or T4 through llama.cpp, with the measured context; the cost box already uses the profile's Spot prices.
+- **Tool calls:** the opencode conformance checks of Phase 5 run against llama.cpp's Qwen4 parser (the gateway passes tools through untouched); the first live check does this.
+- **`bench/coldstart`** names its file `coldstart-budget-<date>.json` for the budget model.
 
 **Done when**
-- [ ] Catalog tests: `engine`, `image`, `args` and `files` parse and validate; a `llamacpp` model needs `files`; vLLM entries behave as before.
-- [ ] Mirror tests (fake Hugging Face and S3): only the files matching `files` are copied, and the `.complete` list names them.
-- [ ] Agent tests: the copy from S3 to the local directory (fake S3, a temp dir) with its progress, and readiness from a fake llama.cpp `/health` that answers 503, then 200.
-- [ ] Terraform plan tests: the engine unit for each engine, and the instance-store mount.
-- [ ] `up --budget --dry-run` golden output.
+- [x] Catalog tests: `engine`, `image`, `args` and `files` parse and validate; a `llamacpp` model needs `files`; vLLM entries behave as before.
+- [x] Mirror tests (fake Hugging Face and S3): only the files matching `files` are copied, and the `.complete` list names them.
+- [x] Agent tests: the copy from S3 to the local directory (fake S3, a temp dir) with its progress, and readiness from a fake llama.cpp `/health` that answers 503, then 200.
+- [x] Terraform plan tests: the engine unit for each engine, and the instance-store mount.
+- [x] `up --budget --dry-run` golden output.
 
 **🟠 Live checks**
-- [ ] `up --budget` on g6.4xlarge: opencode completes the three Phase 9 tasks with tool calls working.
+- **Status (2026-12-15):** the code is merged; the live checks below are blocked because no L4 or T4 Spot instance could be launched in ca-central-1 (`docs/live-checks.md`, `bench/results/spot-budget-gpu-2026-12-15.json`). They run once a pool's Spot placement score allows it, and until then solo mode's default stays on g7e.
+- [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [ ] The context sweep is committed, and the catalog's context comes from it.
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
 - [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.
@@ -842,7 +855,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `concurrency`: 1, 4, 8 and 16 sessions;
   - `prefix-cache`: on vs off;
   - `batching`: `--max-num-seqs` 16 / 64 / 256;
-  - `quantization`: FP8 on g7e with vLLM vs 4-bit on l4-24g with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
+  - `quantization`: FP8 on g7e with vLLM vs 4-bit on budget-gpu with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
   - `hybrid`: a scripted opencode task that plans with the plan agent and builds with the build agent, recording each backend's share of requests and tokens and the Bedrock $ per session. Once committed, the `up` cost box uses it for hybrid mode.
 - Metrics per run:
   - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;

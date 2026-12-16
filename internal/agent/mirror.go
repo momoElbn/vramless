@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +25,7 @@ import (
 // implements it.
 type ObjectStore interface {
 	ListObjectsV2(context.Context, *s3.ListObjectsV2Input, ...func(*s3.Options)) (*s3.ListObjectsV2Output, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 	CreateMultipartUpload(context.Context, *s3.CreateMultipartUploadInput, ...func(*s3.Options)) (*s3.CreateMultipartUploadOutput, error)
 	UploadPart(context.Context, *s3.UploadPartInput, ...func(*s3.Options)) (*s3.UploadPartOutput, error)
@@ -43,6 +47,7 @@ const (
 	stallTimeout  = 2 * time.Minute
 	maxTreePages  = 100
 	maxTreeAnswer = 16 << 20
+	maxMarker     = 16 << 20
 )
 
 // mirror copies one revision of a Hugging Face model into the bucket, under
@@ -52,6 +57,7 @@ type mirror struct {
 	bucket   string
 	repo     string
 	revision string
+	patterns []string // the files to mirror (path.Match); none means all
 	hubURL   string
 	client   *http.Client
 	logger   *slog.Logger
@@ -61,6 +67,17 @@ type mirror struct {
 	retryDelay time.Duration
 
 	progress progress
+
+	// files are the revision's files the model uses, once run has
+	// succeeded with patterns; nil without them.
+	files []hubFile
+}
+
+// manifest is the marker's content.
+type manifest struct {
+	Repo     string    `json:"repo"`
+	Revision string    `json:"revision"`
+	Files    []hubFile `json:"files"`
 }
 
 // Progress is how much of the weights the mirror has copied, in bytes. It is
@@ -102,6 +119,7 @@ func newMirror(cfg Config, store ObjectStore, hubURL string, logger *slog.Logger
 		bucket:   cfg.Bucket,
 		repo:     cfg.ModelRepo,
 		revision: cfg.ModelRevision,
+		patterns: cfg.ModelFiles,
 		hubURL:   strings.TrimSuffix(hubURL, "/"),
 		// No overall timeout: a weights file takes as long as it takes. A
 		// download that stops moving is cancelled (stallReader).
@@ -115,18 +133,44 @@ func newMirror(cfg Config, store ObjectStore, hubURL string, logger *slog.Logger
 
 func (m *mirror) prefix() string { return "models/" + m.repo + "/" + m.revision }
 
+// wants reports whether the model uses a file of the repository.
+func (m *mirror) wants(file string) bool {
+	if len(m.patterns) == 0 {
+		return true
+	}
+	for _, p := range m.patterns {
+		if ok, _ := path.Match(p, file); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // run mirrors the model, unless an earlier run finished it. Files already in
 // the bucket with the right size are kept, so a run cut off by a Spot reclaim
-// is resumed: an S3 object only appears once it is whole.
+// is resumed: an S3 object only appears once it is whole. With patterns, the
+// marker's list of files says whether an earlier run copied the ones they
+// match: a model that uses part of a repository mirrors only that part.
 func (m *mirror) run(ctx context.Context) error {
 	have, err := m.list(ctx)
 	if err != nil {
 		return err
 	}
 	marker := m.prefix() + completeSuffix
+	var earlier []hubFile
 	if _, ok := have[marker]; ok {
-		m.logger.Info("weights already in S3", slog.String("prefix", m.prefix()+"/"))
-		return nil
+		if len(m.patterns) == 0 {
+			m.logger.Info("weights already in S3", slog.String("prefix", m.prefix()+"/"))
+			return nil
+		}
+		if earlier, err = m.marked(ctx, marker); err != nil {
+			return err
+		}
+		if files, ok := m.covered(earlier); ok {
+			m.files = files
+			m.logger.Info("weights already in S3", slog.String("prefix", m.prefix()+"/"), slog.Int("files", len(files)))
+			return nil
+		}
 	}
 	files, err := m.hubFiles(ctx)
 	if err != nil {
@@ -176,19 +220,60 @@ func (m *mirror) run(ctx context.Context) error {
 		return err
 	}
 
-	body, err := json.Marshal(struct {
-		Repo     string    `json:"repo"`
-		Revision string    `json:"revision"`
-		Files    []hubFile `json:"files"`
-	}{m.repo, m.revision, files})
+	// The marker lists what is in the bucket: an earlier run's files too.
+	all := slices.Clone(files)
+	for _, f := range earlier {
+		if !slices.ContainsFunc(all, func(g hubFile) bool { return g.Path == f.Path }) {
+			all = append(all, f)
+		}
+	}
+	slices.SortFunc(all, func(a, b hubFile) int { return strings.Compare(a.Path, b.Path) })
+	body, err := json.Marshal(manifest{m.repo, m.revision, all})
 	if err != nil {
 		return fmt.Errorf("mirror: %w", err)
 	}
 	if err := m.put(ctx, marker, body); err != nil {
 		return err
 	}
+	if len(m.patterns) > 0 {
+		m.files = files
+	}
 	m.logger.Info("weights mirrored", slog.String("prefix", m.prefix()+"/"))
 	return nil
+}
+
+// marked returns the files the marker lists.
+func (m *mirror) marked(ctx context.Context, marker string) ([]hubFile, error) {
+	out, err := m.store.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(m.bucket), Key: aws.String(marker)})
+	if err != nil {
+		return nil, fmt.Errorf("read s3://%s/%s: %w", m.bucket, marker, err)
+	}
+	defer out.Body.Close()
+	var man manifest
+	if err := json.NewDecoder(io.LimitReader(out.Body, maxMarker)).Decode(&man); err != nil {
+		// An unreadable marker is mirrored again: the files already there
+		// are kept.
+		m.logger.Warn("the weights' marker can't be read", slog.String("key", marker), slog.String("error", err.Error()))
+		return nil, nil
+	}
+	return man.Files, nil
+}
+
+// covered returns the listed files the model uses, and whether each pattern
+// matches one of them.
+func (m *mirror) covered(listed []hubFile) ([]hubFile, bool) {
+	var files []hubFile
+	for _, f := range listed {
+		if fs.ValidPath(f.Path) && m.wants(f.Path) {
+			files = append(files, f)
+		}
+	}
+	for _, p := range m.patterns {
+		if !slices.ContainsFunc(files, func(f hubFile) bool { ok, _ := path.Match(p, f.Path); return ok }) {
+			return nil, false
+		}
+	}
+	return files, true
 }
 
 // list returns the size of every object whose key starts with the
@@ -241,6 +326,9 @@ func (m *mirror) hubFiles(ctx context.Context) ([]hubFile, error) {
 			if !fs.ValidPath(e.Path) || e.Path == "." || e.Size < 0 {
 				return nil, fmt.Errorf("hugging face: refusing the file %q", e.Path)
 			}
+			if !m.wants(e.Path) {
+				continue
+			}
 			f := hubFile{Path: e.Path, Size: e.Size}
 			if e.LFS != nil {
 				f.SHA256 = e.LFS.OID
@@ -250,7 +338,15 @@ func (m *mirror) hubFiles(ctx context.Context) ([]hubFile, error) {
 		next = link
 	}
 	if len(files) == 0 {
+		if len(m.patterns) > 0 {
+			return nil, fmt.Errorf("hugging face: no file of %s@%s matches %s", m.repo, m.revision, strings.Join(m.patterns, ", "))
+		}
 		return nil, fmt.Errorf("hugging face: %s@%s has no files", m.repo, m.revision)
+	}
+	// A pattern that matches nothing is a mistake in the catalog, and would
+	// send each boot back to Hugging Face.
+	if _, ok := m.covered(files); !ok {
+		return nil, fmt.Errorf("hugging face: a pattern of %s matches no file of %s@%s", strings.Join(m.patterns, ", "), m.repo, m.revision)
 	}
 	return files, nil
 }

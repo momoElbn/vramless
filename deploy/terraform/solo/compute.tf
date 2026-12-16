@@ -21,15 +21,24 @@ locals {
     VRAMLESS_API_KEY_PARAM  = "${local.ssm_prefix}/api-key"
     VRAMLESS_CERT_PARAM     = "${local.ssm_prefix}/cert-sha256"
     VRAMLESS_WEIGHTS_READY  = "/run/vramless/weights-ready"
+    # Optional: the patterns of the files to mirror, and where on the
+    # instance to copy them (llama.cpp reads local files).
+    VRAMLESS_MODEL_FILES = join(",", var.model_files)
+    VRAMLESS_MODEL_DIR   = local.model_dir
   }
+
+  # llama.cpp reads the model from the instance's disk; vLLM streams it from S3.
+  model_dir = var.engine == "llamacpp" ? "/opt/vramless/models" : ""
 
   # /etc/vramless/boot.env, for the scripts and units below.
   boot_env = {
-    VRAMLESS_REGION      = var.region
-    VRAMLESS_ASG         = local.gpu_name
-    VRAMLESS_LOG_GROUP   = local.gpu_name
-    VRAMLESS_ACCELERATOR = local.gpu ? "gpu" : "cpu"
-    VRAMLESS_VLLM_IMAGE  = var.vllm_image
+    VRAMLESS_REGION       = var.region
+    VRAMLESS_ASG          = local.gpu_name
+    VRAMLESS_LOG_GROUP    = local.gpu_name
+    VRAMLESS_ACCELERATOR  = local.gpu ? "gpu" : "cpu"
+    VRAMLESS_ENGINE       = var.engine
+    VRAMLESS_ENGINE_IMAGE = var.engine_image
+    VRAMLESS_MODEL_DIR    = local.model_dir
   }
 
   # Files the boot script writes. Base64 keeps every value out of the script's
@@ -37,10 +46,10 @@ locals {
   instance_files = {
     "/etc/vramless/agent.env"                         = join("", [for k, v in local.agent_env : "${k}=${v}\n"])
     "/etc/vramless/boot.env"                          = join("", [for k, v in local.boot_env : "${k}=${v}\n"])
-    "/etc/vramless/vllm.args"                         = join("", [for a in var.vllm_args : "${a}\n"])
-    "/usr/local/bin/vramless-vllm"                    = file("${path.module}/files/vramless-vllm.sh")
+    "/etc/vramless/engine.args"                       = join("", [for a in var.engine_args : "${a}\n"])
+    "/usr/local/bin/vramless-engine"                  = file("${path.module}/files/vramless-engine.sh")
     "/etc/systemd/system/vramless-agent.service"      = file("${path.module}/files/vramless-agent.service")
-    "/etc/systemd/system/vramless-vllm.service"       = file("${path.module}/files/vramless-vllm.service")
+    "/etc/systemd/system/vramless-engine.service"     = file("${path.module}/files/vramless-engine.service")
     "/etc/systemd/system/vramless-scale-down.service" = file("${path.module}/files/vramless-scale-down.service")
   }
 
@@ -49,6 +58,7 @@ locals {
     asg_name     = local.gpu_name
     agent_source = local.agent_source
     agent_sha256 = var.agent_sha256
+    model_dir    = local.model_dir
     files        = { for path, content in local.instance_files : path => base64encode(replace(content, "\r\n", "\n")) }
   })
 }
@@ -61,7 +71,7 @@ resource "aws_launch_template" "gpu" {
   update_default_version = true
 
   image_id      = data.aws_ssm_parameter.ami.insecure_value
-  instance_type = var.instance_types[0] # the ASG's overrides choose among all of them
+  instance_type = local.types_share_zones ? var.instance_types[0] : null # the group chooses among all of them
   user_data     = base64encode(replace(local.user_data, "\r\n", "\n"))
 
   # No key_name: there is no SSH.
@@ -119,7 +129,8 @@ resource "aws_autoscaling_group" "gpu" {
     instances_distribution {
       on_demand_base_capacity                  = 0
       on_demand_percentage_above_base_capacity = 0
-      spot_allocation_strategy                 = "capacity-optimized-prioritized"
+      on_demand_allocation_strategy            = local.types_share_zones ? "prioritized" : "lowest-price"
+      spot_allocation_strategy                 = local.types_share_zones ? "capacity-optimized-prioritized" : "price-capacity-optimized"
     }
 
     launch_template {
@@ -128,11 +139,33 @@ resource "aws_autoscaling_group" "gpu" {
         version            = aws_launch_template.gpu.latest_version
       }
 
+      # The profile's types, in its order (network.tf: types_share_zones).
       dynamic "override" {
-        for_each = var.instance_types
+        for_each = local.types_share_zones ? var.instance_types : []
 
         content {
           instance_type = override.value
+        }
+      }
+
+      # Or the types each zone may launch, among those it offers.
+      dynamic "override" {
+        for_each = local.types_share_zones ? [] : [var.instance_types]
+
+        content {
+          instance_requirements {
+            allowed_instance_types = override.value
+
+            # Required, and at least 1 (the provider checks it only on
+            # apply): the allowed types are what choose.
+            vcpu_count {
+              min = 1
+            }
+
+            memory_mib {
+              min = 1
+            }
+          }
         }
       }
     }
@@ -154,8 +187,8 @@ resource "aws_autoscaling_group" "gpu" {
     ignore_changes = [desired_capacity]
 
     precondition {
-      condition     = length(local.instance_zones) > 0
-      error_message = "No zone of this stack's subnets offers all of the instance types ${join(", ", var.instance_types)}: choose types that share a zone in this region."
+      condition     = length(local.types_in_no_zone) == 0
+      error_message = "No zone of this stack's subnets offers ${join(", ", local.types_in_no_zone)}: choose types this region has."
     }
   }
 }

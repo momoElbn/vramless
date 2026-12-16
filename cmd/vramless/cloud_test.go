@@ -73,6 +73,7 @@ type harness struct {
 	launches    []launch
 	ip          string
 	agentSeen   []string // Authorization headers of /v1 requests
+	planned     tf.Vars  // the last plan's variables
 }
 
 type launch struct {
@@ -297,6 +298,9 @@ func (f *fakeTF) setState(resources []string) error {
 
 func (f *fakeTF) Plan(_ context.Context, v tf.Vars) (tf.Plan, error) {
 	f.next = v
+	f.h.mu.Lock()
+	f.h.planned = v
+	f.h.mu.Unlock()
 	var p tf.Plan
 	applied, _, err := tf.Deployed(f.dir)
 	if err != nil {
@@ -395,7 +399,7 @@ func gpuCatalog(t *testing.T) catalogLoader {
 			if c.Models[i].ID == "qwen4-35b" {
 				c.Models[i].HFRepo = "Qwen/Test-35B-FP8"
 				c.Models[i].Revision = strings.Repeat("c", 40)
-				c.Models[i].VLLMImage = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
+				c.Models[i].Image = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
 			}
 		}
 		return c, nil
@@ -413,7 +417,7 @@ func cpuOnlyCatalog(t *testing.T) catalogLoader {
 		}
 		for i := range c.Models {
 			if c.Models[i].GPUProfile != "cpu" {
-				c.Models[i].Revision, c.Models[i].VLLMImage = "", ""
+				c.Models[i].Revision, c.Models[i].Image = "", ""
 			}
 		}
 		return c, nil

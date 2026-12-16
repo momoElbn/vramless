@@ -31,6 +31,10 @@ type Health struct {
 	// Mirror is how much of the weights the agent has copied into the bucket
 	// so far; null when no copy is running (done, or not needed).
 	Mirror *Progress `json:"mirror"`
+	// Copy is how much of the model the agent has copied from the bucket to
+	// the instance's disk, for an engine that reads local files (llama.cpp);
+	// null when no copy is running.
+	Copy *Progress `json:"copy"`
 }
 
 // Boot is when each step of the instance's boot happened; null until it has.
@@ -114,6 +118,7 @@ func (a *Agent) serveHealth(w http.ResponseWriter, _ *http.Request) {
 		UptimeS:  int64(a.now().Sub(a.life.launch) / time.Second),
 		Boot:     a.bootTimes(),
 		Mirror:   a.mirror.progress.snapshot(),
+		Copy:     a.copy.progress.snapshot(),
 	})
 }
 

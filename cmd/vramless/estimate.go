@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/pricing"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -138,7 +139,14 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 	lines = append(lines, "",
 		fmt.Sprintf("It turns itself off after %s without a request, and after %s at the latest.", d.stack.IdleTimeout, d.stack.MaxUptime))
 	if !mirrored {
-		lines = append(lines, fmt.Sprintf("The first start copies %s from Hugging Face into your bucket.", d.model.HFRepo))
+		what := d.model.HFRepo
+		if len(d.model.Files) > 0 {
+			what = strings.Join(d.model.Files, ", ") + " of " + what
+		}
+		lines = append(lines, fmt.Sprintf("The first start copies %s from Hugging Face into your bucket.", what))
+	}
+	if d.model.EngineName() == catalog.EngineLlamaCpp {
+		lines = append(lines, "Each start copies the model from the bucket to the instance's disk, where llama.cpp reads it.")
 	}
 	if d.stack.Fallback != config.FallbackOff {
 		lines = append(lines, "There is no Bedrock fallback yet: while the GPU is off, requests wait for it.")

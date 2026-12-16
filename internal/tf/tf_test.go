@@ -33,7 +33,7 @@ func TestVarsMatchTheModuleInputs(t *testing.T) {
 	set := map[string]bool{}
 	typ := reflect.TypeFor[Vars]()
 	for i := range typ.NumField() {
-		name := typ.Field(i).Tag.Get("json")
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
 		set[name] = true
 		if _, ok := declared[name]; !ok {
 			t.Errorf("Vars sets %q, which the module doesn't declare", name)
@@ -49,7 +49,7 @@ func TestVarsMatchTheModuleInputs(t *testing.T) {
 func TestEmbeddedModuleIsComplete(t *testing.T) {
 	for _, p := range []string{
 		"versions.tf", "network.tf", "compute.tf", "user_data.sh.tftpl", ".terraform.lock.hcl",
-		"files/vramless-vllm.sh", "files/vramless-agent.service",
+		"files/vramless-engine.sh", "files/vramless-agent.service",
 	} {
 		if _, err := solo.Module.ReadFile(p); err != nil {
 			t.Errorf("%s: %v", p, err)
@@ -91,7 +91,7 @@ func TestWriteModuleKeepsStateAndVariables(t *testing.T) {
 			t.Errorf("%s: %q, %v", p, data, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "files", "vramless-vllm.sh")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "files", "vramless-engine.sh")); err != nil {
 		t.Error(err)
 	}
 }

@@ -250,3 +250,22 @@ Findings:
 - **A wake soon after the GPU stops waits for the old instance.** Each cycle woke the group right after the previous instance had been told to stop. A g7e took 363 to 403 s to terminate. The account's G Spot quota is 16 vCPUs, all of one g7e.4xlarge, and the stopping instance still counts against it. Every launch until then failed with `UnfulfillableCapacity`, four per cycle, with AWS waiting longer each time; the try that worked came 8 minutes after the one before. Some failures also came up to a minute after the old instance had left, so the quota is the likely cause, not a proven one: the next run with a 32-vCPU quota will tell. It hits real use too: anyone who wakes the GPU within minutes of an idle stop waits the same way.
 - **What changed:** a request to raise the quota to 32 vCPUs (pending since 2026-12-15); the preflight (`init`, `up`, `status`) and `scripts/preflight.sh` warn when the quota is under twice the profile's largest type; `bench/coldstart` wakes the group only once it lists no instance, and records each cycle's failed launches and when its instance left.
 - The launch-to-first-token time (550 s) is the boot itself. The time from a wake to the launch with no quota in the way isn't in a result file yet; the next cold-start run measures it.
+
+## Phase 9B: the context sweep (2026-12-15)
+
+- Result: **blocked**. No L4 or T4 Spot instance could be launched in ca-central-1, so no context was measured. momoElbn chose to merge the code and leave Phase 9B's live checks open until Spot capacity returns.
+- Run by: momoElbn, with `scripts/check-budget-model.sh` (commits 36a069f to a9de60c). Claude Code read the group's launch errors and AWS's Spot placement scores afterwards (read-only).
+- Files: [bench/results/spot-budget-gpu-2026-12-15.json](../bench/results/spot-budget-gpu-2026-12-15.json)
+
+What happened:
+- The stack was rebuilt (it had been removed after Phase 9), and the budget model's `UD-Q4_K_XL` files were mirrored from Hugging Face into the bucket on a CPU Spot instance: that part works, and the next try starts from the bucket.
+- Every launch of the GPU failed with `UnfulfillableCapacity`: 16 of 16 attempts between 23:08 and 23:47 UTC, in ca-central-1a, 1b and 1d. The first ones offered g6.4xlarge, g6.2xlarge and gr6.4xlarge in 1a and 1b; after the profile gained g4dn.4xlarge and the group gained 1d (below), the same.
+- AWS's Spot placement score (1 to 10, one instance) was 1 for every L4 and T4 type in every zone, and for g7e.2xlarge; g7e.4xlarge, the type Phase 9 ran on, scored 9.
+- No G instance was running, so the 16-vCPU Spot quota wasn't the cause this time. The pools of the cheap GPUs had no Spot capacity for this account.
+
+What changed in the code (PR #15):
+- The profile became `budget-gpu`: g6.4xlarge, g6.2xlarge, gr6.4xlarge and g4dn.4xlarge (a T4).
+- When a profile's types aren't all in every zone, the group lists them as allowed types and each zone launches those it has, so 1d's g6 pools are used.
+- The sweep stops at the first failed `up`, and says when its contexts ran on different types.
+
+Next: try again when an L4 or T4 pool scores well (`aws ec2 get-spot-placement-scores --instance-types g6.4xlarge g4dn.4xlarge --target-capacity 1 --single-availability-zone --region-names ca-central-1`), then run the four checks in order. Until then solo mode's default stays `qwen4-35b` on g7e.

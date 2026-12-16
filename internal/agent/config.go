@@ -7,6 +7,9 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -24,11 +27,16 @@ type Config struct {
 	LogGroup      string
 	APIKeyParam   string
 	CertParam     string
-	WeightsReady  string // the file whose creation lets vLLM start
+	WeightsReady  string // the file whose creation lets the engine start
+
+	// Optional.
+	ModelFiles []string // patterns of the repository's files to mirror; none means all
+	ModelDir   string   // where to copy the files on the instance, for llama.cpp; empty for vLLM
 }
 
-// ConfigFromEnv reads the configuration through getenv. Every variable is
-// required: the agent turns a paid instance off, so it guesses nothing.
+// ConfigFromEnv reads the configuration through getenv. Every variable but
+// VRAMLESS_MODEL_FILES and VRAMLESS_MODEL_DIR is required: the agent turns a
+// paid instance off, so it guesses nothing.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	var errs []error
 	str := func(name string) string {
@@ -65,6 +73,18 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		APIKeyParam:   str("VRAMLESS_API_KEY_PARAM"),
 		CertParam:     str("VRAMLESS_CERT_PARAM"),
 		WeightsReady:  str("VRAMLESS_WEIGHTS_READY"),
+	}
+	for p := range strings.SplitSeq(getenv("VRAMLESS_MODEL_FILES"), ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		if _, err := path.Match(p, ""); err != nil {
+			errs = append(errs, fmt.Errorf("VRAMLESS_MODEL_FILES: %q: %w", p, err))
+		}
+		c.ModelFiles = append(c.ModelFiles, p)
+	}
+	if c.ModelDir = getenv("VRAMLESS_MODEL_DIR"); c.ModelDir != "" && !filepath.IsAbs(c.ModelDir) {
+		errs = append(errs, fmt.Errorf("VRAMLESS_MODEL_DIR must be an absolute path, not %q", c.ModelDir))
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("agent config: %w", errors.Join(errs...))

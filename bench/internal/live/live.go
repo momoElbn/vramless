@@ -76,8 +76,11 @@ func Open(ctx context.Context, name string) (*Stack, error) {
 		return nil, err
 	}
 	key, err := awsx.ReadAPIKey(ctx, clients.SSM, name)
-	if err != nil {
+	if errors.Is(err, awsx.ErrNotFound) {
 		return nil, fmt.Errorf("stack %s: %w; run `vramless up --stack %s` first", name, err, name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stack %s: %w", name, err)
 	}
 	return New(name, st.Region, cat.Models[i], clients, 0, key)
 }
@@ -174,6 +177,99 @@ func (s *Stack) FirstToken(ctx context.Context) (time.Duration, error) {
 	return 0, errors.New("first request: the stream ended without a token")
 }
 
+// Timing is one answer's speed: what the engine reports (llama.cpp's
+// `timings`; zero when the engine sends none) and the time this machine
+// waited for the whole answer.
+type Timing struct {
+	PromptTokens  int     `json:"prompt_tokens"`
+	OutputTokens  int     `json:"output_tokens"`
+	PromptMS      float64 `json:"prompt_ms"`
+	PredictedMS   float64 `json:"predicted_ms"`
+	PromptPerS    float64 `json:"prompt_tokens_per_s"`
+	PredictedPerS float64 `json:"predicted_tokens_per_s"`
+	CachedTokens  int     `json:"cached_tokens"`
+	DraftAccepted int     `json:"draft_accepted,omitempty"`
+	DraftTokens   int     `json:"draft_tokens,omitempty"`
+	WallS         float64 `json:"wall_s"`
+}
+
+// Complete sends one non-streamed chat request to the agent and returns its
+// timing. A prompt meant to be prefilled whole must not share its start with
+// an earlier one: the engine would take that part from its cache.
+func (s *Stack) Complete(ctx context.Context, prompt string, maxTokens int) (Timing, error) {
+	client, base, err := s.Agent()
+	if err != nil {
+		return Timing{}, err
+	}
+	body, _ := json.Marshal(map[string]any{
+		"model":      s.Model.ID,
+		"messages":   []map[string]string{{"role": "user", "content": prompt}},
+		"max_tokens": maxTokens,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return Timing{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.key)
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return Timing{}, fmt.Errorf("request: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	wall := time.Since(start)
+	if err != nil {
+		return Timing{}, fmt.Errorf("request: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Timing{}, fmt.Errorf("request: %s: %s", resp.Status, strings.TrimSpace(string(data[:min(len(data), 512)])))
+	}
+	return ParseTiming(data, wall)
+}
+
+// ParseTiming reads an answer's usage and, from llama.cpp, its timings.
+func ParseTiming(body []byte, wall time.Duration) (Timing, error) {
+	var a struct {
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+		Timings struct {
+			CacheN        int     `json:"cache_n"`
+			PromptN       int     `json:"prompt_n"`
+			PromptMS      float64 `json:"prompt_ms"`
+			PromptPerS    float64 `json:"prompt_per_second"`
+			PredictedN    int     `json:"predicted_n"`
+			PredictedMS   float64 `json:"predicted_ms"`
+			PredictedPerS float64 `json:"predicted_per_second"`
+			DraftN        int     `json:"draft_n"`
+			DraftAccepted int     `json:"draft_n_accepted"`
+		} `json:"timings"`
+	}
+	if err := json.Unmarshal(body, &a); err != nil {
+		return Timing{}, fmt.Errorf("the answer: %w", err)
+	}
+	if a.Usage.CompletionTokens == 0 && a.Timings.PredictedN == 0 {
+		return Timing{}, errors.New("the answer has no tokens")
+	}
+	t := Timing{
+		PromptTokens: a.Usage.PromptTokens, OutputTokens: a.Usage.CompletionTokens,
+		PromptMS: a.Timings.PromptMS, PredictedMS: a.Timings.PredictedMS,
+		PromptPerS: a.Timings.PromptPerS, PredictedPerS: a.Timings.PredictedPerS,
+		CachedTokens: a.Timings.CacheN, DraftTokens: a.Timings.DraftN, DraftAccepted: a.Timings.DraftAccepted,
+		WallS: wall.Round(10 * time.Millisecond).Seconds(),
+	}
+	if t.PromptTokens == 0 {
+		t.PromptTokens = a.Timings.PromptN
+	}
+	if t.OutputTokens == 0 {
+		t.OutputTokens = a.Timings.PredictedN
+	}
+	return t, nil
+}
+
 // HasToken reports whether an SSE line carries generated text: answer or
 // reasoning, under the field names vLLM uses.
 func HasToken(line string) bool {
@@ -199,8 +295,8 @@ func HasToken(line string) bool {
 	return false
 }
 
-// MaxModelLen asks vLLM, through the agent, for the context it serves the
-// stack's model with.
+// MaxModelLen asks the engine, through the agent, for the context it serves
+// the stack's model with.
 func (s *Stack) MaxModelLen(ctx context.Context) (int, error) {
 	client, base, err := s.Agent()
 	if err != nil {
@@ -226,33 +322,43 @@ func (s *Stack) MaxModelLen(ctx context.Context) (int, error) {
 	return ParseMaxModelLen(body, s.Model.ID)
 }
 
-// ParseMaxModelLen reads max_model_len for model from vLLM's /v1/models.
+// ParseMaxModelLen reads the context model is served with from the engine's
+// /v1/models: vLLM's max_model_len, or llama.cpp's meta.n_ctx (llama.cpp
+// serves one model, under the first of its aliases).
 func ParseMaxModelLen(body []byte, model string) (int, error) {
 	var list struct {
 		Data []struct {
 			ID          string `json:"id"`
 			MaxModelLen int    `json:"max_model_len"`
+			OwnedBy     string `json:"owned_by"`
+			Meta        struct {
+				NCtx int `json:"n_ctx"`
+			} `json:"meta"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return 0, fmt.Errorf("vLLM's model list: %w", err)
+		return 0, fmt.Errorf("the model list: %w", err)
 	}
 	for _, m := range list.Data {
 		if m.ID == model && m.MaxModelLen > 0 {
 			return m.MaxModelLen, nil
 		}
 	}
-	return 0, fmt.Errorf("vLLM's model list has no max_model_len for %s", model)
+	if len(list.Data) == 1 && list.Data[0].OwnedBy == "llamacpp" && list.Data[0].Meta.NCtx > 0 {
+		return list.Data[0].Meta.NCtx, nil
+	}
+	return 0, fmt.Errorf("the model list has no context for %s", model)
 }
 
 // MaxOutput is the most one answer may take of a context: a quarter of it, at
 // most 32768 tokens (PLAN.md, Model catalog).
-func MaxOutput(context int) int { return min(context/4, 32768) }
+func MaxOutput(context int) int { return catalog.MaxOutputFor(context) }
 
-// SetContext writes a measured context into the catalog file at path: the
-// model's `--max-model-len` argument, and its `context` and `max_output`,
-// with a comment naming the result file. The file is parsed afterwards, so a
-// change that would break it is refused.
+// SetContext writes a measured or chosen context into the catalog file at
+// path: the engine's context argument (vLLM's `--max-model-len`, llama.cpp's
+// `--ctx-size`, added at the start of the args if missing), and the model's
+// `context` and `max_output`, with a comment naming the result file. The file
+// is parsed afterwards, so a change that would break it is refused.
 func SetContext(path, model string, context int, result string) error {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -266,10 +372,19 @@ func SetContext(path, model string, context int, result string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	return os.WriteFile(path, []byte(out), info.Mode().Perm()) // the file keeps its mode
+	return os.WriteFile(path, []byte(out), info.Mode().Perm()) //nolint:gosec // G703: the catalog file the person named; it keeps its mode
 }
 
 func setContext(file, model string, context int, result string) (string, error) {
+	before, err := catalog.Parse([]byte(file))
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(before.Models, func(m catalog.Model) bool { return m.ID == model })
+	if i < 0 {
+		return "", fmt.Errorf("no model %s", model)
+	}
+	arg := before.Models[i].ContextArg()
 	lines := strings.Split(file, "\n")
 	start := slices.Index(lines, "  - id: "+model)
 	if start < 0 {
@@ -294,21 +409,21 @@ func setContext(file, model string, context int, result string) (string, error) 
 		if strings.HasPrefix(trimmed, "context:") || strings.HasPrefix(trimmed, "max_output:") {
 			continue // written again below
 		}
-		if strings.HasPrefix(trimmed, "vllm_args:") {
+		if strings.HasPrefix(trimmed, "args:") {
 			inArgs = true
 		}
 		if inArgs {
-			for _, old := range []string{"--max-model-len, auto", `--max-model-len, "`} {
+			for _, old := range []string{arg + ", auto", arg + `, "`} {
 				i := strings.Index(l, old)
 				if i < 0 {
 					continue
 				}
-				rest := l[i+len("--max-model-len, "):]
+				rest := l[i+len(arg+", "):]
 				j := strings.IndexAny(rest, ",]")
 				if j < 0 {
 					j = len(rest)
 				}
-				l = l[:i] + `--max-model-len, "` + n + `"` + rest[j:]
+				l = l[:i] + arg + `, "` + n + `"` + rest[j:]
 				replaced = true
 				break
 			}
@@ -318,8 +433,14 @@ func setContext(file, model string, context int, result string) (string, error) 
 			inArgs, argsEnd = false, len(kept)
 		}
 	}
+	if !replaced && argsEnd >= 0 && arg == "--ctx-size" {
+		// llama.cpp chose the context until now: the argument is added.
+		at := slices.IndexFunc(kept, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "args: [") })
+		kept[at] = strings.Replace(kept[at], "args: [", "args: ["+arg+`, "`+n+`", `, 1)
+		replaced = true
+	}
 	if !replaced || argsEnd < 0 {
-		return "", fmt.Errorf("model %s has no --max-model-len in its vllm_args", model)
+		return "", fmt.Errorf("model %s has no %s in its args", model, arg)
 	}
 	add := []string{
 		fmt.Sprintf("    context: %d   # measured: %s", context, result),

@@ -59,8 +59,8 @@ func TestTheCLIPlansTheEmbeddedModule(t *testing.T) {
 		Stack: "dev", Region: "ca-central-1", VramlessVersion: "v0.0.1-test",
 		GPUProfile: "cpu", InstanceTypes: []string{"m7i.xlarge", "m6i.xlarge"}, RootGB: 40,
 		ModelRepo: "Qwen/Qwen2.5-Coder-1.5B-Instruct", ModelRevision: "2e1fd397ee46e1388853d2af2c993145b0f1098a",
-		ServedName: "dev-tiny", VLLMImage: "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
-		VLLMArgs:    []string{"--model", "s3://bucket/models/m/"},
+		ServedName: "dev-tiny", EngineImage: "vllm/vllm-openai-cpu:v0.35.0@sha256:" + strings.Repeat("a", 64),
+		EngineArgs:  []string{"--model", "s3://bucket/models/m/"},
 		IdleTimeout: "15m", MaxUptime: "12h", CreateBucket: true,
 	})
 	if err != nil {

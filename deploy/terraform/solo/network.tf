@@ -16,11 +16,18 @@ locals {
   vpc_cidr = "10.42.0.0/16"
   azs      = slice(sort(data.aws_availability_zones.available.names), 0, min(3, length(data.aws_availability_zones.available.names)))
 
-  # The group launches only in the subnets of zones that offer every type of
-  # its profile: AWS refuses a type in a zone without it
-  # (InvalidFleetConfiguration), and retries without trying the next zone
-  # first. g7e, for one, is in ca-central-1a only.
-  instance_zones = sort(tolist(setintersection(local.azs, [for o in data.aws_ec2_instance_type_offerings.profile : o.locations]...)))
+  # The zones of the stack's subnets that offer each type of the profile.
+  # g7e, for one, is in ca-central-1a only, and g4dn and gr6 are not in 1d.
+  type_zones = { for t, o in data.aws_ec2_instance_type_offerings.profile : t => setintersection(local.azs, o.locations) }
+  # The group launches in the subnets of the zones that offer at least one
+  # type. When each type is in every one of them, the group's overrides keep
+  # the profile's order. Otherwise AWS refuses an override in a zone without
+  # its type (InvalidFleetConfiguration) and retries that zone, so the group
+  # lists the allowed types instead and each zone launches those it offers
+  # (attribute-based selection), cheapest first among those with capacity.
+  instance_zones    = sort(tolist(setunion(values(local.type_zones)...)))
+  types_share_zones = alltrue([for t, z in local.type_zones : length(z) == length(local.instance_zones)])
+  types_in_no_zone  = [for t in var.instance_types : t if length(local.type_zones[t]) == 0]
 }
 
 data "aws_ec2_instance_type_offerings" "profile" {
