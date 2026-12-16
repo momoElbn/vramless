@@ -413,9 +413,25 @@ func TestUpSaysWhenTheInstanceTurnsItselfOff(t *testing.T) {
 		}
 	}
 	h.env.now = fastClock()
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: wait}}\n") // up waits only then
 	out, err := h.up("--model", "dev-tiny", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "turned itself off") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// With cold_policy fallback, the default, opencode opens while the model
+// is still starting: the frontier model answers meanwhile. --no-code waits.
+func TestUpOpensOpencodeWhileTheModelStarts(t *testing.T) {
+	h := newHarness(t)
+	h.agentState = agent.Starting // never ready
+	out := h.mustUp("--model", "dev-tiny", "--yes")
+	contains(t, out, "Kimi K3.1 on Bedrock answers until the model is ready", "Opening opencode")
+	if len(h.launches) != 1 {
+		t.Errorf("opencode launched %d times, want once", len(h.launches))
+	}
+	if g := h.cloud.Groups["vramless-dev-gpu"]; g == nil || g.Desired != 1 {
+		t.Errorf("the instance wasn't woken: %+v", g)
 	}
 }
 

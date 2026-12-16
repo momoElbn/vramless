@@ -193,18 +193,20 @@ func TestKimiStreamsAToolCall(t *testing.T) {
 		t.Errorf("maxTokens = %v", mt)
 	}
 
-	// What came back.
-	if a.reasoning != "The user wants the file. I'll read it." || a.content != "Reading main.go." {
+	// What came back, recorded from Bedrock (2026-12-16): Kimi thinks, then
+	// calls the tool without text, and reports the prompt it cached on its
+	// own as written to the cache.
+	if !strings.Contains(a.reasoning, "main.go") || a.content != "" {
 		t.Errorf("reasoning %q, content %q", a.reasoning, a.content)
 	}
-	if want := []call{{"tooluse_kimi01", "read", `{"filePath": "main.go"}`}}; !reflect.DeepEqual(a.calls, want) {
+	if want := []call{{"call_6026293c4cd85f848d4ce8cf6c4dbb4f", "read", `{"filePath": "main.go"}`}}; !reflect.DeepEqual(a.calls, want) {
 		t.Errorf("tool calls = %+v, want %+v", a.calls, want)
 	}
 	if a.finish != "tool_calls" {
 		t.Errorf("finish_reason %q", a.finish)
 	}
-	wantUsage := map[string]any{"prompt_tokens": float64(9200), "completion_tokens": float64(40), "total_tokens": float64(9240),
-		"prompt_tokens_details": map[string]any{"cached_tokens": float64(8000), "cache_write_tokens": float64(0)}}
+	wantUsage := map[string]any{"prompt_tokens": float64(308), "completion_tokens": float64(84), "total_tokens": float64(392),
+		"prompt_tokens_details": map[string]any{"cached_tokens": float64(0), "cache_write_tokens": float64(301)}}
 	if !reflect.DeepEqual(a.usage, wantUsage) {
 		t.Errorf("usage = %v, want %v", a.usage, wantUsage)
 	}

@@ -561,7 +561,14 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := startGateway(ctx, u, env, services, d); err != nil {
 		return err
 	}
-	if err := wakeAndWait(ctx, u, env, clients, d); err != nil {
+	// With the fallback taking cold requests, opencode needn't wait for the
+	// model: the frontier model answers until the gateway sees it ready.
+	// --no-code still waits, for the scripts that need the model.
+	wait := wakeAndWait
+	if !o.noCode && d.stack.ColdPolicy == config.ColdFallback && d.stack.Fallback != config.FallbackOff {
+		wait = wakeOnly
+	}
+	if err := wait(ctx, u, env, clients, d); err != nil {
 		return err
 	}
 
@@ -954,15 +961,39 @@ func serviceEnv(env cloudEnv, d deployment) map[string]string {
 	return out
 }
 
-// wakeAndWait sets the group to 1 and follows the boot until the model
-// answers. The compact view shows two steps, the instance and the model; a
-// plain output gets a line for each thing that happened, with its time.
-func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
-	src, err := asg.New(asg.Config{
+func newWaker(env cloudEnv, clients *awsx.Clients, d deployment) (*asg.Source, error) {
+	return asg.New(asg.Config{
 		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
 		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
 		Logger: slog.New(slog.DiscardHandler), // the steps are printed instead
 	})
+}
+
+// wakeOnly sets the group to 1 and returns: the frontier model answers
+// while the instance starts, and the gateway moves to it once it's ready.
+func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	src, err := newWaker(env, clients, d)
+	if err != nil {
+		return err
+	}
+	say := sayer(u)
+	if st, err := src.Poll(ctx); err == nil && st.State == wake.Ready {
+		u.Donef("%s", say("Model ready", "The model is ready."))
+		return nil
+	}
+	if err := src.Wake(ctx); err != nil {
+		return err
+	}
+	u.Donef(say("Instance starting · %s answers until the model is ready",
+		"The instance is starting; %s on Bedrock answers until the model is ready (`vramless status` follows it)."), d.frontier.Name)
+	return nil
+}
+
+// wakeAndWait sets the group to 1 and follows the boot until the model
+// answers. The compact view shows two steps, the instance and the model; a
+// plain output gets a line for each thing that happened, with its time.
+func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	src, err := newWaker(env, clients, d)
 	if err != nil {
 		return err
 	}

@@ -1,164 +1,669 @@
 {
-  "source": "written by hand in Bedrock's ConverseStream wire format (API reference); TestRecordFixtures -record replaces it with a real answer",
+  "source": "recorded from Bedrock in ca-central-1 by TestRecordFixtures",
   "method": "POST",
   "path": "/model/us.moonshotai.kimi-k3.1/converse-stream",
   "status": 200,
+  "headers": {
+    "Content-Type": "application/vnd.amazon.eventstream"
+  },
   "events": [
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "messageStart",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
+        "p": "abcdefghij",
         "role": "assistant"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "contentBlockDelta",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
         "contentBlockIndex": 0,
         "delta": {
           "reasoningContent": {
-            "text": "The user wants the file. "
+            "text": "I"
           }
-        }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "contentBlockDelta",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
         "contentBlockIndex": 0,
         "delta": {
           "reasoningContent": {
-            "text": "I'll read it."
+            "text": " need"
           }
-        }
+        },
+        "p": "abcdefghijklmnopqrstuv"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " respond"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCD"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " user"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " \""
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "Read"
+          }
+        },
+        "p": "abc"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " it"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzAB"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": ".\""
+          }
+        },
+        "p": "abcdefghijklmnopqrstu"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " Should"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHI"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " use"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234567"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " read"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " main"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXY"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": ".go"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " then"
+          }
+        },
+        "p": "abcdefghij"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " describe"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " what"
+          }
+        },
+        "p": "abcdefghijklmno"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " does"
+          }
+        },
+        "p": "abcdefghijklmnop"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "."
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVW"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " Should"
+          }
+        },
+        "p": "abcd"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " note"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " previous"
+          }
+        },
+        "p": "abcdefghijklmn"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " ask"
+          }
+        },
+        "p": "abcdef"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " what"
+          }
+        },
+        "p": "abcdefgh"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " main"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": ".go"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDE"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " do"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuv"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": ","
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " glob"
+          }
+        },
+        "p": "abcde"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " found"
+          }
+        },
+        "p": "abcdefghijklmnopqr"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "."
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": " Read"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 0,
+        "delta": {
+          "reasoningContent": {
+            "text": "."
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABC"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
         ":event-type": "contentBlockStop",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
-        "contentBlockIndex": 0
+        "contentBlockIndex": 0,
+        "p": "abcdefghijklmnopqrstu"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
+        ":event-type": "contentBlockStart",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 1,
+        "p": "abcdefgh",
+        "start": {
+          "toolUse": {
+            "name": "read",
+            "toolUseId": "call_6026293c4cd85f848d4ce8cf6c4dbb4f"
+          }
+        }
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
         ":event-type": "contentBlockDelta",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
         "contentBlockIndex": 1,
         "delta": {
-          "text": "Reading main.go."
-        }
-      }
-    },
-    {
-      "headers": {
-        ":message-type": "event",
-        ":event-type": "contentBlockStop",
-        ":content-type": "application/json"
-      },
-      "payload": {
-        "contentBlockIndex": 1
-      }
-    },
-    {
-      "headers": {
-        ":message-type": "event",
-        ":event-type": "contentBlockStart",
-        ":content-type": "application/json"
-      },
-      "payload": {
-        "contentBlockIndex": 2,
-        "start": {
           "toolUse": {
-            "toolUseId": "tooluse_kimi01",
-            "name": "read"
+            "input": "{\"filePath\": \""
           }
-        }
+        },
+        "p": "abcdefghijkl"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "contentBlockDelta",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
-        "contentBlockIndex": 2,
+        "contentBlockIndex": 1,
         "delta": {
           "toolUse": {
-            "input": "{\"filePath\": "
+            "input": "main"
           }
-        }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "contentBlockDelta",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
-        "contentBlockIndex": 2,
+        "contentBlockIndex": 1,
         "delta": {
           "toolUse": {
-            "input": "\"main.go\"}"
+            "input": ".go"
           }
-        }
+        },
+        "p": "abcdefghijkl"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
-        ":event-type": "contentBlockStop",
-        ":content-type": "application/json"
+        ":content-type": "application/json",
+        ":event-type": "contentBlockDelta",
+        ":message-type": "event"
       },
       "payload": {
-        "contentBlockIndex": 2
+        "contentBlockIndex": 1,
+        "delta": {
+          "toolUse": {
+            "input": "\"}"
+          }
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234567"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
+        ":event-type": "contentBlockStop",
+        ":message-type": "event"
+      },
+      "payload": {
+        "contentBlockIndex": 1,
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST"
+      }
+    },
+    {
+      "headers": {
+        ":content-type": "application/json",
         ":event-type": "messageStop",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345678",
         "stopReason": "tool_use"
       }
     },
     {
       "headers": {
-        ":message-type": "event",
+        ":content-type": "application/json",
         ":event-type": "metadata",
-        ":content-type": "application/json"
+        ":message-type": "event"
       },
       "payload": {
-        "usage": {
-          "inputTokens": 1200,
-          "outputTokens": 40,
-          "totalTokens": 9240,
-          "cacheReadInputTokens": 8000,
-          "cacheWriteInputTokens": 0
-        },
         "metrics": {
-          "latencyMs": 900
+          "latencyMs": 1375
+        },
+        "p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01",
+        "usage": {
+          "cacheReadInputTokenCount": 0,
+          "cacheReadInputTokens": 0,
+          "cacheWriteInputTokenCount": 301,
+          "cacheWriteInputTokens": 301,
+          "inputTokens": 7,
+          "outputTokens": 84,
+          "serverToolUsage": {},
+          "totalTokens": 392
         }
       }
     }
