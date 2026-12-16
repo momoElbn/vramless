@@ -19,6 +19,7 @@ import (
 	"github.com/momoElbn/vramless/internal/auth"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/backend"
+	"github.com/momoElbn/vramless/internal/backend/bedrock"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -64,7 +65,9 @@ No AWS is used and VRAMLESS_API_KEY must be set. --backend-cert-sha256 pins
 that backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
 instead of checking it against CAs.
 
-There is no Bedrock fallback yet.
+While the GPU is off, starting, being reclaimed or full, the stack's frontier
+model on Bedrock answers (its fallback, Kimi K3.1 by default), through the
+inference profile its routing picks. With --backend-url there is no fallback.
 
 Every completion request is recorded in ~/.vramless/usage.db (see
 "vramless cost"). Logs are JSON lines on stderr. GET /healthz and GET /metrics
@@ -101,10 +104,11 @@ request.`,
 			logger := telemetry.NewLogger(cmd.ErrOrStderr(), slog.LevelInfo)
 			// The backend is the URL given, started by hand, or the stack's GPU.
 			var (
-				b       backend.Backend
-				states  wake.StateSource = wake.Static(wake.Ready)
-				gpu     *asg.Source
-				clients *awsx.Clients
+				b        backend.Backend
+				states   wake.StateSource = wake.Static(wake.Ready)
+				gpu      *asg.Source
+				clients  *awsx.Clients
+				frontier backend.Backend // nil: no fallback
 			)
 			if local {
 				if b, err = vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256}); err != nil {
@@ -148,6 +152,11 @@ request.`,
 					return err
 				}
 				b, states = gpu.Backend(key), gpu
+				if stack.Fallback != config.FallbackOff {
+					if frontier, err = frontierBackend(load, stack, clients, logger); err != nil {
+						return err
+					}
+				}
 			}
 			tracer, stopTracing, err := telemetry.NewTracer(cmd.Context(), stack.Telemetry.OTLPEndpoint, version.Get().Version, logger)
 			if err != nil {
@@ -161,10 +170,8 @@ request.`,
 				}
 			}()
 			rt, err := router.New(router.Config{
-				GPU: b,
-				// No fallback until the Bedrock backend works (Phase 10):
-				// the stub would turn every overflow and retry into a 501.
-				Fallback:       nil,
+				GPU:            b,
+				Fallback:       frontier,
 				States:         states,
 				Models:         modelNames(model),
 				ColdPolicy:     stack.ColdPolicy,
@@ -295,4 +302,23 @@ func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, logger *slo
 		return fmt.Errorf("gateway: %w", err)
 	}
 	return nil
+}
+
+// frontierBackend is the stack's frontier model on Bedrock, through the
+// inference profile its routing picks.
+func frontierBackend(load catalogLoader, stack config.Stack, clients *awsx.Clients, logger *slog.Logger) (backend.Backend, error) {
+	cat, err := load()
+	if err != nil {
+		return nil, err
+	}
+	fb, route, err := frontierRoute(cat, stack)
+	if err != nil {
+		return nil, err
+	}
+	b, err := bedrock.New(bedrock.Config{Client: clients.Bedrock, Model: fb, ProfileID: route.ProfileID, Credentials: clients.Credentials, Logger: logger})
+	if err != nil {
+		return nil, err
+	}
+	logger.Info("fallback", slog.String("model", stack.Fallback), slog.String("profile", route.ProfileID))
+	return b, nil
 }

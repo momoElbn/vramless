@@ -149,7 +149,15 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 		lines = append(lines, "Each start copies the model from the bucket to the instance's disk, where llama.cpp reads it.")
 	}
 	if d.stack.Fallback != config.FallbackOff {
-		lines = append(lines, "There is no Bedrock fallback yet: while the GPU is off, requests wait for it.")
+		when := "While the GPU is off or busy"
+		if d.stack.ColdPolicy != config.ColdFallback {
+			when = "When the GPU is busy or fails (cold_policy: " + string(d.stack.ColdPolicy) + ")"
+		}
+		line := fmt.Sprintf("%s, %s answers on Bedrock, per token", when, d.frontier.Name)
+		if p := d.route.Prices; p.Known() {
+			line += fmt.Sprintf(": $%s in, $%s out per 1M (catalog, %s)", perMillion(p.In), perMillion(p.Out), d.frontier.PriceDate)
+		}
+		lines = append(lines, line+".")
 	}
 	u.Box(title, lines...)
 }
@@ -187,4 +195,9 @@ func dollars(v float64) string {
 		return fmt.Sprintf("$%.2f", v)
 	}
 	return fmt.Sprintf("$%.0f", v)
+}
+
+// perMillion writes a price per 1M tokens without trailing zeros: 4.4, 0.011, 22.
+func perMillion(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }

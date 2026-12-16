@@ -28,12 +28,14 @@ func TestRecordAndReadRequests(t *testing.T) {
 	want := []Request{
 		{TS: t0, Stack: "dev", Model: "m", Backend: BackendGPU, PromptTokens: 100, CompletionTokens: 20,
 			TTFT: 150 * time.Millisecond, Duration: 2 * time.Second, Status: 200, SessionID: "s-1", ColdWait: 3 * time.Second},
+		{TS: t0.Add(30 * time.Second), Stack: "dev", Model: "m", Backend: BackendBedrock, PromptTokens: 9000, CompletionTokens: 40,
+			CacheReadTokens: 8000, CacheWriteTokens: 500, Duration: time.Second, Status: 200, SessionID: "s-1", FallbackReason: "cold"},
 		// A failed request has no first token: TTFT comes back as zero.
 		{TS: t0.Add(time.Minute), Stack: "dev", Model: "", Backend: BackendNone, Duration: 4 * time.Millisecond,
 			Status: 400, SessionID: "s-1"},
 	}
 	// Written out of order: they come back by time.
-	for _, i := range []int{1, 0} {
+	for _, i := range []int{2, 1, 0} {
 		if err := s.Record(ctx, want[i]); err != nil {
 			t.Fatal(err)
 		}
@@ -172,6 +174,38 @@ func TestReopenKeepsRowsAndRefusesNewerSchema(t *testing.T) {
 	}
 	if _, err := OpenSQLite(path); err == nil {
 		t.Error("a database with a newer schema was opened")
+	}
+}
+
+// A database from before the prompt cache columns (schema 1) gets them,
+// with zeros in its rows.
+func TestMigrateFromSchema1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range append(migrations[0], "PRAGMA user_version = 1",
+		`INSERT INTO requests (ts, stack, model, backend, prompt_tokens, completion_tokens, duration_ms, status, session_id, cold_wait_ms)
+		 VALUES (1, 'dev', 'm', 'bedrock', 10, 2, 5, 200, 's', 0)`) {
+		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.Requests(t.Context(), Filter{})
+	if err != nil || len(got) != 1 || got[0].PromptTokens != 10 || got[0].CacheReadTokens != 0 {
+		t.Fatalf("after migrating: %+v, %v", got, err)
+	}
+	if err := s.Record(t.Context(), Request{TS: t0, Stack: "dev", Backend: BackendBedrock, PromptTokens: 5, CacheReadTokens: 3, Status: 200}); err != nil {
+		t.Fatal(err)
 	}
 }
 

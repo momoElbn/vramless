@@ -1,0 +1,13 @@
+{
+  "source": "written by hand in Bedrock's ConverseStream wire format (API reference); TestRecordFixtures -record replaces it with a real answer",
+  "method": "POST",
+  "path": "/model/us.moonshotai.kimi-k3.1/converse-stream",
+  "status": 429,
+  "headers": {
+    "Content-Type": "application/json",
+    "X-Amzn-Errortype": "ThrottlingException:http://internal.amazon.com/coral/com.amazon.bedrock/"
+  },
+  "body": {
+    "message": "Too many tokens, please wait before trying again."
+  }
+}

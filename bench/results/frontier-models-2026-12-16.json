@@ -1,0 +1,64 @@
+{
+  "source": "Artificial Analysis",
+  "index": "Intelligence Index",
+  "version": "5",
+  "url": "https://artificialanalysis.ai/api/v2/language/models/free",
+  "date": "2026-12-16",
+  "models": {
+    "ergo": {
+      "score": null
+    },
+    "glm-5.4": {
+      "score": 42,
+      "name": "GLM-5.4 (Max)"
+    },
+    "gpt-5.4": {
+      "score": null
+    },
+    "gpt-6-luna": {
+      "score": 28,
+      "name": "GPT-6 Luna (Max)"
+    },
+    "gpt-6-sol": {
+      "score": 44,
+      "name": "GPT-6 Sol (Max)"
+    },
+    "gpt-6.1-sol": {
+      "score": 55,
+      "name": "GPT-6.1 Sol (Max)"
+    },
+    "gpt-6.1-terra": {
+      "score": 51,
+      "name": "GPT-6.1 Terra (Max)"
+    },
+    "gpt-6.3-astra": {
+      "score": 64,
+      "name": "GPT-6.3 Astra (Max)"
+    },
+    "grok-4.6": {
+      "score": null
+    },
+    "grok-4.7": {
+      "score": 35,
+      "name": "Grok 4.7 (Xhigh)"
+    },
+    "haiku": {
+      "score": 37,
+      "name": "Claude Haiku 5.5 (Max)"
+    },
+    "kimi-k3": {
+      "score": null
+    },
+    "kimi-k3.1": {
+      "score": null
+    },
+    "opus": {
+      "score": 59,
+      "name": "Claude Opus 5.5 (Max, Default Fallback)"
+    },
+    "sonnet": {
+      "score": 55,
+      "name": "Claude Sonnet 5.5 (Max, Default Fallback)"
+    }
+  }
+}

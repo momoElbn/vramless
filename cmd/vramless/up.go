@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -75,7 +74,7 @@ func (t timing) withDefaults() timing {
 
 type upOptions struct {
 	stack, model, fallback string
-	budget                 bool
+	budget, chaos          bool
 	yes, noCode, dryRun    bool
 	verbose                bool
 	// daysPerWeek and hoursPerDay answer the usage questions; 0 asks.
@@ -112,9 +111,10 @@ billed, and changes nothing in AWS.`,
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
-	f.StringVar(&o.fallback, "fallback", "", "Bedrock fallback: sonnet or off")
+	f.StringVar(&o.fallback, "fallback", "", "frontier model on Bedrock that answers while the GPU is off (see `vramless models`), or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
 	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
+	f.BoolVar(&o.chaos, "chaos", false, "add the FIS experiment that interrupts the GPU's Spot instance, to test the fallback; an up without it removes it")
 	f.BoolVar(&o.dryRun, "dry-run", false, "show the plan and what is billed, without applying")
 	f.IntVar(&o.daysPerWeek, "days-per-week", 0, "days a week you code with AI, for the cost estimate (default 5)")
 	f.IntVar(&o.hoursPerDay, "hours-per-day", 0, "hours a day you code with AI, for the cost estimate (default 4)")
@@ -132,6 +132,13 @@ type deployment struct {
 	configChanged bool
 	// contextOverride is set when VRAMLESS_CONTEXT chose the context.
 	contextOverride bool
+	// frontier and route are the stack's frontier model and the inference
+	// profile its routing picks; unset with the fallback off.
+	frontier catalog.Fallback
+	route    catalog.Route
+	// chaos adds the FIS experiment template that interrupts the Spot
+	// instance (--chaos).
+	chaos bool
 }
 
 func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
@@ -139,7 +146,7 @@ func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
 // prepare reads the config and applies the flags to the stack, creating it
 // when it is new.
 func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (deployment, error) {
-	var d deployment
+	d := deployment{chaos: o.chaos}
 	var err error
 	if o.budget {
 		if o.model != "" && o.model != budgetModel {
@@ -196,9 +203,8 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
 	}
 	if d.stack.Fallback != config.FallbackOff {
-		if _, ok := d.catalog.Fallbacks[d.stack.Fallback]; !ok {
-			return d, fmt.Errorf("fallback %q is not in the catalog: use %s or off", d.stack.Fallback,
-				strings.Join(slices.Sorted(maps.Keys(d.catalog.Fallbacks)), ", "))
+		if d.frontier, d.route, err = frontierRoute(d.catalog, d.stack); err != nil {
+			return d, err
 		}
 	}
 	if v := env.getenv(envContext); v != "" {
@@ -253,7 +259,17 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		IdleTimeout:     d.stack.IdleTimeout.String(),
 		MaxUptime:       d.stack.MaxUptime.String(),
 		CreateBucket:    createBucket,
+		EnableChaos:     d.chaos,
 	}
+}
+
+// chaosNote says how to start the FIS experiment --chaos created.
+func chaosNote(u *ui.UI, stack, region string) {
+	name := "vramless-" + stack + "-spot-interruption"
+	u.Notef("The Spot interruption experiment is ready (FIS template %s). Its ID:", name)
+	u.Notef("  aws fis list-experiment-templates --region %s --query \"experimentTemplates[?tags.Name=='%s'].id\" --output text", region, name)
+	u.Notef("Starting it gives the GPU its two-minute notice; FIS bills each action:")
+	u.Notef("  aws fis start-experiment --region %s --experiment-template-id <ID>", region)
 }
 
 // mirrorMarker is the object written once a model's weights are all mirrored.
@@ -348,6 +364,13 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 	if err := checkSameTarget(d, account); err != nil {
 		return err
+	}
+	if d.stack.Fallback != config.FallbackOff {
+		frontierStatement(ctx, u, clients, d.stack.Fallback, d.frontier, d.route)
+		if q := awsx.BedrockQuotaCheck(ctx, clients, d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
+			q.Warning = true // the GPU still works; the fallback's requests would fail
+			showChecks(u, []awsx.Check{q})
+		}
 	}
 	switch {
 	case d.model.ID == budgetModel:
@@ -482,6 +505,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		}
 		apply.Done(say("AWS setup ready", "AWS setup is up to date."))
 	}
+	if d.chaos {
+		chaosNote(u, d.name, d.stack.Region)
+	}
 
 	tags := awsx.Tags(d.name, releaseVersion())
 	tagging := url.Values{}
@@ -535,7 +561,14 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := startGateway(ctx, u, env, services, d); err != nil {
 		return err
 	}
-	if err := wakeAndWait(ctx, u, env, clients, d); err != nil {
+	// With the fallback taking cold requests, opencode needn't wait for the
+	// model: the frontier model answers until the gateway sees it ready.
+	// --no-code still waits, for the scripts that need the model.
+	wait := wakeAndWait
+	if !o.noCode && d.stack.ColdPolicy == config.ColdFallback && d.stack.Fallback != config.FallbackOff {
+		wait = wakeOnly
+	}
+	if err := wait(ctx, u, env, clients, d); err != nil {
 		return err
 	}
 
@@ -928,15 +961,39 @@ func serviceEnv(env cloudEnv, d deployment) map[string]string {
 	return out
 }
 
-// wakeAndWait sets the group to 1 and follows the boot until the model
-// answers. The compact view shows two steps, the instance and the model; a
-// plain output gets a line for each thing that happened, with its time.
-func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
-	src, err := asg.New(asg.Config{
+func newWaker(env cloudEnv, clients *awsx.Clients, d deployment) (*asg.Source, error) {
+	return asg.New(asg.Config{
 		ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: d.name,
 		Port: env.agentPort, Fast: env.timing.fast, Now: env.now,
 		Logger: slog.New(slog.DiscardHandler), // the steps are printed instead
 	})
+}
+
+// wakeOnly sets the group to 1 and returns: the frontier model answers
+// while the instance starts, and the gateway moves to it once it's ready.
+func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	src, err := newWaker(env, clients, d)
+	if err != nil {
+		return err
+	}
+	say := sayer(u)
+	if st, err := src.Poll(ctx); err == nil && st.State == wake.Ready {
+		u.Donef("%s", say("Model ready", "The model is ready."))
+		return nil
+	}
+	if err := src.Wake(ctx); err != nil {
+		return err
+	}
+	u.Donef(say("Instance starting · %s answers until the model is ready",
+		"The instance is starting; %s on Bedrock answers until the model is ready (`vramless status` follows it)."), d.frontier.Name)
+	return nil
+}
+
+// wakeAndWait sets the group to 1 and follows the boot until the model
+// answers. The compact view shows two steps, the instance and the model; a
+// plain output gets a line for each thing that happened, with its time.
+func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment) error {
+	src, err := newWaker(env, clients, d)
 	if err != nil {
 		return err
 	}

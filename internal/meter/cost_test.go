@@ -149,6 +149,27 @@ func TestSummarizeUnknownPrices(t *testing.T) {
 	}
 }
 
+// Cached prompt tokens are charged at their own prices; a missing cache
+// price charges the input price.
+func TestCachedTokensCost(t *testing.T) {
+	reqs := []Request{{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 1_000_000, CompletionTokens: 100_000,
+		CacheReadTokens: 600_000, CacheWriteTokens: 300_000}}
+	p := Prices{Fallback: "kimi-k3.1", InPer1M: 4, OutPer1M: 20, CacheReadPer1M: 0.2, CacheWritePer1M: 5}
+	rep := Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil)
+	// 0.1M plain at 4, 0.6M read at 0.2, 0.3M written at 5, 0.1M out at 20.
+	if c := rep.Total.BedrockCostUSD; c == nil || *c != 0.4+0.12+1.5+2 {
+		t.Errorf("cost = %v, want 4.02", c)
+	}
+	if rep.Total.BedrockCacheReadTokens != 600_000 || rep.Total.BedrockCacheWriteTokens != 300_000 || rep.Total.FallbackReasons != nil {
+		t.Errorf("totals = %+v", rep.Total)
+	}
+	p.CacheWritePer1M = 0
+	rep = Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil)
+	if c := rep.Total.BedrockCostUSD; c == nil || *c != 0.4+0.12+1.2+2 {
+		t.Errorf("cost without a cache write price = %v, want 3.72", c)
+	}
+}
+
 func TestSummarizeEmptyJSON(t *testing.T) {
 	rep := Summarize("dev", t0, t0.Add(time.Hour), BySession, testPrices, nil, nil)
 	b, err := json.Marshal(rep)

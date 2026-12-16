@@ -61,6 +61,7 @@ type Vars struct {
 	IdleTimeout     string   `json:"idle_timeout"`
 	MaxUptime       string   `json:"max_uptime"`
 	CreateBucket    bool     `json:"create_bucket"`
+	EnableChaos     bool     `json:"enable_chaos"`
 }
 
 // Plan is what an apply would do, by resource address.

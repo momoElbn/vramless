@@ -127,7 +127,7 @@ func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 		InferenceConfig: &bedrocktypes.InferenceConfiguration{MaxTokens: aws.Int32(1)},
 	})
 	if err == nil {
-		check.Detail = "answers from " + c.Region
+		check.Detail = "it answered"
 		return check
 	}
 	check.Warning = true
@@ -287,14 +287,20 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 // quotaValue returns the account's value of an EC2 quota: the applied one, or
 // AWS's default when the account has none.
 func quotaValue(ctx context.Context, q Quotas, code string) (float64, error) {
-	out, err := q.GetServiceQuota(ctx, &servicequotas.GetServiceQuotaInput{ServiceCode: aws.String("ec2"), QuotaCode: aws.String(code)})
+	return serviceQuotaValue(ctx, q, "ec2", code)
+}
+
+// serviceQuotaValue returns the account's value of a service's quota: the
+// applied one, or AWS's default when the account has none.
+func serviceQuotaValue(ctx context.Context, q Quotas, service, code string) (float64, error) {
+	out, err := q.GetServiceQuota(ctx, &servicequotas.GetServiceQuotaInput{ServiceCode: aws.String(service), QuotaCode: aws.String(code)})
 	if err == nil && out.Quota != nil && out.Quota.Value != nil {
 		return *out.Quota.Value, nil
 	}
 	if err != nil && !hasCode(err, "NoSuchResourceException") {
 		return 0, err
 	}
-	def, err := q.GetAWSDefaultServiceQuota(ctx, &servicequotas.GetAWSDefaultServiceQuotaInput{ServiceCode: aws.String("ec2"), QuotaCode: aws.String(code)})
+	def, err := q.GetAWSDefaultServiceQuota(ctx, &servicequotas.GetAWSDefaultServiceQuotaInput{ServiceCode: aws.String(service), QuotaCode: aws.String(code)})
 	if err != nil {
 		return 0, err
 	}
@@ -307,8 +313,12 @@ func quotaValue(ctx context.Context, q Quotas, code string) (float64, error) {
 // openRequest returns the account's request to raise a quota that AWS hasn't
 // answered yet.
 func openRequest(ctx context.Context, q Quotas, code string) (quotatypes.RequestedServiceQuotaChange, bool) {
+	return openServiceRequest(ctx, q, "ec2", code)
+}
+
+func openServiceRequest(ctx context.Context, q Quotas, service, code string) (quotatypes.RequestedServiceQuotaChange, bool) {
 	out, err := q.ListRequestedServiceQuotaChangeHistoryByQuota(ctx, &servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaInput{
-		ServiceCode: aws.String("ec2"), QuotaCode: aws.String(code),
+		ServiceCode: aws.String(service), QuotaCode: aws.String(code),
 	})
 	if err != nil {
 		return quotatypes.RequestedServiceQuotaChange{}, false

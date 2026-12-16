@@ -85,8 +85,9 @@ vramless status [--stack dev]
   - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
   - The Bedrock check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback <model>` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
-  - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` below, Kimi K3.1 first as the default, and mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode, offering zero retention where the model allows it (an account setting: `init` asks first).
+  - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` below, Kimi K3.1 first as the default, and mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode with what it keeps. `init` doesn't change the mode: no frontier model's card says it works under mode `none` but Ergo, which keeps nothing anyway, and the GPT models fail under it unless the account opted in to OpenAI's zero retention, so `init` warns when the mode and the model don't fit (Phase 10).
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
+  - It waits for the model before opening opencode, unless the frontier model takes cold requests (`cold_policy: fallback` with a fallback, from Phase 10): then opencode opens as soon as the GPU is woken, the frontier model answers until the gateway sees the GPU ready, and `vramless status` follows the start. `--no-code` always waits, for scripts that need the model.
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
   - `--model`, `--fallback` and `--hybrid` are saved in the stack's config, so that the next `up` and the gateway use them. A `--stack` the config doesn't have is added with the defaults. `--fallback off` with `cold_policy: fallback` sets `cold_policy: wait`.
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
@@ -95,11 +96,11 @@ vramless status [--stack dev]
 - **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows three boxes, drawn like the cost box:
   - **Regular:** the GPU models (`qwen4-35b`, `dev-tiny`), with their GPU, context and Spot $ per hour now.
   - **Budget:** `qwen4-35b-budget` (Phase 9B), the same way.
-  - **Frontier:** the catalog's Bedrock models, the default marked: name, open weights or not, one coding score (the Artificial Analysis Coding Agent Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
+  - **Frontier:** the catalog's Bedrock models, the default marked: name, open weights or not, one independent score (the Artificial Analysis Intelligence Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date, marked as general and not a coding score; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
 
-  `--json` prints the same rows. Without AWS credentials the Spot prices and quotas are left out and the boxes say so.
+  `--json` prints the same rows. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask. `vramless models list` keeps Phase 1's table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
-- **`status`**: GPU state, instance, idle time left, uptime and $ today, fallbacks, and anything broken with the command that fixes it.
+- **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it.
 
 Everything else is hidden from `--help` and listed by `vramless help --all`:
 
@@ -147,7 +148,8 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: sonnet            # a frontier model (the catalog's fallbacks) | off; kimi-k3.1 from Phase 10
+    fallback: kimi-k3.1         # a frontier model (the catalog's fallbacks) | off
+    routing: auto               # auto | country | global: which inference profile the frontier model is reached through
     gateway: { listen: 127.0.0.1:4141 }
     telemetry: { otlp_endpoint: "" }
     session_gap: 30m
@@ -159,7 +161,7 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
-- Phase 10 makes `kimi-k3.1` the default `fallback` (`sonnet` until then) and adds `routing: auto` after it: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
+- `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`kimi-k3.1`). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
 - Phase 10B adds `hybrid: off` after `fallback`: `off` or a frontier model, which then answers opencode's plan agent. Like `fallback`, it names an entry of the catalog's `fallbacks` (the frontier models on Bedrock). The two are independent: hybrid mode works with the fallback off, and the other way round.
 - `telemetry.otlp_endpoint` is the base URL of an OTLP/HTTP collector, such as `http://127.0.0.1:4318`; spans go to `<base>/v1/traces`. Empty (the default) turns tracing off.
 - The file is written atomically with mode 0600, in a directory with mode 0700.
@@ -183,7 +185,7 @@ models:
                 --language-model-only, --load-format, runai_streamer]
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
-    fallback: kimi-k3.1                    # sonnet until Phase 10
+    fallback: kimi-k3.1
   - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
@@ -223,10 +225,14 @@ fallbacks:   # the frontier models on Bedrock (D19), as the Frontier box shows t
   opus:          { bedrock_model_id: anthropic.claude-opus-5-5, profiles: { us: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 } }
   grok-4.7:      { bedrock_model_id: xai.grok-4.7, profiles: { us: us.xai.grok-4.7, global: global.xai.grok-4.7 } }
   grok-4.6:      { bedrock_model_id: xai.grok-4.6, profiles: { us: us.xai.grok-4.6, global: global.xai.grok-4.6 } }
-# Every entry also has endpoint: converse, context and max_output (its model card), and per profile its prices per
-# 1M tokens from the Bedrock pricing page, Standard tier: prices: { us: { in: <...>, out: <...>, cache_read: <...>,
-# cache_write: <...> }, global: {...} }, with price_date. Values come in Phase 10; until then the catalog keeps the
-# Phase 1 `sonnet` entry. Profiles are keyed by the country all their destinations are in (ca, us), plus global:
+# Every entry also has: name (as shown, "Kimi K3.1"); endpoint: converse; context and max_output from its model card
+# (max_output left out when the card states none); retention: zero (the card says Bedrock keeps nothing) or required
+# (the model fails under data retention mode none); cache_points: true when the model takes Converse's explicit
+# cache points; quotas: { geo: L-..., global: L-... }, the Service Quotas codes of its tokens-per-minute quota per
+# kind of profile; and per profile its prices per 1M tokens, Standard tier, from the AWS Price List or, for a model
+# it lacks, the Bedrock pricing page: prices: { us: { in: <...>, out: <...>, cache_read: <...>, cache_write: <...> },
+# global: {...} }, with price_date. models/catalog.yaml has the values. Profiles are keyed by the country all their
+# destinations are in (ca, us), plus global:
 # from ca-central-1 the ca profile routes to ca-central-1 and ca-west-1, and the us profile to ca-central-1,
 # us-east-1, us-east-2 and us-west-2. The stack's `routing` picks one (config contract).
 
@@ -503,7 +509,7 @@ These steps can't be done by an agent and some take days, so do them first:
 
 **Changes**
 - `internal/meter`:
-  - a SQLite store at `~/.vramless/usage.db` with table `requests` (ts, stack, model, backend, prompt_tokens, completion_tokens, ttft_ms, duration_ms, status, session_id, cold_wait_ms);
+  - a SQLite store at `~/.vramless/usage.db` with table `requests` (ts, stack, model, backend, prompt_tokens, completion_tokens, ttft_ms, duration_ms, status, session_id, cold_wait_ms; from Phase 10, schema 2, also cache_read_tokens, cache_write_tokens and fallback_reason);
   - table `uptime` (instance_id, type, az, start, end, spot_price);
   - sessions computed from `session_gap` or the `X-Vramless-Session` header.
 - `vramless cost` (Bedrock token cost from catalog prices; GPU cost from the `uptime` table, which stays empty until Phase 8).
@@ -741,32 +747,46 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `internal/backend/bedrock`: a Converse API adapter behind the `Backend` interface that translates messages, tools and streaming, for every model of the Frontier box (none has an OpenAI-compatible Bedrock endpoint the gateway can rely on). The PR records, per model family (Kimi, Ergo, GLM, GPT, Claude, Grok), how tool calls, `tool_choice` and reasoning come through Converse, and how each is handled. Known for Claude Sonnet 5.5 from its model card:
   - `tool_choice` accepts only `auto` and `none`;
   - adaptive thinking is on by default and can't be disabled (only moved between tool calls), so thinking blocks need a defined place in the OpenAI-compatible stream.
+  - Recorded (the model cards, 2026-12-15), and how the adapter handles each:
+    - Every family: system and developer messages become Converse system blocks; images are taken as base64 `data:` URLs only; a `tool` message becomes a `toolResult`. Reasoning comes back as `reasoningContent` (Grok streams it as `reasoningText` too) and is streamed as `reasoning_content`, signatures dropped; it is never sent back in a later turn (Kimi's card: Converse refuses earlier-turn reasoning).
+    - `tool_choice`: `auto` stays, `required` becomes `any` and a named function `tool`; `none` leaves the tools out unless the history used them (Converse wants them declared then). Claude takes only `auto` and `none`, so `required` and a named function become `auto`.
+    - `reasoning_effort` goes in `additionalModelRequestFields` for Kimi and GLM, whose cards take it there; the others drop it.
+    - Prompt caching: explicit cache points only for Claude (`cache_points: true`): the system prompt, the tools and the last message. GPT, Grok and Kimi cache on their own; Kimi takes no cache point on Converse.
+    - `/v1/completions` is refused on the fallback (400 `unsupported_path`): Converse is chat only.
+    - Usage: `prompt_tokens` counts cache reads and writes; `prompt_tokens_details.cached_tokens` is the reads and `prompt_tokens_details.cache_write_tokens` (Vramless's own field) the writes. Bedrock's errors keep their status, with an OpenAI error body and `Retry-After`.
+    - The client tests' fixtures are written by hand in Bedrock's wire format; `go test ./internal/backend/bedrock -record` (billed: one short chat per fixture) replaces them with recorded ones.
+    - Live (2026-12-16, `bench/results/phase10-live-2026-12-16.json` and `spot-reclaim-2026-12-16.json`): Kimi takes no `max_tokens` below 16 (the adapter raises it). A new account's quota above 0 doesn't mean it can call the model: GLM 5.4 and GPT-6 Luna answered AccessDenied ("not available for this account"), and after about 30 fallback requests in an hour Kimi K3.1 and Kimi K3 answered ThrottlingException on the us and global profiles for over ten minutes, with nothing sent meanwhile.
 - Catalog: the frontier models as in the contract, with their model-card limits, the Bedrock pricing page's prices per profile (Standard tier) and `price_date`. `kimi-k3.1` is the default.
-- `bench/frontier`: reads the Artificial Analysis Coding Agent Index (one version) for each frontier model and writes `bench/results/frontier-models-<date>.json`: the score or `null`, Artificial Analysis's name for the model, the index version, the URL and the date read. Vendor-reported scores are never recorded (D12).
+- `bench/frontier`: reads the Artificial Analysis Intelligence Index (one version) for each frontier model and writes `bench/results/frontier-models-<date>.json`: the score or `null`, Artificial Analysis's name for the model, the index version, the URL and the date read. Vendor-reported scores are never recorded (D12).
+  - It reads `GET https://artificialanalysis.ai/api/v2/language/models/free` (paginated, `x-api-key`; a free key, 100 requests a day). A model is matched by its slug (the catalog name made into one, or the `slugs` table); one it doesn't list, or lists without the index, gets `null`.
+  - Why not a coding score (2026-12-15): the Coding Agent Index (`/language/agents/coding`) and the per-benchmark scores need the paid API tier, Artificial Analysis no longer publishes its Coding Index, and its Terms of Use forbid copying figures from the website or scraping it. A coding score comes back when one can be read under its terms.
+  - The key is read from `AA_API_KEY` and written nowhere. The CLI embeds `bench/results/*.json` (package `bench/results`), so `vramless models` shows the newest file of its release.
 - `vramless models`: the Regular, Budget and Frontier boxes (CLI contract).
 - Config: `routing: auto | country | global`, and `kimi-k3.1` as the default fallback (config contract). The CLI checks that the chosen model's TPM quota for its routing isn't 0, naming the quota when it is (Sonnet's output tokens count 10x against it).
 - `init` and `up` name the regions the frontier model's requests may be processed in, say that Bedrock doesn't train on them or share them with the model's maker (VRAMLESS.md §6), and that `--fallback off` keeps every request on the GPU. `init` shows the region's Bedrock data retention mode and offers zero retention where the model allows it.
 - Send Bedrock prompt-caching hints for the long, repeated opencode system prompt where the model supports them, and record cache reads and writes in the usage rows.
 - The router uses the Bedrock backend for cold, draining and overload.
-- `vramless status` shows fallback counts by reason, and the frontier model's name.
-- `vramless up --chaos` turns on the FIS template from Phase 6.
+- `vramless status` shows fallback counts by reason, and the frontier model's name. The reason is a new usage column, `fallback_reason` (cold, warming, draining, overload, gpu_failed).
+- `vramless up --chaos` turns on the FIS template from Phase 6 (`enable_chaos`) for that `up`, and prints the commands that find its ID and start it; an `up` without `--chaos` removes it. Starting it is left to the person: FIS bills each action.
 
 **Done when**
 - [ ] Bedrock client tests against recorded HTTP fixtures, for Kimi K3.1 and Claude Sonnet 5.5 at least: a streaming chat with a tool call, error mapping, and a SigV4 header present.
-- [ ] Converse adapter tests for round-tripping tools and tool results, and for each model family's `tool_choice` and reasoning cases recorded above.
-- [ ] Catalog tests: every frontier model has a profile and model-card limits, exactly one is the default, and prices have a date. Routing tests: `auto`, `country` and `global` pick the profiles above from ca-central-1, and `country` refuses a model without a Canada profile.
-- [ ] `vramless models` golden output with the three boxes: with scores, with a model Artificial Analysis hasn't scored, and without AWS credentials.
-- [ ] `bench/frontier` tests against a recorded Artificial Analysis response.
+- [x] Converse adapter tests for round-tripping tools and tool results, and for each model family's `tool_choice` and reasoning cases recorded above.
+- [x] Catalog tests: every frontier model has a profile and model-card limits, exactly one is the default, and prices have a date. Routing tests: `auto`, `country` and `global` pick the profiles above from ca-central-1, and `country` refuses a model without a Canada profile.
+- [x] `vramless models` golden output with the three boxes: with scores, with a model Artificial Analysis hasn't scored, and without AWS credentials.
+- [x] `bench/frontier` tests against a recorded Artificial Analysis response.
 
 **🟠 Live checks**
-- [ ] `go run ./bench/frontier`: the result file is committed, and `vramless models` shows its scores.
-- [ ] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
+- [ ] `go run ./bench/frontier` with a free Artificial Analysis key: the result file is committed, and `vramless models` shows its scores.
+- [x] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
   - requests that haven't started streaming finish on the fallback;
   - a replacement becomes ready without manual action;
   - the timeline is in `bench/results/spot-reclaim-<date>.json`.
-- [ ] With fallback `off`, the same test gives clean 503s and explicit stream errors.
+
+  Run 2026-12-16 (`spot-reclaim-2026-12-16.json`): nothing hung, the replacement was ready without manual action and the timeline is recorded, but Bedrock throttled 194 of the 209 requests sent to the fallback (429), so the second point fails.
+- [x] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
 **Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap). No Bedrock quota request: Kimi K3.1's quota is above 0 by default (VRAMLESS.md, 2026-12-15).
 

@@ -66,7 +66,7 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 			if err != nil {
 				return err
 			}
-			prices, err := fallbackPrices(load, stack.Fallback)
+			prices, err := fallbackPrices(load, stack)
 			if err != nil {
 				return err
 			}
@@ -136,9 +136,11 @@ func parseSince(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// fallbackPrices returns the catalog's prices for the stack's fallback. A
-// stack with no fallback has no prices, and nothing to charge them to.
-func fallbackPrices(load catalogLoader, name string) (meter.Prices, error) {
+// fallbackPrices returns the catalog's prices for the stack's frontier
+// model, through the inference profile its routing picks. A stack with no
+// fallback has no prices, and nothing to charge them to.
+func fallbackPrices(load catalogLoader, stack config.Stack) (meter.Prices, error) {
+	name := stack.Fallback
 	if name == "" || name == config.FallbackOff {
 		return meter.Prices{}, nil
 	}
@@ -150,7 +152,13 @@ func fallbackPrices(load catalogLoader, name string) (meter.Prices, error) {
 	if !ok {
 		return meter.Prices{}, fmt.Errorf("the stack's fallback %q is not in the catalog", name)
 	}
-	return meter.Prices{Fallback: name, InPer1M: fb.PriceInPer1M, OutPer1M: fb.PriceOutPer1M}, nil
+	route, err := fb.Route(stack.Region, stack.Routing)
+	if err != nil {
+		return meter.Prices{Fallback: name}, nil //nolint:nilerr // no route, no prices: the report says the cost is unknown
+	}
+	p := route.Prices
+	return meter.Prices{Fallback: name, Profile: route.ProfileID, InPer1M: p.In, OutPer1M: p.Out,
+		CacheReadPer1M: p.CacheRead, CacheWritePer1M: p.CacheWrite}, nil
 }
 
 func writeCost(w io.Writer, rep meter.Report) error {

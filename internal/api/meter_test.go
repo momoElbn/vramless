@@ -578,6 +578,17 @@ func TestObserveStream(t *testing.T) {
 	}
 }
 
+// The Bedrock backend's usage event splits the prompt tokens between the
+// prompt cache's reads and writes.
+func TestObserveCachedTokens(t *testing.T) {
+	c := newCall(time.Now(), nil)
+	c.observe([]byte("data: "+`{"choices":[],"usage":{"prompt_tokens":9200,"completion_tokens":40,"total_tokens":9240,`+
+		`"prompt_tokens_details":{"cached_tokens":8000,"cache_write_tokens":700}}}`+"\n\n"), true)
+	if c.prompt != 9200 || c.cacheRead != 8000 || c.cacheWrite != 700 {
+		t.Errorf("prompt %d, cache read %d, cache write %d", c.prompt, c.cacheRead, c.cacheWrite)
+	}
+}
+
 func TestObserveBody(t *testing.T) {
 	body := `{"id":"x","choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":11,"completion_tokens":5,"total_tokens":16},"kv_transfer_params":null}`
 	c := newCall(time.Now(), nil)

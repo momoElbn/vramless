@@ -1,29 +1,134 @@
-// Package bedrock will be the Backend for the Amazon Bedrock fallback:
-// Claude Sonnet 5.5 through the Converse API (PLAN.md, Phase 10). Until then
-// every call fails with backend.ErrNotImplemented.
+// Package bedrock is the Backend for the frontier models on Amazon Bedrock
+// (PLAN.md, Phase 10; VRAMLESS.md, D19): it answers OpenAI-compatible chat
+// requests through the Converse API, which every model of the Frontier box
+// supports, translating messages, tools and streaming both ways.
+//
+// How each model family's tool choice and reasoning come through Converse,
+// and what the adapter does with them, is in convert.go (toolChoice,
+// additionalFields) and stream.go.
 package bedrock
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/momoElbn/vramless/internal/backend"
+	"github.com/momoElbn/vramless/internal/catalog"
 )
 
-// Backend is the Bedrock fallback.
-type Backend struct{}
+// Client is the part of the Bedrock runtime client the backend uses;
+// *bedrockruntime.Client has it.
+type Client interface {
+	Converse(context.Context, *bedrockruntime.ConverseInput, ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error)
+	ConverseStream(context.Context, *bedrockruntime.ConverseStreamInput, ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseStreamOutput, error)
+}
+
+// Config is what the backend needs.
+type Config struct {
+	// Client calls Bedrock in the stack's region. Required.
+	Client Client
+	// Model is the frontier model, from the catalog. Required.
+	Model catalog.Fallback
+	// ProfileID is the inference profile the stack's routing picked, such
+	// as us.moonshotai.kimi-k3.1. Required.
+	ProfileID string
+	// Credentials, when set, are what Health checks. Nil skips the check.
+	Credentials aws.CredentialsProvider
+	// Logger gets what the adapter drops or changes. Nil means
+	// slog.Default().
+	Logger *slog.Logger
+}
+
+// Backend answers chat requests from a frontier model on Bedrock.
+type Backend struct {
+	client  Client
+	model   catalog.Fallback
+	profile string
+	creds   aws.CredentialsProvider
+	log     *slog.Logger
+}
 
 var _ backend.Backend = (*Backend)(nil)
 
-// New returns the Bedrock backend.
-func New() *Backend { return &Backend{} }
-
-// Chat fails with backend.ErrNotImplemented.
-func (*Backend) Chat(context.Context, *backend.Request) (backend.Stream, error) {
-	return nil, fmt.Errorf("bedrock fallback: %w", backend.ErrNotImplemented)
+// New returns the backend.
+func New(cfg Config) (*Backend, error) {
+	switch {
+	case cfg.Client == nil:
+		return nil, errors.New("bedrock: no client")
+	case cfg.ProfileID == "":
+		return nil, errors.New("bedrock: no inference profile")
+	case cfg.Model.BedrockModelID == "":
+		return nil, errors.New("bedrock: no model")
+	}
+	log := cfg.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Backend{client: cfg.Client, model: cfg.Model, profile: cfg.ProfileID, creds: cfg.Credentials, log: log}, nil
 }
 
-// Health fails with backend.ErrNotImplemented.
-func (*Backend) Health(context.Context) error {
-	return fmt.Errorf("bedrock fallback: %w", backend.ErrNotImplemented)
+// Chat sends a /chat/completions request through Converse, or ConverseStream
+// when it streams. /completions isn't served: Converse has no plain-text
+// completion, and opencode doesn't use it.
+func (b *Backend) Chat(ctx context.Context, req *backend.Request) (backend.Stream, error) {
+	if req.Path != backend.PathChatCompletions {
+		return nil, &backend.HTTPError{StatusCode: 400, Body: openAIError(
+			"the frontier model on Bedrock serves only /v1/chat/completions", "invalid_request_error", "unsupported_path")}
+	}
+	in, err := b.convert(req.Body)
+	if err != nil {
+		return nil, &backend.HTTPError{StatusCode: 400, Body: openAIError(err.Error(), "invalid_request_error", "invalid_request")}
+	}
+	model := req.Model
+	if !req.Stream {
+		out, err := b.client.Converse(ctx, in.converse())
+		if err != nil {
+			return nil, apiError(err)
+		}
+		body, err := completion(out, model)
+		if err != nil {
+			return nil, fmt.Errorf("bedrock: %w", err)
+		}
+		return &bodyStream{body: body}, nil
+	}
+	out, err := b.client.ConverseStream(ctx, in.converseStream())
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return newEventStream(out.GetStream(), model), nil
 }
+
+// Health checks that credentials can be had. It makes no Bedrock call:
+// every call is billed.
+func (b *Backend) Health(ctx context.Context) error {
+	if b.creds == nil {
+		return nil
+	}
+	if _, err := b.creds.Retrieve(ctx); err != nil {
+		return fmt.Errorf("bedrock: AWS credentials: %w", err)
+	}
+	return nil
+}
+
+// bodyStream is a non-streamed answer: one JSON body.
+type bodyStream struct {
+	body []byte
+	done bool
+}
+
+func (s *bodyStream) ContentType() string { return "application/json" }
+
+func (s *bodyStream) Next() ([]byte, error) {
+	if s.done {
+		return nil, ioEOF
+	}
+	s.done = true
+	return s.body, nil
+}
+
+func (s *bodyStream) Close() error { return nil }

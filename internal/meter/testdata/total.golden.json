@@ -18,6 +18,8 @@
     "completion_tokens": 601010,
     "bedrock_prompt_tokens": 1250000,
     "bedrock_completion_tokens": 600000,
+    "bedrock_cache_read_tokens": 0,
+    "bedrock_cache_write_tokens": 0,
     "bedrock_cost_usd": 2.45
   },
   "gpu": {

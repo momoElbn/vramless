@@ -48,7 +48,7 @@ before it does (--yes answers).`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.StringVar(&o.fallback, "fallback", "", "Bedrock fallback: sonnet or off")
+	f.StringVar(&o.fallback, "fallback", "", "frontier model on Bedrock that answers while the GPU is off (see `vramless models`), or off")
 	f.StringVar(&o.idleTimeout, "idle-timeout", "", "how long the GPU idles before it turns off, such as 15m")
 	f.BoolVarP(&o.yes, "yes", "y", false, "take the default of every question, and allow the Bedrock call")
 	return cmd
@@ -191,16 +191,25 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		fallback = stack.Fallback
 	}
 	if !explicit && ask.interactive {
-		if fallback, err = ask.selectOne("Answer from Bedrock while the GPU is off?", fallbackOptions(cat), fallback); err != nil {
+		if fallback, err = ask.selectOne("Which frontier model answers while the GPU is off?", frontierOptions(ctx, cat, clients, stack), fallback); err != nil {
 			return err
 		}
 	}
 	if fallback != config.FallbackOff {
-		fb := cat.Fallbacks[fallback]
-		u.Detailf("\nFallback %s: requests that arrive while the GPU is off go to Bedrock (%s).", fallback, bedrockID(fb))
-		check, ran, err := bedrockProbe(ctx, u, ask, clients, fb, o.yes, terminal)
+		s := stack
+		s.Fallback = fallback
+		fb, route, err := frontierRoute(cat, s)
 		if err != nil {
 			return err
+		}
+		u.Linef("")
+		frontierStatement(ctx, u, clients, fallback, fb, route)
+		check := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode)
+		ran := true
+		if check.Problem == "" {
+			if check, ran, err = bedrockProbe(ctx, u, ask, clients, route.ProfileID, o.yes, terminal); err != nil {
+				return err
+			}
 		}
 		if ran {
 			showChecks(u, []awsx.Check{check})
@@ -317,7 +326,7 @@ func (a *asker) selectOne(title string, options []ui.Option, def string) (string
 
 // bedrockProbe makes the one-token call, after asking: it is billed. ran is
 // false when the person said no, or nothing was asked.
-func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, fb catalog.Fallback, yes, terminal bool) (check awsx.Check, ran bool, err error) {
+func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, profileID string, yes, terminal bool) (check awsx.Check, ran bool, err error) {
 	if !yes {
 		if !terminal {
 			u.Notef("Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
@@ -328,15 +337,7 @@ func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, fb
 			return check, false, err
 		}
 	}
-	return awsx.BedrockCheck(ctx, c, bedrockID(fb)), true, nil
-}
-
-// bedrockID is the model or inference profile the fallback calls.
-func bedrockID(fb catalog.Fallback) string {
-	if id := fb.Profiles[fb.Routing]; id != "" {
-		return id
-	}
-	return fb.BedrockModelID
+	return awsx.BedrockCheck(ctx, c, profileID), true, nil
 }
 
 func opencodeCheck(ctx context.Context, env opencodeEnv) awsx.Check {
@@ -431,12 +432,4 @@ func fallbackNames(c *catalog.Catalog) string {
 	}
 	slices.Sort(names)
 	return strings.Join(names, ", ")
-}
-
-func fallbackOptions(c *catalog.Catalog) []ui.Option {
-	var out []ui.Option
-	for _, n := range strings.Split(fallbackNames(c), ", ") {
-		out = append(out, ui.Option{Label: n + " (Bedrock answers while the GPU is off)", Value: n})
-	}
-	return append(out, ui.Option{Label: "off (requests wait for the GPU)", Value: config.FallbackOff})
 }

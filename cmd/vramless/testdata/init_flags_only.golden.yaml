@@ -9,6 +9,7 @@ stacks:
     cold_policy: wait
     wait_timeout: 10m
     fallback: "off"
+    routing: auto
     gateway:
       listen: 127.0.0.1:4141
     telemetry:
