@@ -159,6 +159,11 @@ func TestRecordFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// An error (a quota of 0, access not granted) is not the
+			// exchange this fixture is for: the old one is kept.
+			if f.Status != http.StatusOK {
+				t.Fatalf("Bedrock answered %d (%s); %s.json is kept", f.Status, f.Body, c.fixture)
+			}
 			data, err := json.MarshalIndent(f, "", "  ")
 			if err != nil {
 				t.Fatal(err)
