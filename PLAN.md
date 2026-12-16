@@ -73,7 +73,7 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--model qwen4-35b] [--provider openrouter|bedrock] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--idle-timeout 15m] [--no-browser] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless init [--stack dev] [--model qwen4-35b] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
@@ -82,7 +82,9 @@ vramless status [--stack dev]
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, the frontier provider and the opencode version, says how to fix each failure, then asks for the model, the frontier provider (from Phase 10A: OpenRouter, the default; Bedrock; the person's own endpoint; or off), the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
   - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the largest only warns, and asks for twice the largest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
-  - With OpenRouter (Phase 10A), `init` connects the account in the browser and reads the key's info for free (Phase 10A has the steps); a test request is billed, so it is asked first like Bedrock's.
+  - From Phase 10A, the frontier questions come in this order, each with arrow keys: what a frontier model does (a fallback, the recommended answer; a fallback and hybrid planning; hybrid only; or neither), then where frontier models run (OpenRouter, recommended; Bedrock; or the person's own OpenAI-compatible API), then that provider's setup, then the models.
+  - With OpenRouter, `init` connects the account in the browser and reads the key's info for free (Phase 10A has the steps). It makes no test request. Without a terminal it uses the key already in SSM, or one from `--key-stdin`; with neither, frontier models are turned off with the way back, unless `--fallback` or `--hybrid` named one, which fails.
+  - With the person's own API, `init` asks for a name, the base URL (HTTPS only), the model, where the provider runs requests and the key (not shown as it is typed, or `--key-stdin`), and checks the key with the API's free model list.
   - With Bedrock, the check is one request of one token, which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning: the fallback defaults to `off`, with the reason and `--fallback <model>` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
   - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` below for the chosen provider, the default first. With Bedrock they mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode with what it keeps. `init` doesn't change the mode: no frontier model's card says it works under mode `none` but Ergo, which keeps nothing anyway, and the GPT models fail under it unless the account opted in to OpenAI's zero retention, so `init` warns when the mode and the model don't fit (Phase 10).
@@ -100,14 +102,14 @@ vramless status [--stack dev]
   - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
     - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
     - the Artificial Analysis Intelligence Index as a number, marked general;
-    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: the priced models of the box split into thirds by the price of a typical request. A typical request has the token mix (uncached input, cached input, output) of the person's own requests over the last 30 days in `usage.db`; without any, the input and output prices per 1M tokens are added. The prices are OpenRouter's, read from its API when the command runs (the cheapest endpoint that meets the zero-retention filter), or the catalog's for Bedrock. No price or threshold is written in the code, and a model without a price gets no level;
-    - for Bedrock, the regions and the quota as above; for OpenRouter, "zero retention" when it is served that way.
+    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: the box's distinct typical-request prices, cheapest to dearest, spread evenly over the three levels (two prices are low and high; equal prices share a level). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or threshold is written in the code, and a model without a price gets no level;
+    - for Bedrock, the regions and the quota as above; for OpenRouter, how many zero-retention providers serve it.
 
-    `--sort coding|cost` reorders the rows (the default first by default). A note under the box says what the cost level means and points to `--json` for exact prices. Phase 16 adds Vramless's own eval score as a second bar.
+    `--sort coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. A note under the box says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
 
   `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask, and from Phase 10A Epoch AI ("Epoch AI, Capabilities & benchmarking, epoch.ai", CC BY 4.0). `vramless models list` keeps Phase 1's table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
-- **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10A it names the frontier provider and, for OpenRouter, the month's spend on the Vramless key, its cap and what is left, and says when OpenRouter is refusing (credits used up, or a new account's limit).
+- **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10A it names the frontier provider (row `Frontier`), the saved hybrid model, and, for OpenRouter (row `Spend`), the month's spend on the Vramless key, its cap and what is left; today's refusals by cause go on the `Today` row and each cause is a problem with its fix (credits used up, the key's cap, a new account's limit, throttling).
 
 Everything else is hidden from `--help` and listed by `vramless help --all`:
 
@@ -155,8 +157,10 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: kimi-k3.1         # a frontier model (the catalog's fallbacks) | off
-    routing: auto               # auto | country | global: which inference profile the frontier model is reached through
+    fallback: kimi-k3.1         # a frontier model (the catalog's fallbacks), an apis name | off
+    provider: openrouter        # openrouter | bedrock: where the catalog's frontier models are reached (Phase 10A)
+    hybrid: off                 # a frontier model or an apis name answers opencode's plan agent | off (init asks from Phase 10A; served from Phase 10B)
+    routing: auto               # auto | country | global: which Bedrock inference profile the frontier model is reached through
     gateway: { listen: 127.0.0.1:4141 }
     telemetry: { otlp_endpoint: "" }
     session_gap: 30m
@@ -244,8 +248,10 @@ fallbacks:   # the frontier models on Bedrock (D19), as the Frontier box shows t
 # from ca-central-1 the ca profile routes to ca-central-1 and ca-west-1, and the us profile to ca-central-1,
 # us-east-1, us-east-2 and us-west-2. The stack's `routing` picks one (config contract).
 # From Phase 10A an entry also has openrouter: <OpenRouter's model id> when OpenRouter serves the model through a
-# zero-retention provider with tool calls (OpenRouter's ZDR endpoint list, checked with a date when the entry is
-# edited), and its Bedrock fields move under bedrock: {model_id, profiles, quotas, prices, price_date}.
+# zero-retention provider with tool calls, with openrouter_checked: <YYYY-MM-DD>, the day OpenRouter's ZDR endpoint
+# list was checked. The Bedrock fields stay where they are (bedrock_model_id and the fields after it): an entry needs
+# openrouter, bedrock_model_id or both, and the Bedrock rules apply only to an entry that has bedrock_model_id.
+# (The first draft of this contract moved them under bedrock:; keeping them flat kept every Phase 10 file valid.)
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
@@ -326,10 +332,10 @@ type StateSource interface {
 
 SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA user_version`. Times are Unix milliseconds. The gateway writes one `requests` row when each completion request ends, after the answer was sent; a failure to write it is logged and never fails the request. Requests refused for their key, and other endpoints, leave no row.
 
-- `requests`: `ts` (when the request arrived), `stack`, `model` (as the client wrote it), `backend` (`gpu`, `bedrock`, from Phase 10A `openrouter` or `api`, or `none` when no backend answered), `prompt_tokens` and `completion_tokens` (what the backend reported in its `usage`; 0 when it reported none, such as a client that cut the stream before the final usage event), `ttft_ms` (to the first generated token of a streamed answer, to the first byte of a non-streamed one; NULL when no answer started), `duration_ms`, `status`, `session_id`, `cold_wait_ms`.
+- `requests`: `ts` (when the request arrived), `stack`, `model` (as the client wrote it), `backend` (`gpu`, `bedrock`, from Phase 10A `openrouter` or `api`, or `none` when no backend answered), `prompt_tokens` and `completion_tokens` (what the backend reported in its `usage`; 0 when it reported none, such as a client that cut the stream before the final usage event), `ttft_ms` (to the first generated token of a streamed answer, to the first byte of a non-streamed one; NULL when no answer started), `duration_ms`, `status`, `session_id`, `cold_wait_ms`; from Phase 10A, schema 3, `fallback_refused` (why the frontier provider refused the request, so that the GPU answered it: `credits`, `key_limit`, `busy`, `new_account`, `rate_limited` or `payment`; empty otherwise).
 - `status` is how the request ended: the status line, except 499 for a client that left and 502 (or 503 for `wait_timeout`) for an answer that broke after the status line went out.
 - `uptime`: `stack`, `instance_id`, `type`, `az`, `start`, `end` (NULL while running), `spot_price` (USD per hour, NULL when unknown). `stack` is not in the first draft of the table: one database serves every stack, and a cost report is per stack. Written from Phase 8 by the gateway when it serves a stack's GPU: a row opens at the instance's launch time and ends at the time the group's activity gives, else when it was first seen gone. `down` ends the open rows. `spot_price` stays NULL until Spot prices are looked up (Phase 9).
-- `vramless cost --json` prints a `meter.Report`; its fields are pinned by golden files in `cmd/vramless/testdata/` and `internal/meter/testdata/`. A price the catalog lacks gives a `null` cost, never 0. GPU cost covers the whole span, not each group; Phase 11 attributes it to sessions.
+- `vramless cost --json` prints a `meter.Report`; its fields are pinned by golden files in `cmd/vramless/testdata/` and `internal/meter/testdata/`. From Phase 10A the frontier fields count every frontier backend and are named `frontier_requests`, `frontier_prompt_tokens`, `frontier_completion_tokens`, `frontier_cache_read_tokens`, `frontier_cache_write_tokens` and `frontier_cost_usd` (they were `bedrock_*`), with `fallback_refusals` by cause. A price that isn't known gives a `null` cost, never 0. GPU cost covers the whole span, not each group; Phase 11 attributes it to sessions.
 
 ### Agent API (on the instance, behind TLS)
 
@@ -820,24 +826,26 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - The key goes to SSM as `/vramless/<stack>/openrouter-key`, never to a file, a log or opencode's config. Running `init --provider openrouter` again replaces it. `init` says where to revoke it in OpenRouter.
   - Then `GET /api/v1/key` (free) confirms the key. When `is_free_tier` says no credits were ever bought, `init` says the fallback needs credits and links `https://openrouter.ai/settings/credits`. It links `https://openrouter.ai/settings/privacy` and explains "ZDR only" and safety retention (VRAMLESS.md §6), which the API can't read or set.
 - The provider question in `init` (CLI contract): OpenRouter (recommended), Bedrock (everything in the AWS account, for accounts whose Bedrock limits allow it; `init` names the 2026-12-16 result), the person's own endpoint, or off. Bedrock keeps every Phase 10 check.
-- Catalog: each frontier model gets its `openrouter` id where OpenRouter serves it with zero retention and tool calls, and the Bedrock fields move under `bedrock:` (catalog contract).
-- Config: `provider`, and `apis.<name>` (config contract). A stack without `provider` gets `openrouter`; an existing stack whose fallback is a Bedrock model and whose config predates `provider` keeps Bedrock until `init` is run again, and `status` says so.
+- Catalog: each frontier model gets its `openrouter` id, with the date it was checked, where OpenRouter serves it with zero retention and tool calls; the Bedrock fields stay flat (catalog contract).
+- Config: `provider`, `hybrid` (saved by `init` from this phase, served from Phase 10B: `init` and `status` say so) and `apis.<name>` (config contract). A new stack gets `openrouter`; a stack in a config file that predates `provider` keeps Bedrock until `init` is run again.
 - Router: the resting fallback (routing contract), for every provider. It is what the Phase 10 Spot test lacked: Bedrock's 429s reached opencode.
 - `status` (CLI contract) reads `GET /api/v1/key` for `usage_monthly`, `limit` and `limit_remaining`. It tells apart "credits used up" (a 402 whose `limit_source` is `openrouter_credits` or `openrouter_key_limit`) and "limited while the account is new" (a 429 whose message starts `Rate limit reached: new accounts`), each with its fix. The account's total balance isn't shown: reading it needs a management key, which Vramless never asks for.
-- `vramless cost`: frontier tokens and $ per backend. An OpenRouter request's $ is the cost OpenRouter reports in its usage when it does (the PR checks), else its endpoint price; a price it can't get is `null`, never 0.
+- `vramless cost`: frontier tokens and $ for every frontier backend. Through OpenRouter the $ uses the median zero-retention price read when the command runs, and says it is an estimate and that `status` has what the key spent; your own API's prices aren't known, so its $ is `null`, never 0. Recording the cost OpenRouter reports in each request's usage is left to Phase 11 (cost per session).
 - `vramless models`: the Frontier box from Phase 10A (CLI contract): coding bars, the general score, cost levels, `--sort`.
-- `bench/frontier` also reads Epoch AI's data: it downloads `https://epoch.ai/data/benchmark_data.zip` (no key), reads `mirrorcode.csv` with the score column `benchmark_metadata.csv` names for it, and matches each frontier model by Epoch's model version (`slugs` table; of a model's settings, such as `_max` and `_high`, the highest score). The scores go in the same `frontier-models-<date>.json`, with Epoch's citation and the file's date. Only Epoch's own benchmarks are read: its files marked `_external` keep their sources' licences.
-- `bench/frontier` also fixes Kimi K3.1's Artificial Analysis slug: the model is "Kimi K3.1 Pro" at Bedrock, OpenRouter and Epoch.
+- `bench/frontier` also reads Epoch AI's data: it downloads `https://epoch.ai/data/benchmark_data.zip` (no key), reads `mirrorcode.csv` with the score column `benchmark_metadata.csv` names for it, and matches each frontier model by Epoch's model version (`epochModels` table; of a model's settings, such as `_max` and `_high`, the highest score). The scores go in their own file, `bench/results/frontier-coding-<date>.json`, with Epoch's licence, citation and the file's date; the Artificial Analysis index stays in `frontier-models-<date>.json` and is read only when `AA_API_KEY` is set. Only Epoch's own benchmarks are read: its files marked `_external` keep their sources' licences.
+- `bench/frontier` also fixes Kimi K3.1's Artificial Analysis slug: the model is "Kimi K3.1 Pro" at Bedrock, OpenRouter and Epoch. (Not done in the PR: checking the slug needs an Artificial Analysis key.)
 - The default frontier model is chosen again in the PR, among the models OpenRouter serves with zero retention and tool calls, from the committed coding scores and the cost levels. The PR proposes one; the person decides, and D20 and the catalog record it.
 - `X-Vramless-Backend: openrouter|api` and the same `backend` values in usage rows (contracts).
+- `down --remove` also deletes the provider keys from SSM, and says the OpenRouter key works until it is revoked at OpenRouter.
+- The README's frontier section, and the start of the site (`site/`, which Phase 11 finishes): a page in the look of the ad drafts with a whole section on the frontier setup and what each provider needs.
 
 **Done when**
-- [ ] OpenAI-compatible backend tests against a fake server: a streamed chat with a tool call, the model name swapped both ways, the key sent only to its base URL, the `provider` object added for OpenRouter and no attribution header sent, usage read, and errors mapped.
-- [ ] Connect tests against a fake OpenRouter: the S256 challenge and the verifier, `state` checked, the callback served only on 127.0.0.1 and only once, the pasted-code path, the key only in SSM (fake) and never in a log.
-- [ ] Router tests: a fallback answering 402 or 429 rests until `Retry-After` (60 s without), the GPU's requests wait for it meanwhile and none gets the provider's error; a hybrid request gets the error with its cause.
-- [ ] Catalog and config tests: the `openrouter` and `bedrock` fields, a model refused for a provider it lacks, `routing` only with Bedrock, `apis` names (HTTPS only, no catalog name, no `off`), and an old Bedrock stack kept on Bedrock.
-- [ ] Golden files: `vramless models` with bars, "not scored", the three cost levels and a model without a price, for both providers; `status` with the month's OpenRouter spend, credits used up and a new account's limit.
-- [ ] `bench/frontier` tests against a small made-up Epoch zip.
+- [x] OpenAI-compatible backend tests against a fake server: a streamed chat with a tool call, the model name swapped both ways, the key sent only to its base URL, the `provider` object added for OpenRouter and no attribution header sent, usage read, and errors mapped.
+- [x] Connect tests against a fake OpenRouter: the S256 challenge and the verifier, `state` checked, the callback served only on 127.0.0.1 and only once, the pasted-code path, the key only in SSM (fake) and never in a log.
+- [x] Router tests: a fallback answering 402 or 429 rests until `Retry-After` (60 s without), the GPU's requests wait for it meanwhile and none gets the provider's error. (A hybrid request getting the error with its cause moved to Phase 10B, which routes hybrid requests.)
+- [x] Catalog and config tests: the `openrouter` and `bedrock` fields, a model refused for a provider it lacks, `routing` only with Bedrock, `apis` names (HTTPS only, no catalog name, no `off`), and an old Bedrock stack kept on Bedrock.
+- [x] Golden files: `vramless models` with bars, "not scored", the three cost levels and a model without a price, for both providers; `status` with the month's OpenRouter spend, credits used up and a new account's limit.
+- [x] `bench/frontier` tests against a small made-up Epoch zip.
 
 **🟠 Live checks**
 - [ ] With a new OpenRouter account: `init` connects it in the browser and the key is only in SSM; with credits added, Phase 10's cold start answers from OpenRouter with tool calls (`X-Vramless-Backend: openrouter`), and `status` shows the month's spend.
@@ -863,9 +871,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Usage rows need no new column: a hybrid request has the hybrid model in `model` and the provider in `backend`; a fallback request has the GPU's model. `status` shows today's hybrid requests, tokens and $ apart from the fallbacks, and `vramless cost --by model` splits them.
 
 **Done when**
-- [ ] Router tests: with the GPU cold, a hybrid request answers from the frontier provider and wakes nothing; with the GPU ready, it still goes there; the provider's error is answered as it is; the GPU's model behaves as before; with `hybrid: off`, the hybrid model gets 404 `model_not_found`.
+- [ ] Router tests: with the GPU cold, a hybrid request answers from the frontier provider and wakes nothing; with the GPU ready, it still goes there; the provider's error is answered as it is, with its cause (from Phase 10A's `openrouter.Refusal`); the GPU's model behaves as before; with `hybrid: off`, the hybrid model gets 404 `model_not_found`.
 - [ ] Golden files for the opencode block and `OPENCODE_CONFIG_CONTENT` with hybrid on and off, and for an opencode version whose agents can't take a model.
-- [ ] Config and flag tests: `hybrid` is saved by `init` and `up`, and an unknown value is refused.
+- [ ] Config and flag tests: `hybrid` is saved by `init` (done in Phase 10A) and `up`, and an unknown value is refused.
 - [ ] Golden files for `status` and `cost` with hybrid and fallback requests on the same day.
 
 **🟠 Live checks**

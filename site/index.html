@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vramless · Big models. Your cloud.</title>
+<meta name="description" content="Vramless runs open coding models on a GPU in your own AWS account, off when idle, with an optional frontier model through OpenRouter, Bedrock or your own API.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="icon" aria-hidden="true"></span>vramless</a>
+    <ul>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#frontier">Frontier AI</a></li>
+      <li><a href="#start">Get started</a></li>
+      <li><a href="https://github.com/momoElbn/vramless">GitHub</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main id="top">
+
+<!-- Hero -->
+<section class="hero wrap">
+  <span class="icon big" aria-hidden="true" style="display:inline-block;margin-bottom:26px"></span>
+  <h1>Big models.<br><span class="blue">Your cloud.</span></h1>
+  <p class="lede">Vramless runs open coding models on a GPU in your own AWS account, and turns it off when you stop. One command, and opencode talks to it like any OpenAI API.</p>
+  <div class="actions">
+    <a class="btn primary" href="#start">Get started</a>
+    <a class="btn ghost" href="#frontier">Frontier AI setup</a>
+  </div>
+
+  <div class="terminal" role="img" aria-label="A terminal running vramless init">
+    <div class="bar"><i></i><i></i><i></i><span>vramless init</span></div>
+<pre><span class="art">██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
+██║   ██║██╔══██╗██╔══██╗████╗ ████║██║     ██╔════╝██╔════╝██╔════╝
+██║   ██║██████╔╝███████║██╔████╔██║██║     █████╗  ███████╗███████╗
+╚██╗ ██╔╝██╔══██╗██╔══██║██║╚██╔╝██║██║     ██╔══╝  ╚════██║╚════██║
+ ╚████╔╝ ██║  ██║██║  ██║██║ ╚═╝ ██║███████╗███████╗███████║███████║</span><span class="dim">  Setting up stack dev · ca-central-1</span>
+
+  <span class="ok">✓</span> Account ready
+
+  <span class="p">Should a frontier model help your GPU model?</span>
+  <span class="sel">&gt; Fallback: a frontier model answers while your GPU starts or is busy (recommended)</span>
+    Fallback and hybrid: also plans with a frontier model while your GPU writes the code
+    Hybrid only: a frontier model plans, your GPU does everything else
+    Neither: every request waits for your GPU
+
+  <span class="p">Where should frontier models run?</span>
+  <span class="sel">&gt; OpenRouter (recommended): sign in with your browser, pay OpenRouter per request</span>
+    Bedrock: everything stays in your AWS account
+    Your own API: any OpenAI-compatible endpoint, with your key
+
+  <span class="ok">✓</span> OpenRouter connected: key "vramless-dev"
+  <span class="ok">✓</span> Fallback  kimi-k3.1 <span class="dim">· answers through OpenRouter while the GPU is off</span>
+  <span class="ok">✓</span> Saved ~/.vramless/config.yaml
+
+  Next: <span class="p">vramless up</span></pre>
+  </div>
+</section>
+
+<!-- How it works: the bento grid -->
+<section id="how" class="wrap">
+  <div class="section-head center">
+    <h2>Private. Unlimited. <span class="blue">Off when idle.</span></h2>
+    <p class="lede">A small private stack in your AWS account, a gateway on your laptop, and a GPU that is only on while you code.</p>
+  </div>
+  <div class="bento">
+    <div class="card span-4">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <h3>Private by design</h3>
+      <p>Your GPU's prompts and code stay in your AWS account. Vramless is not a hosted service and sends no telemetry.</p>
+    </div>
+    <div class="card span-2 selected">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7.5 8.5c-2 0-3.5 1.6-3.5 3.5s1.5 3.5 3.5 3.5c3 0 6-7 9-7 2 0 3.5 1.6 3.5 3.5s-1.5 3.5-3.5 3.5c-3 0-6-7-9-7z"/></svg>
+      <h3>No usage limits</h3>
+      <p>No rate limits on your own GPU.</p>
+    </div>
+    <div class="card span-2">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>
+      <h3>Zero idle cost</h3>
+      <p>The GPU turns itself off after <code>idle_timeout</code> without a request, even with your laptop asleep.</p>
+    </div>
+    <div class="card span-2">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.2 4.2 0 0 0 7 18z"/></svg>
+      <h3>Never stuck</h3>
+      <p>A frontier model can answer while the GPU starts or AWS reclaims the Spot machine.</p>
+    </div>
+    <div class="card span-2">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2.5"/><path d="M4 10h16M8 14h3"/></svg>
+      <h3>Your AWS credits</h3>
+      <p>The GPU is billed to your own account: spend the credits you already have.</p>
+    </div>
+    <div class="card span-4">
+      <span class="chip"><b>$</b> vramless up</span>
+      <h3>One command</h3>
+      <p>Creates what is missing, wakes the GPU and opens opencode, through an OpenAI-compatible API.</p>
+    </div>
+    <div class="card span-2">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>
+      <h3>Open source</h3>
+      <p>Apache-2.0. Read every line.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Frontier AI -->
+<section id="frontier" class="wrap">
+  <div class="section-head center">
+    <span class="eyebrow">Frontier AI</span>
+    <h2 style="margin-top:12px">A frontier model, <span class="blue">when you want one.</span></h2>
+    <p class="lede">Your GPU does the work. A frontier model can cover the minutes it takes to start, the moments AWS takes the Spot machine back, and, if you like, opencode's planning. <code>vramless init</code> sets it up in a few questions, with the arrow keys.</p>
+  </div>
+
+  <!-- Step 1: the workflow -->
+  <p class="step-no">Step 1 · What should it do?</p>
+  <div class="steps" style="margin-top:14px">
+    <div class="card choice selected">
+      <span class="pill">Recommended</span>
+      <h3>Fallback</h3>
+      <p>Answers while your GPU starts, when Spot is reclaimed, and when the GPU is full.</p>
+    </div>
+    <div class="card choice">
+      <span class="pill grey">Both</span>
+      <h3>Fallback and hybrid</h3>
+      <p>Also sends opencode's plan agent to the frontier model; the build agent stays on your GPU.</p>
+    </div>
+    <div class="card choice">
+      <span class="pill grey">Planning</span>
+      <h3>Hybrid only</h3>
+      <p>The frontier model plans; your GPU does everything else.</p>
+    </div>
+    <div class="card choice">
+      <span class="pill grey">GPU only</span>
+      <h3>Neither</h3>
+      <p>Every request waits for your GPU. Nothing leaves your AWS account.</p>
+    </div>
+  </div>
+  <p class="note">Hybrid is saved by <code>init</code> today; the gateway starts routing the plan agent in the next release, and until then it uses your GPU.</p>
+
+  <!-- Step 2: where it runs -->
+  <p class="step-no" style="margin-top:56px">Step 2 · Where should it run?</p>
+  <div class="providers" style="margin-top:14px">
+    <div class="card provider selected">
+      <div class="head"><h3>OpenRouter</h3><span class="pill">Recommended</span></div>
+      <p class="sub">Works on day one: no AWS approval, one key for Kimi, GLM, Claude, GPT and Grok.</p>
+      <ul class="facts">
+        <li><b>You need</b>An OpenRouter account with credits.</li>
+        <li><b>Setup</b>Your browser opens: sign in, click Authorize. No key to copy. Over SSH, open the link elsewhere and paste the code (<code>--no-browser</code>).</li>
+        <li><b>Billing</b>OpenRouter, from prepaid credits: a second bill next to AWS. You can set a spending cap for the Vramless key when you authorize it.</li>
+        <li><b>Privacy</b>Every request requires zero-retention providers that don't collect data, and fails rather than going elsewhere.</li>
+      </ul>
+    </div>
+    <div class="card provider">
+      <div class="head"><h3>Bedrock</h3><span class="pill grey">In your account</span></div>
+      <p class="sub">Everything stays in your AWS account, on the same bill.</p>
+      <ul class="facts">
+        <li><b>You need</b>Bedrock limits high enough for frontier models. A new account's usually aren't until AWS raises them through a support case.</li>
+        <li><b>Setup</b><code>init</code> checks the quota and, if you agree, makes one billed one-token call.</li>
+        <li><b>Billing</b>AWS, on your usual bill.</li>
+        <li><b>Privacy</b>Bedrock doesn't train on your requests or share them with the model's maker. <code>routing: country</code> keeps them in your stack's country.</li>
+      </ul>
+    </div>
+    <div class="card provider">
+      <div class="head"><h3>Your own API</h3><span class="pill grey">Bring your key</span></div>
+      <p class="sub">Any OpenAI-compatible endpoint you already pay for.</p>
+      <ul class="facts">
+        <li><b>You need</b>Its HTTPS base URL, the model's name and a key.</li>
+        <li><b>Setup</b><code>init</code> asks for them (the key isn't shown as you type) and checks the key with the API's free model list.</li>
+        <li><b>Billing</b>Your provider.</li>
+        <li><b>Privacy</b>Your provider's terms, in the place you name.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Requirements and models -->
+  <div class="split">
+    <div class="card">
+      <h3>What every setup gets</h3>
+      <ul class="checklist">
+        <li>Keys only in SSM in your AWS account: never in a file, a log or opencode's config.</li>
+        <li>No errors in opencode when the provider refuses: credits used up, a spending cap reached or a new account's limit make requests wait for your GPU instead.</li>
+        <li><code>vramless status</code> shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.</li>
+        <li><code>vramless down --remove</code> deletes the keys from SSM.</li>
+        <li>On OpenRouter, turn on <a href="https://openrouter.ai/settings/privacy">ZDR endpoints only</a> as well, to make zero retention the account's rule.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Pick a model by coding score and cost</h3>
+      <p><code>vramless models</code> shows each frontier model with a coding bar, a general score, and a cost level from low to high, weighed by your own use. Coding scores today:</p>
+      <div class="bars">
+        <div class="bar-row"><span class="name">Claude Sonnet 5.5</span><span class="track"><span class="fill" style="width:97.8%;display:block"></span></span><span class="num">97.8</span></div>
+        <div class="bar-row"><span class="name">Claude Opus 5.5</span><span class="track"><span class="fill" style="width:95.6%;display:block"></span></span><span class="num">95.6</span></div>
+        <div class="bar-row"><span class="name">Claude Haiku 5.5</span><span class="track"><span class="fill" style="width:78.9%;display:block"></span></span><span class="num">78.9</span></div>
+        <div class="bar-row"><span class="name">GPT-6.1 Terra</span><span class="track"><span class="fill" style="width:76.7%;display:block"></span></span><span class="num">76.7</span></div>
+        <div class="bar-row"><span class="name">GPT-6.1 Sol</span><span class="track"><span class="fill" style="width:61.1%;display:block"></span></span><span class="num">61.1</span></div>
+        <div class="bar-row"><span class="name">Grok 4.7</span><span class="track"><span class="fill" style="width:54.4%;display:block"></span></span><span class="num">54.4</span></div>
+        <div class="bar-row"><span class="name">GPT-6 Sol</span><span class="track"><span class="fill" style="width:48.9%;display:block"></span></span><span class="num">48.9</span></div>
+        <div class="bar-row"><span class="name">Kimi K3.1</span><span class="track"><span class="fill" style="width:43.3%;display:block"></span></span><span class="num">43.3</span></div>
+        <div class="bar-row"><span class="name">Grok 4.6</span><span class="track"><span class="fill" style="width:41.1%;display:block"></span></span><span class="num">41.1</span></div>
+        <div class="bar-row"><span class="name">GPT-6 Luna</span><span class="track"><span class="fill" style="width:26.7%;display:block"></span></span><span class="num">26.7</span></div>
+        <div class="bar-row"><span class="name">GPT-5.4</span><span class="track"><span class="fill" style="width:23.3%;display:block"></span></span><span class="num">23.3</span></div>
+      </div>
+      <p class="note">Epoch AI's MirrorCode, 0–100, the best setting Epoch ran, read 2026-12-16 (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/frontier-coding-2026-12-16.json">bench/results/frontier-coding-2026-12-16.json</a>). Not scored yet: Kimi K3, Amazon Ergo 1.0, GLM 5.4, GPT-6.3 Astra. Data: Epoch AI, “Capabilities &amp; benchmarking”, <a href="https://epoch.ai/benchmarks">epoch.ai</a>, CC BY 4.0.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Get started -->
+<section id="start" class="wrap">
+  <div class="section-head center">
+    <h2>Get <span class="blue">started.</span></h2>
+    <p class="lede">macOS or Linux (on Windows, inside WSL), an AWS account signed in with a profile, and opencode.</p>
+  </div>
+  <div class="quick">
+    <div class="card">
+      <h3>Set up once</h3>
+      <p>Checks the account and the GPU quota, then asks the questions above.</p>
+<pre><span class="c"># build from source while v0.1 is on its way</span>
+make build
+bin/vramless init</pre>
+    </div>
+    <div class="card">
+      <h3>Code</h3>
+      <p>Creates what is missing, wakes the GPU and opens opencode.</p>
+<pre>bin/vramless up
+bin/vramless models --sort coding
+bin/vramless status</pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Vramless · Apache-2.0 · <a href="https://github.com/momoElbn/vramless">github.com/momoElbn/vramless</a></span>
+    <span>Coding scores: Epoch AI, CC BY 4.0 · General scores in the CLI: Artificial Analysis</span>
+  </div>
+</footer>
+
+</body>
+</html>
