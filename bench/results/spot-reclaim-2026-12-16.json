@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-16",
+  "what": "Phase 10 live check: an AWS FIS Spot interruption (aws:ec2:send-spot-instance-interruptions, the template of `vramless up --chaos`) mid-session, with the fallback on and then off",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "dev-tiny",
+  "instance_type": "m7i.xlarge (CPU Spot)",
+  "vramless_commit": "e04936d",
+  "load": "two loops through the gateway: long streamed answers back to back (about 35 s each), and short ones every 4 s",
+  "source": "the loops' curl results (status, X-Vramless-Backend, time to the first byte, [DONE]), the gateway's `GPU state` log lines, the Auto Scaling group's activities and the FIS experiment; times UTC",
+  "runs": [
+    {
+      "fallback": "kimi-k3.1 (us.moonshotai.kimi-k3.1)",
+      "cold_policy": "fallback",
+      "timeline": {
+        "experiment_started": "03:45:28",
+        "interruption_sent": "03:45:48.8",
+        "gateway_draining": "03:45:50.8",
+        "old_instance_terminating": "03:45:51.7",
+        "gateway_warming": "03:45:53.1",
+        "replacement_launching": "03:46:02.5",
+        "old_instance_terminated": "03:46:33",
+        "replacement_ready": "03:49:49.6"
+      },
+      "notice_to_ready_s": 241,
+      "requests_while_replacement_started": {
+        "bedrock_200": 15,
+        "gpu_200": 1,
+        "http_429_from_bedrock": 194,
+        "streams_without_done": 0
+      },
+      "bedrock_ttfb_s": {"min": 0.67, "median": 0.88, "max": 3.59},
+      "result": "Routing worked: nothing hung, new requests went to the fallback, and the replacement became ready on its own. The long stream in flight at the notice had just ended, so no broken stream was seen in this run. Bedrock throttled most fallback requests (ThrottlingException), and from 03:52 the account's Kimi K3.1 and Kimi K3 calls were all throttled, on the us and the global profile, minutes after any traffic; GLM 5.4 and GPT-6 Luna answered AccessDenied (not available for this account)."
+    },
+    {
+      "fallback": "off",
+      "cold_policy": "wait",
+      "timeline": {
+        "experiment_started": "03:58:27",
+        "gateway_warming": "03:58:43.8",
+        "replacement_launched": "03:59:02",
+        "replacement_ready": "04:02:42.2"
+      },
+      "experiment_to_ready_s": 255,
+      "requests": {
+        "in_flight_stream": "started 03:58:15 on the instance; ended 03:59:41 with an explicit stream error in the SSE body (\"the backend's answer broke: vllm: ... INTERNAL_ERROR\"), no [DONE], about a minute after the instance began terminating",
+        "at_the_interruption": "03:58:43: HTTP 503 in 0.06 s",
+        "after": "waited for the replacement within wait_timeout (keepalive at 15 s) and were answered by it: one started 03:58:47 ended after 236 s, one started 03:59:43 after 217 s; every later request was answered by the instance"
+      },
+      "result": "Clean 503s and an explicit stream error; nothing hung; the replacement became ready without manual action."
+    }
+  ]
+}

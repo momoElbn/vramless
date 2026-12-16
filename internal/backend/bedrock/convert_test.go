@@ -160,6 +160,13 @@ func TestInferenceSettings(t *testing.T) {
 	if err != nil || in.inference != nil {
 		t.Errorf("no settings: %+v, %v; want none sent", in.inference, err)
 	}
+	// Kimi refuses fewer than 16 (live check, 2026-12-16); others keep theirs.
+	for model, want := range map[string]int32{"moonshotai.kimi-k3.1": 16, "openai.gpt-6-sol": 8} {
+		in, err = converter(t, model).convert([]byte(`{"messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}`))
+		if err != nil || *in.inference.MaxTokens != want {
+			t.Errorf("%s with max_tokens 8: %v, %v; want %d", model, in.inference, err, want)
+		}
+	}
 }
 
 func TestMessagesAreReshaped(t *testing.T) {

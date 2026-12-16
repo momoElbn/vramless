@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-16",
+  "what": "Phase 10 live check: a cold start answered by the frontier model on Bedrock, then moved to the instance once ready",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "dev-tiny",
+  "instance_type": "m7i.xlarge (CPU Spot: the same fallback and routing paths as a GPU, without its capacity and quota)",
+  "fallback": {"model": "kimi-k3.1", "profile": "us.moonshotai.kimi-k3.1", "cold_policy": "fallback"},
+  "vramless_commit": "e04936d",
+  "source": "curl through the gateway (X-Vramless-Backend and time to the first byte), `vramless status`, and `opencode run`, from this machine; times UTC",
+  "cold_request": {
+    "at": "03:39:45",
+    "state": "GPU off, the gateway running",
+    "backend": "bedrock",
+    "status": 200,
+    "ttfb_s": 1.40,
+    "tool_choice": "required",
+    "tool_call_streamed": true,
+    "ended_with_done": true
+  },
+  "opencode": {
+    "command": "opencode run --model vramless/dev-tiny (list the files, read main.go, say what it prints)",
+    "at": "03:39:55",
+    "tools_called": ["read .", "read main.go"],
+    "answer_correct": true,
+    "duration_s": 6
+  },
+  "while_warming": {
+    "from": "03:40:14",
+    "to": "03:43:29",
+    "requests": 25,
+    "bedrock_200": 24,
+    "http_429": 1,
+    "ttfb_s_bedrock": {"min": 0.69, "median": 0.83, "max": 5.72}
+  },
+  "instance_ready": {
+    "at": "03:43:38",
+    "after_first_cold_request_s": 233,
+    "note": "dev-tiny on a CPU: the instance launched 03:39:51 and vLLM was ready 4 minutes later"
+  },
+  "after_ready": [
+    {"at": "03:43:38", "backend": "gpu", "status": 200, "ttfb_s": 0.57},
+    {"at": "03:44:12", "backend": "gpu", "status": 200, "ttfb_s": 0.90, "tool_call_streamed": true}
+  ]
+}

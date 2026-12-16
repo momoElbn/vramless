@@ -399,8 +399,14 @@ func toolSpec(name, description string, params json.RawMessage) types.Tool {
 	return &types.ToolMemberToolSpec{Value: spec}
 }
 
+// minOutput is the least max_tokens a family takes: Bedrock answers 400 to
+// Kimi below 16 ("Expected a value >= 16"; live check, 2026-12-16). A
+// smaller limit is raised to it.
+var minOutput = map[string]int{"moonshotai": 16}
+
 // inferenceConfig maps the sampling settings. max_completion_tokens wins
-// over max_tokens, and both are capped at the model card's max output.
+// over max_tokens, and both are capped at the model card's max output and
+// raised to the family's minimum.
 func (b *Backend) inferenceConfig(req chatRequest) (*types.InferenceConfiguration, error) {
 	cfg := &types.InferenceConfiguration{Temperature: req.Temperature, TopP: req.TopP}
 	limit := req.MaxTokens
@@ -415,6 +421,7 @@ func (b *Backend) inferenceConfig(req chatRequest) (*types.InferenceConfiguratio
 		if mo := b.model.MaxOutput; mo > 0 && n > mo {
 			n = mo
 		}
+		n = max(n, minOutput[b.model.Family()])
 		cfg.MaxTokens = aws.Int32(int32(min(n, math.MaxInt32)))
 	}
 	stop := bytes.TrimSpace(req.Stop)
