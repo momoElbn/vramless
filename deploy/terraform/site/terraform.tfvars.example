@@ -1,0 +1,5 @@
+# Settings for the site stack (variables.tf has them all). Nothing here is secret.
+domain_name        = "vramless.com"
+redirect_www       = true
+create_hosted_zone = true # false if Route 53 already has a zone (a domain bought in Route 53)
+# create_github_oidc_provider = true # only if this AWS account has no GitHub OIDC provider yet

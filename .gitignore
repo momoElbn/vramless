@@ -10,3 +10,8 @@ coverage.out
 *.tfstate.*
 *.tfplan
 *.tfvars
+
+# the built site and its tools
+site/node_modules/
+backend.hcl
+/dist-release/

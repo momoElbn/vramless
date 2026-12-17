@@ -1,0 +1,119 @@
+---
+title: Vramless · Big models. Your cloud. Zero idle cost.
+description: Run open coding models on a GPU in your own AWS account that turns itself off when you stop, with a frontier model on Bedrock for the gaps. Private by design, open source.
+path: /
+---
+<section class="hero wrap">
+  <p class="eyebrow">Introducing vramless</p>
+  <h1>Big models. Your cloud.<br><span class="blue">Zero idle cost.</span></h1>
+  <p class="lede">Coding agents write the code now. <strong>Vramless runs the best open models on a GPU in your own AWS account</strong>, turns it off the minute you stop, and keeps your code where it belongs: with you.</p>
+  <div class="actions">
+    <a class="btn" href="/install/">Get started</a>
+    <a class="btn ghost" href="/how-it-works/">See how it works</a>
+  </div>
+  <div class="stage reveal">
+    <div class="tilt">
+      {{terminal up_cards_terminal.golden.txt|vramless up --budget --hybrid ergo --dry-run|The terminal output of vramless up --dry-run: the model, plan agent and fallback cards, what AWS bills, and the steps it would take}}
+    </div>
+    <div class="floats" aria-hidden="true">
+      <div class="float f1"><span class="tile"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><div><h4>Your GPU</h4><small>In your AWS account</small></div></div>
+      <div class="float f2"><span class="tile"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><div><h4>Private by design</h4><small>No servers, no telemetry</small></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap reveal" id="problem">
+  <div class="section-head">
+    <h2>Your laptop can't run them.<br><span class="blue">Your cloud can.</span></h2>
+    <p>Good open coding models need a GPU with a lot of memory. Renting one all month is expensive, and sending your code to a hosted API is a risk many teams can't take. Vramless is the third way.</p>
+  </div>
+  <div class="steps">
+    <div class="card"><h3>Run init once.</h3><p>It checks your AWS account, says how to fix anything missing, and asks a few questions with the arrow keys.</p></div>
+    <div class="card"><h3>Then vramless up.</h3><p>It builds a small private stack, starts a gateway on your laptop and points opencode at it. The GPU wakes with your first request.</p></div>
+    <div class="card"><h3>Stop, and it stops.</h3><p>After 15 minutes without a request the GPU turns itself off, even if your laptop is asleep. You pay for the minutes it ran.</p></div>
+  </div>
+</section>
+
+<section class="dark-band reveal">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Private by design</p>
+      <h2>Your code never<br>leaves <span class="blue">your account.</span></h2>
+      <p>Vramless has no servers and sends no telemetry. Prompts go to a GPU in your AWS account, or to Amazon Bedrock in that account, which doesn't train on them or share them with the model's maker.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card"><h3>Your GPU, your VPC</h3><p>One port open, to your address only. No SSH. IMDSv2, an encrypted disk and a certificate your laptop pins.</p></div>
+      <div class="card"><h3>Bedrock, no training</h3><p>The frontier fallback runs in your own account. AWS says it doesn't store prompts, train on them or share them with model providers.</p></div>
+      <div class="card"><h3>Built on what you approved</h3><p>EC2, S3, SSM and Bedrock: services already covered by the compliance programs AWS lists, under your own agreement.</p></div>
+    </div>
+    <div class="actions"><a class="btn" href="/privacy/">Read the privacy and compliance details</a></div>
+  </div>
+</section>
+
+<section class="wrap reveal" id="tested">
+  <div class="section-head">
+    <h2>Tested on a real <span class="blue">AWS account.</span></h2>
+    <p>Every figure here was measured on the maintainer's own account. The raw results are public in the repository.</p>
+  </div>
+  <div class="grid g4">
+    <div class="card stat">
+      <div class="label">Context</div>
+      <div class="big"><span data-source="bench/results/context-qwen4-35b-2026-12-15.json">1,048,576</span></div>
+      <div class="unit">tokens, measured on the GPU</div>
+      <div class="meter"><i class="full"></i></div>
+      <div class="foot">One RTX PRO 6000 with 96 GB</div>
+    </div>
+    <div class="card stat">
+      <div class="label">Speed</div>
+      <div class="big"><span data-source="bench/results/phase9-live-2026-12-15.json">232–249</span></div>
+      <div class="unit">tokens a second in opencode</div>
+      <div class="foot">Qwen4 35B-A3B FP8, four real coding tasks</div>
+    </div>
+    <div class="card stat">
+      <div class="label">First token, GPU off</div>
+      <div class="big"><span data-source="bench/results/phase10-live-2026-12-16.json">1.4 s</span></div>
+      <div class="unit">answered by the frontier fallback</div>
+      <div class="foot">The GPU wakes meanwhile</div>
+    </div>
+    <div class="card stat">
+      <div class="label">Billing</div>
+      <div class="big"><span data-source="bench/results/coldstart-2026-12-15.json" data-derived="billed_s minus agent_uptime_s">13 s</span></div>
+      <div class="unit">between billed time and uptime</div>
+      <div class="foot"><span data-source="bench/results/coldstart-2026-12-15.json">562 s</span> billed for <span data-source="bench/results/coldstart-2026-12-15.json">549 s</span> of uptime</div>
+    </div>
+  </div>
+  <p class="source">Live checks on the maintainer's account in ca-central-1, December 15–16, 2026. A cold GPU takes minutes to boot (about <span data-source="bench/results/phase9-live-2026-12-15.json" data-derived="boots.0.boot_s.ready, 550.8 s">9 minutes</span> on its first boot), which is what the frontier fallback is for.</p>
+</section>
+
+<section class="band reveal" id="modes">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Five ways to <span class="blue">run it.</span></h2>
+      <p>One CLI, one gateway, the same opencode setup. Pick the one that fits the work.</p>
+    </div>
+    <div class="grid g5" data-tour>
+      <div class="card sel"><div class="kicker">Solo <span class="pill">Default</span></div><h3>One GPU, yours.</h3><p>A Spot GPU that scales between zero and one.</p><ul><li>Off when idle</li><li>Frontier fallback while it wakes</li></ul></div>
+      <div class="card"><div class="kicker">Hybrid</div><h3>Plan on a frontier model.</h3><p>opencode's plan agent uses a frontier model. The build agent stays on your GPU.</p><ul><li>Planning never wakes the GPU</li><li>Billed per token</li></ul></div>
+      <div class="card"><div class="kicker">Frontier only</div><h3>No GPU at all.</h3><p>The same gateway and key, with every request on a frontier model.</p><ul><li>Nothing runs, nothing bills idle</li><li>No GPU quota to request</li></ul></div>
+      <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU, a whole team.</h3><p>A shared GPU with a key and a quota for each person.</p><ul><li>Off when everyone is idle</li><li>No load balancer, no Kubernetes</li></ul></div>
+      <div class="card"><div class="kicker">Scale <span class="pill grey">Coming</span></div><h3>A pool of GPUs.</h3><p>For a department: GPUs behind a load balancer that grow and shrink with traffic.</p><ul><li>Each person lands on a GPU that fits their context</li><li>No Kubernetes</li></ul></div>
+    </div>
+    <div class="actions"><a class="btn ghost" href="/product/">Compare the modes and models</a></div>
+  </div>
+</section>
+
+<section class="wrap reveal" id="start">
+  <div class="section-head">
+    <h2>Ten minutes to <span class="blue">your own GPU.</span></h2>
+    <p>You need an AWS account and opencode. That's it.</p>
+  </div>
+  <div class="narrow mid">
+    <div class="cmd"><span class="c"># install</span>
+<span class="p">$</span> brew install momoelbn/tap/vramless
+<span class="c"># once: check the account and answer a few questions</span>
+<span class="p">$</span> vramless init
+<span class="c"># each coding session</span>
+<span class="p">$</span> vramless up</div>
+  </div>
+  <div class="actions"><a class="btn" href="/install/">Read the install guide</a><a class="btn ghost" href="https://github.com/momoElbn/vramless">Star on GitHub</a></div>
+</section>

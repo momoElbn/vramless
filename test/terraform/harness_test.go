@@ -143,6 +143,14 @@ func newModule(t *testing.T, name string) *module {
 
 	dir := t.TempDir()
 	copyModule(t, filepath.Join("..", "..", "deploy", "terraform", name), dir)
+	// A module with a remote backend (the site's) plans with local state here.
+	if v, err := os.ReadFile(filepath.Join(dir, "versions.tf")); err == nil && strings.Contains(string(v), `backend "s3" {}`) {
+		versions := filepath.Join(dir, "versions.tf")
+		local := strings.ReplaceAll(string(v), `backend "s3" {}`, "")
+		if err := os.WriteFile(versions, []byte(local), 0o600); err != nil { //nolint:gosec // G703: the test's own temporary directory
+			t.Fatal(err)
+		}
+	}
 
 	f := newFakeAWS(t)
 	// Drop the caller's AWS and Terraform settings, so that no profile,

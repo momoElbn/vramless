@@ -1,0 +1,108 @@
+# GoReleaser: what `git tag vX.Y.Z` publishes (PLAN.md, Phase 11).
+#
+#   vramless          macOS arm64 and amd64, Linux amd64 and arm64
+#   vramless-agent    the program on the GPU instance: linux/amd64 only. The CLI
+#                     uploads it to the models bucket, so every archive carries
+#                     it next to the CLI as linux-amd64/vramless-agent.
+#
+# Every archive is listed in checksums.txt, has an SBOM, and the Homebrew tap
+# gets a formula for the same files. Nothing here needs AWS.
+version: 2
+
+# Not dist/: that is the product site's build (site/build.mjs).
+dist: dist-release
+
+project_name: vramless
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: vramless
+    main: ./cmd/vramless
+    binary: vramless
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  - id: agent
+    main: ./cmd/vramless-agent
+    binary: vramless-agent
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/momoElbn/vramless/internal/version.Version={{ .Tag }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: vramless
+    ids: [vramless] # the agent goes in as a file below, for every platform
+    formats: [tar.gz]
+    name_template: "vramless_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: "dist-release/agent_linux_amd64_v1/vramless-agent"
+        dst: linux-amd64
+        strip_parent: true
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: archives
+    artifacts: archive
+    documents: ["${artifact}.sbom.json"]
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^Merge pull request"
+
+release:
+  github:
+    owner: momoElbn
+    name: vramless
+  draft: false
+  prerelease: auto
+  name_template: "{{ .Tag }}"
+
+# brew install momoelbn/tap/vramless
+#
+# A cask, as Homebrew and GoReleaser now do for programs that are not built from
+# source; it is macOS only, and Linux takes the tar.gz. The cask unpacks the
+# archive into the Caskroom and links vramless into bin; the CLI follows the link
+# and finds the agent in linux-amd64/ next to the binary it resolves to.
+homebrew_casks:
+  - name: vramless
+    ids: [vramless]
+    binaries: [vramless]
+    repository:
+      owner: momoElbn
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    homepage: https://vramless.com
+    description: "Big models, your cloud, zero idle cost: a scale-to-zero GPU endpoint in your own AWS account for coding agents"
+    license: Apache-2.0
+    skip_upload: auto # a pre-release tag (v0.1.0-rc1) doesn't update the tap
+    # The binaries are not notarized yet: without this macOS refuses to open them
+    # after a download.
+    hooks:
+      post:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vramless"]
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/linux-amd64"]

@@ -20,6 +20,8 @@ TERRAFORM ?= terraform
 TFLINT    ?= tflint
 CHECKOV   ?= checkov
 TF_SOLO   := deploy/terraform/solo
+# The product site's stacks (Phase 11): checked like the solo module, never embedded in the CLI.
+TF_SITE   := deploy/terraform/site deploy/terraform/site-bootstrap
 TFLINT_CONFIG := $(CURDIR)/deploy/terraform/.tflint.hcl
 
 # Regions checked by cloud-leaks. "all" checks every enabled region.
@@ -59,6 +61,12 @@ tf-lint:
 	$(TFLINT) --init --config=$(TFLINT_CONFIG)
 	$(TFLINT) --chdir=$(TF_SOLO) --config=$(TFLINT_CONFIG)
 	$(CHECKOV) --directory $(TF_SOLO) --framework terraform --compact --quiet
+	for d in $(TF_SITE); do \
+		$(TERRAFORM) -chdir=$$d init -backend=false -input=false -lockfile=readonly && \
+		$(TERRAFORM) -chdir=$$d validate && \
+		$(TFLINT) --chdir=$$d --config=$(TFLINT_CONFIG) && \
+		$(CHECKOV) --directory $$d --framework terraform --compact --quiet; \
+	done
 	shellcheck $(TF_SOLO)/files/*.sh
 
 ## tf-test: plan the Terraform module against a fake AWS and check the plan (no account needed)
