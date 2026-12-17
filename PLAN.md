@@ -894,8 +894,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Golden files for `status` and `cost` with hybrid and fallback requests on the same day.
 
 **🟠 Live checks**
-- [ ] With the GPU at zero, a request from opencode's plan agent answers from the default frontier model through the stack's provider (`X-Vramless-Backend: bedrock`, then `openrouter` with OpenRouter) and the GPU stays off; switching to the build agent wakes the GPU and answers from it.
-- [ ] `vramless cost` shows the session's frontier tokens for hybrid apart from the fallback's, and they match OpenRouter's activity page for the key that hour.
+- **Status (2026-12-17):** run on Bedrock, in ca-central-1, with `dev-tiny` on an `m7i.xlarge` CPU instance standing in for the GPU (a tier's GPU wasn't available to wake: the budget model's Spot capacity was out, `docs/live-checks.md`). That proves the routing, not a GPU's speed. The OpenRouter halves are left for after v0.1.
+- [x] With the GPU at zero, a request from opencode's plan agent answers from the default frontier model through Bedrock (`X-Vramless-Backend: bedrock`) and the GPU stays off; switching to the build agent wakes the GPU and answers from it. (A build request sent while the instance was still starting went to the fallback, `fallback_reason: warming`, as the cold policy says; the next one, once it was ready, answered from the instance.)
+- [ ] The same with OpenRouter: `X-Vramless-Backend: openrouter` for the plan agent. After v0.1.
+- [x] `vramless cost --by model` shows the session's hybrid tokens and their cost apart from the fallback's: the `HYBRID` column, the model's own row and the `Hybrid` line.
+- [ ] With OpenRouter, the hybrid tokens match OpenRouter's activity page for the key that hour. After v0.1.
 
 **Needs:** Phase 10A (the frontier providers).
 
