@@ -226,6 +226,15 @@ func gpuStatus(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Client
 			break
 		}
 	}
+	for _, i := range st.Instances {
+		if i.Health == nil || i.Health.EngineExits == nil {
+			continue
+		}
+		if e := i.Health.EngineExits; e != nil {
+			found.add(fmt.Sprintf("the model's engine exited %d times on %s (last %s)", e.Count, i.ID, e.Status), "vramless logs; vramless down stops the instance")
+			break
+		}
+	}
 	if st.State == wake.Ready {
 		if err := idleLeft(ctx, clients, r, src, st.Instances, row); err != nil {
 			row("Idle", "unknown (%v)", err)

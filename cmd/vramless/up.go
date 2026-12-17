@@ -23,6 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -1215,6 +1216,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 		return true
 	}
 	failures, noCapacity := 0, false
+	known := map[string]bool{} // instances this boot has seen, to notice one that leaves
+	lost := false
+	watch := start // failures to start an instance count from here
 	for {
 		st, err := src.Poll(deadline)
 		if err != nil {
@@ -1237,6 +1241,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				h := i.Health
 				if h == nil {
 					continue
+				}
+				if e := h.EngineExits; e != nil && e.Count >= engineExitLimit {
+					return engineCrashed(i.ID, e)
 				}
 				if happened("agent running") && model == nil {
 					started := "Instance started"
@@ -1268,6 +1275,25 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 					model.Detail("fetching the weights and the " + engine + " image")
 				}
 			}
+			// An instance that was there and is gone: AWS took the Spot
+			// instance back, or it failed. The group starts another.
+			present := map[string]bool{}
+			for _, i := range st.Instances {
+				present[i.ID] = true
+				known[i.ID] = true
+			}
+			for id := range known {
+				if present[id] {
+					continue
+				}
+				delete(known, id)
+				lost = true
+				cause := lostCause(deadline, clients, d.name, id)
+				u.Alertf("The instance %s went away while starting%s: another is starting.", id, cause)
+				happened("instance " + id + " lost")
+				noCapacity = false // a failure to start its replacement is new
+				watch = env.now()
+			}
 			switch {
 			case st.State == wake.Ready:
 				happened("model ready")
@@ -1279,10 +1305,14 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				return nil
 			case st.State == wake.Cold:
 				return errors.New("the instance turned itself off while starting: see `vramless logs`")
-			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(start) > time.Minute:
-				if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
+			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(watch) > time.Minute:
+				if msg := lastFailure(deadline, clients, d.name, watch); msg != "" {
 					noCapacity = true
-					u.Alertf("AWS can't start an instance yet, and keeps trying: %s", msg)
+					again := ""
+					if lost {
+						again = " another"
+					}
+					u.Alertf("AWS can't start%s instance yet, and keeps trying: %s", again, msg)
 					if err := askOnCapacity(u, d); err != nil {
 						return err
 					}
@@ -1296,6 +1326,40 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 			return fmt.Errorf("the model wasn't ready within %s: see `vramless logs`; `vramless down` turns the instance off", env.timing.boot)
 		}
 	}
+}
+
+// engineExitLimit is how many failed exits of the engine end the wait: it is
+// restarted every few seconds, so a few exits in a row is a crash loop, not a
+// slow load.
+const engineExitLimit = 3
+
+// engineCrashed is the error for an engine that keeps exiting: what it said
+// last, and what to run next.
+func engineCrashed(instance string, e *agent.EngineExits) error {
+	msg := fmt.Sprintf("the model's engine keeps exiting on %s (%d times, last %s)", instance, e.Count, e.Status)
+	if e.Last != "" {
+		msg += ":\n  " + strings.ReplaceAll(strings.TrimSpace(e.Last), "\n", "\n  ")
+	}
+	return errors.New(msg + "\nSee `vramless logs`; `vramless down` stops the instance so that nothing more is billed")
+}
+
+// lostCause says, for an instance that left the group, what AWS recorded:
+// " (AWS took the Spot instance back)" when it says so, else its words.
+func lostCause(ctx context.Context, clients *awsx.Clients, stack, id string) string {
+	acts, err := awsx.Activities(ctx, clients.ASG, awsx.GroupName(stack))
+	if err != nil {
+		return ""
+	}
+	for _, a := range acts {
+		if !strings.Contains(a.Description, id) || a.Cause == "" {
+			continue
+		}
+		if strings.Contains(a.Cause, "terminated or stopped") || strings.Contains(strings.ToLower(a.Cause), "spot") {
+			return " (AWS took the Spot instance back)"
+		}
+		return " (" + a.Cause + ")"
+	}
+	return ""
 }
 
 // errSwitchTier asks up to start the regular tier's model instead;

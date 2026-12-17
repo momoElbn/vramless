@@ -15,22 +15,19 @@
 
   ✓ Account ready
 
-  ╭─ Estimated cost ─────────────────────────────────────────────────────────────────────────────╮
-  │                                                                                              │
-  │  ≈ $4.82–$7.75 a month                                                                       │
-  │                                                                                              │
-  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle                                   │
-  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now                                    │
-  │  with its 40 GiB disk and public IPv4 address                                                │
-  │  Not in it: the weights in S3 and the logs. Spot prices change.                              │
-  │                                                                                              │
-  │  It turns itself off after 15m without a request, and after 12h at the latest.               │
-  │  The first start copies Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face into your         │
-  │  bucket.                                                                                     │
-  │  While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in,  │
-  │  $3.3 out per 1M (catalog, 2026-12-17).                                                      │
-  │                                                                                              │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+  ╭─ Estimated cost ─────────────────────────────────────────────────╮
+  │                                                                  │
+  │  ≈ $4.82–$7.75 a month                                           │
+  │                                                                  │
+  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle       │
+  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now        │
+  │  with its 40 GiB disk and public IPv4 address                    │
+  │  Not in it: the weights in S3 and the logs. Spot prices change.  │
+  │                                                                  │
+  │  Turns itself off after 15m without a request (12h at most).     │
+  │  The first start copies the model into your bucket.              │
+  │                                                                  │
+  ╰──────────────────────────────────────────────────────────────────╯
 
   ✓ AWS setup ready
   ✓ opencode connected

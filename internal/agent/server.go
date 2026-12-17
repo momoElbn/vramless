@@ -37,6 +37,20 @@ type Health struct {
 	// the instance's disk, for an engine that reads local files (llama.cpp);
 	// null when no copy is running.
 	Copy *Progress `json:"copy"`
+	// EngineExits says the engine has exited with a failure, and how often;
+	// null when it hasn't. A crash-looping engine looks like a slow load
+	// otherwise: systemd restarts it every few seconds.
+	EngineExits *EngineExits `json:"engine_exits"`
+}
+
+// EngineExits is how the engine has failed since the instance started.
+type EngineExits struct {
+	// Count is the failed exits, from vramless-engine's unit.
+	Count int `json:"count"`
+	// Status is the last exit's status or signal, as systemd reports it.
+	Status string `json:"status"`
+	// Last is the last lines the engine wrote before it exited.
+	Last string `json:"last"`
 }
 
 // Boot is when each step of the instance's boot happened; null until it has.
@@ -116,13 +130,14 @@ func (a *Agent) serveHealth(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// The client may have gone; there is nothing else to do about it.
 	_ = json.NewEncoder(w).Encode(Health{
-		State:    state,
-		Inflight: inflight,
-		Model:    a.cfg.Model,
-		UptimeS:  int64(a.now().Sub(a.life.launch) / time.Second),
-		Boot:     a.bootTimes(),
-		Mirror:   a.mirror.progress.snapshot(),
-		Copy:     a.copy.progress.snapshot(),
+		State:       state,
+		Inflight:    inflight,
+		Model:       a.cfg.Model,
+		UptimeS:     int64(a.now().Sub(a.life.launch) / time.Second),
+		Boot:        a.bootTimes(),
+		Mirror:      a.mirror.progress.snapshot(),
+		Copy:        a.copy.progress.snapshot(),
+		EngineExits: a.engineExits(),
 	})
 }
 

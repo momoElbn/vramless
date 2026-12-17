@@ -166,7 +166,7 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 			plan.fallback, plan.hybrid = config.FallbackOff, config.HybridOff
 			return plan, nil
 		}
-		u.Notef("Bedrock: on a new AWS account, the frontier model's limit can run out under steady use (a team, or hybrid mode all day) until AWS raises it. Its backups, other models on Bedrock with their own limits, then answer (--backups). bench/results/ has what one such account got.")
+		u.Detailf("Bedrock: on a new AWS account, the frontier model's limit can run out under steady use (a team, or hybrid mode all day) until AWS raises it. Its backups, other models on Bedrock with their own limits, then answer (--backups). bench/results/ has what one such account got.")
 	default:
 		return plan, fmt.Errorf("--provider %s: use openrouter, bedrock or api", choice)
 	}
@@ -434,7 +434,7 @@ func connectOpenRouter(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, 
 		return false, nil
 	}
 
-	u.Notef("OpenRouter: Vramless sends frontier requests to OpenRouter with your own key, and asks for providers that keep nothing.")
+	u.Detailf("OpenRouter: Vramless sends frontier requests to OpenRouter with your own key, and asks for providers that keep nothing.")
 	u.Notef("You need an OpenRouter account with credits (%s). Your browser opens to authorize Vramless; you can set a spending cap for the key there.", openrouter.CreditsURL)
 	u.Notef("Turn on \"ZDR endpoints only\" at %s too: Vramless asks for zero retention on every request, and this makes it the account's rule.", openrouter.PrivacyURL)
 	browser := env.frontier.browser
@@ -515,7 +515,7 @@ func ownAPI(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env cloudEn
 		a.Location = o.apiLocation
 	}
 	u.Linef("")
-	u.Notef("Your own API: Vramless sends frontier requests to it with your key. What it keeps and where it runs them is between you and the provider.")
+	u.Detailf("Your own API: Vramless sends frontier requests to it with your key. What it keeps and where it runs them is between you and the provider.")
 	var err error
 	if ask.interactive {
 		if o.apiName == "" {

@@ -181,7 +181,10 @@ type Activity struct {
 	Description string
 	Status      string
 	Message     string // why it failed
-	Start       time.Time
+	// Cause is what AWS says made the group act, such as the instance's
+	// health check showing it was terminated or stopped.
+	Cause string
+	Start time.Time
 }
 
 // Activities returns the group's recent activities, newest first. AWS keeps
@@ -200,6 +203,7 @@ func Activities(ctx context.Context, c AutoScaling, name string) ([]Activity, er
 			Description: aws.ToString(a.Description),
 			Status:      string(a.StatusCode),
 			Message:     aws.ToString(a.StatusMessage),
+			Cause:       aws.ToString(a.Cause),
 			Start:       aws.ToTime(a.StartTime),
 		})
 	}

@@ -266,6 +266,25 @@ func TestBox(t *testing.T) {
 	golden(t, "box-utf8.golden", out.String())
 }
 
+// A table's row wider than the terminal stays whole (wrapping would squeeze
+// its columns) and the box grows to hold it.
+func TestBoxKeepsTableRowsWhole(t *testing.T) {
+	var out bytes.Buffer
+	row := "model       context    spot now    something quite a bit wider than the terminal can take"
+	New(&out, Env{Terminal: true, UTF8: true, Width: 50}).Box("Models", "MODEL  CONTEXT", row)
+	got := out.String()
+	if !strings.Contains(got, row) {
+		t.Errorf("the row was wrapped:\n%s", got)
+	}
+	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	for _, l := range lines {
+		if visibleLen(l) != visibleLen(lines[0]) && !strings.HasPrefix(strings.TrimSpace(l), "╭") {
+			t.Errorf("the box is ragged:\n%s", got)
+			break
+		}
+	}
+}
+
 func TestDuration(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		42 * time.Second: "42s", 185 * time.Second: "3m 05s", 62 * time.Minute: "1h 02m", 1500 * time.Millisecond: "2s",

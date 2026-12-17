@@ -425,6 +425,47 @@ func (a *Agent) noteImage() {
 	}
 }
 
+// The files vramless-engine.service's ExecStopPost writes next to the
+// weights-ready file after a failed exit: one line "<unix time> <status>"
+// each, and the engine's last log lines.
+const (
+	engineExitsFile = "engine-exits"
+	engineLastFile  = "engine-last"
+	// maxLastBytes keeps /healthz small: the end of the engine's last words.
+	maxLastBytes = 800
+)
+
+// engineExits reads what the engine's unit recorded; nil when the engine
+// hasn't failed.
+func (a *Agent) engineExits() *EngineExits {
+	dir := filepath.Dir(a.cfg.WeightsReady)
+	data, err := os.ReadFile(filepath.Join(dir, engineExitsFile))
+	if err != nil {
+		return nil
+	}
+	var count int
+	status := ""
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		count++
+		if len(f) > 1 {
+			status = strings.Join(f[1:], " ")
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	last, _ := os.ReadFile(filepath.Join(dir, engineLastFile))
+	text := strings.TrimSpace(string(last))
+	if len(text) > maxLastBytes {
+		text = "…" + text[len(text)-maxLastBytes:]
+	}
+	return &EngineExits{Count: count, Status: status, Last: text}
+}
+
 func modTime(path string) (time.Time, bool) {
 	info, err := os.Stat(path)
 	if err != nil {

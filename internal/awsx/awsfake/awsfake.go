@@ -444,6 +444,7 @@ func (c *Cloud) DescribeScalingActivities(ctx context.Context, _ *autoscaling.De
 			Description:   aws.String(a.Description),
 			StatusCode:    asgtypes.ScalingActivityStatusCode(a.Status),
 			StatusMessage: aws.String(a.Message),
+			Cause:         aws.String(a.Cause),
 			StartTime:     aws.Time(a.Start),
 		})
 	}
