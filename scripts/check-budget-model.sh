@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Measures what the budget model's context costs in speed, so that its
-# context is chosen from a measurement (PLAN.md, Phase 9B). With llama.cpp a
-# longer context leaves fewer experts on the L4, so answers get slower.
+# context is chosen from a measurement (PLAN.md, Phase 9B; D24). With
+# llama.cpp a longer context leaves fewer experts on the L4, so answers get
+# slower; with Strata past 256K, rope scaling it calls experimental.
 #
 # For 131,072, 262,144, 524,288 and 1,048,576 tokens (or VRAMLESS_CONTEXTS,
 # comma-separated), bench/sweep brings the budget model up with that context,
@@ -10,7 +11,7 @@
 #
 #   go run ./bench/sweep -write <context> -from bench/results/budget-context-<date>.json
 #
-# Billed: each context starts a new g6 Spot instance, which the sweep turns
+# Billed: each context starts a new L4 Spot instance, which the sweep turns
 # off when it ends (Ctrl-C included). The stack (VRAMLESS_STACK, default dev)
 # keeps the budget model afterwards: `bin/vramless up --model qwen4-35b`
 # switches back, and `bin/vramless down --remove` deletes the setup.

@@ -201,15 +201,15 @@ models:
     max_concurrency: 16
     fallback: ergo
   - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
-    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    hf_repo: ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
     revision: <commit sha>
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
-    engine: llamacpp
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:<digest>
-    files: ["UD-Q4_K_XL/*"]                # the 4-bit GGUF and its 4-bit n-gram table; MTP is in every quantization
-    args: [--ctx-size, <chosen from the sweep>, --model, /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf,
-           --jinja, --parallel, "1", --fit, "on", ...]   # each one explained in the catalog
+    engine: strata                         # D24; llamacpp until 2026-12-17
+    image: ghcr.io/niko1221/strata:<version>-cuda12@sha256:<digest>
+    files: [Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf, ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf]
+    links: { Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf, ... }   # the names Strata looks for
+    args: [CONTEXT=262144, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8, ...]   # the image's settings, each explained in the catalog
     context: <chosen from the sweep>
     max_concurrency: 1
   - id: dev-tiny
@@ -252,14 +252,15 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }   # an L4 or a T4, with an NVMe instance store; the CPU computes the experts the GPU can't hold
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4, with an NVMe instance store
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
 Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
-- `engine` is `vllm` (the default) or `llamacpp`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`.
-- A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`) takes the same value, so that the server and opencode agree.
+- `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
+- A GPU profile's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
+- A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - A `fallbacks` entry has at least one profile, keyed `ca`, `us` or `global`, and exactly one entry is `default: true` (from Phase 10). From Phase 10A an entry has Bedrock profiles, an `openrouter` id, or both, and a stack's `fallback` and `hybrid` are refused when the entry lacks the fields of the stack's provider.
@@ -360,10 +361,10 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 A root module: the CLI applies it with its own state, one per stack. It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
 
 - **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `engine_image` (pinned by digest), `engine_args`.
-- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm` or `llamacpp`, default `vllm`); `model_files` (the catalog's `files`, default none: every file).
+- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm`, `llamacpp` or `strata`, default `vllm`); `model_files` (the catalog's `files`, default none: every file); `spot_allocation_strategy` (the profile's `spot_allocation`; empty, the default, lets the module choose as below); `engine_links` (the catalog's `links`, default none), written to `/etc/vramless/engine.links`.
 - **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`, `zones`.
-- The subnets are in up to three of the region's zones. The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
-- `engine_args` are the engine's arguments except `--host` and `--port`. For vLLM, everything after `vllm serve`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `args`. For llama.cpp, the CLI puts `--alias <served_name>,<id>` before them; the catalog's `args` name the model file under `/models`.
+- The subnets are in up to three of the region's zones. The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`, unless `spot_allocation_strategy` names another). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
+- `engine_args` are the engine's arguments except `--host` and `--port`. For vLLM, everything after `vllm serve`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `args`. For llama.cpp, the CLI puts `--alias <served_name>,<id>` before them; the catalog's `args` name the model file under `/models`. For Strata, they are the catalog's settings as they are (it answers to any model name), and the instance passes them to the container as its environment.
 - The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
 - Terraform creates the `cert-sha256` parameter (value `unset` until the agent writes it). The CLI, not Terraform, creates `api-key`, with the stack's tags, so the key never enters the state; `--remove` deletes it.
 - Applying again never changes the group's desired capacity.
@@ -372,9 +373,10 @@ A root module: the CLI applies it with its own state, one per stack. It is check
 
 User data installs Docker if the AMI lacks it, downloads the agent to `/usr/local/bin/vramless-agent`, and writes two systemd units. If it fails, or the agent keeps crashing (5 starts in 300 s), the instance sets its own group to 0.
 
-- `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`; optional, `VRAMLESS_MODEL_FILES` (the patterns, comma-separated) and `VRAMLESS_MODEL_DIR` (where to copy them, for llama.cpp).
-- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3, and, for llama.cpp on an instance with a GPU, copied to `VRAMLESS_MODEL_DIR`. Only then does `vramless-engine.service` start the engine, vLLM or llama.cpp in Docker (`/etc/vramless/boot.env` names it and its image; `/etc/vramless/engine.args` holds its arguments), published on `127.0.0.1:8000` with `/v1`, `/health` and `/metrics`, its output in the stack's log group (stream `vllm/<instance-id>` or `llamacpp/<instance-id>`). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time). On a GPU stack's instance without an NVIDIA GPU it exits instead: that instance only mirrors the weights, and the agent doesn't copy them to its disk.
-- For llama.cpp, the user data mounts the instance's NVMe instance store at `/opt/vramless/models` before the agent starts (the store the Deep Learning AMI mounts at `/opt/dlami/nvme` if it did; else the root volume), and the engine's container gets it read-only as `/models`. The store is wiped when the instance stops, so each boot copies the model again.
+- `/etc/vramless/agent.env`, the agent's environment: `VRAMLESS_STACK`, `VRAMLESS_REGION`, `VRAMLESS_BUCKET`, `VRAMLESS_MODEL` (served name), `VRAMLESS_MODEL_REPO`, `VRAMLESS_MODEL_REVISION`, `VRAMLESS_IDLE_TIMEOUT`, `VRAMLESS_MAX_UPTIME`, `VRAMLESS_LOG_GROUP`, `VRAMLESS_API_KEY_PARAM`, `VRAMLESS_CERT_PARAM`, `VRAMLESS_WEIGHTS_READY`; optional, `VRAMLESS_MODEL_FILES` (the patterns, comma-separated), `VRAMLESS_MODEL_DIR` (where to copy them, for llama.cpp and Strata) and `VRAMLESS_ENGINE_KEY_FILE` (the key the engine asks for, for Strata: the agent sends it with each request it makes to the engine).
+- The agent creates the file `VRAMLESS_WEIGHTS_READY` names (`/run/vramless/weights-ready`) once the weights are in S3, and, for llama.cpp and Strata on an instance with a GPU, copied to `VRAMLESS_MODEL_DIR`. Only then does `vramless-engine.service` start the engine, vLLM, llama.cpp or Strata in Docker (`/etc/vramless/boot.env` names it and its image; `/etc/vramless/engine.args` holds its arguments), published on `127.0.0.1:8000` with `/v1`, `/health` and `/metrics`, its output in the stack's log group (stream `<engine>/<instance-id>`). The agent asks `/metrics` for Prometheus' text (Strata's is JSON otherwise), and an engine is ready when `/health` answers 200 and, if its answer says, `"loaded": true` (Strata answers before its model is loaded). The service pulls the image while the agent mirrors, and then creates `image-ready` next to the weights-ready file (the `image` boot time). On a GPU stack's instance without an NVIDIA GPU it exits instead: that instance only mirrors the weights, and the agent doesn't copy them to its disk.
+- For llama.cpp and Strata, the user data mounts the instance's NVMe instance store at `/opt/vramless/models` before the agent starts (the store the Deep Learning AMI mounts at `/opt/dlami/nvme` if it did; else the root volume), and the engine's container gets it read-only as `/models`. The store is wiped when the instance stops, so each boot copies the model again.
+- For Strata, `vramless-engine` also: makes a key for the boot (`/run/vramless/engine-key`, root only) and gives it to the container as `API_KEY_FILE`, since Strata serves nothing without one; links the copied files into one folder, `/models/.strata-files` (Strata finds a build's files by name in `MODEL_PATH`), with the catalog's `links` as more names; and gives it `/opt/vramless/models/.strata-data` as `/data`, where it prepares the model for its engine.
 - The agent logs to the journal and to the same log group, stream `agent/<instance-id>`. `vramless-agent version` prints its version; without arguments it runs.
 
 ### On the user's machine (from Phase 8)
@@ -636,7 +638,7 @@ These steps can't be done by an agent and some take days, so do them first:
   - discovery of the instance IP through the ASG.
 - `internal/wake/asg`: the `StateSource` for solo mode: `SetDesiredCapacity(1)` and polling the agent's `/healthz` every 2 s.
 - **Commands** (Contracts: CLI):
-  - `vramless up`: preflight → cost notice → apply → upload the agent → mirror the weights to S3 if they aren't there (a short-lived CPU instance from the same ASG template) → configure opencode → install and start the gateway as a user service (launchd on macOS, systemd user unit on Linux) → wake the GPU → open opencode. Run again, it skips what already exists;
+  - `vramless up`: preflight → cost notice → apply → upload the agent → mirror the weights to S3 if they aren't there (a short-lived CPU instance from the same ASG template; the weights are there when the revision's `.complete` lists a file for each of the model's `files`, so another quantization of a mirrored repository is copied too, and afterwards the group gets back its overrides as they were) → configure opencode → install and start the gateway as a user service (launchd on macOS, systemd user unit on Linux) → wake the GPU → open opencode. Run again, it skips what already exists;
   - `down [--remove] [--purge]`, `status`, and the hidden `logs`.
 - A user service can't inherit the shell's environment, so `serve` reads the key from SSM when `VRAMLESS_API_KEY` is unset.
 - `up` opens opencode on the Vramless model without changing the user's default model unasked. opencode 2.3.2 takes `--model` only for `opencode run`, so find the supported way.
@@ -722,6 +724,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Why llama.cpp:** vLLM keeps every weight on the GPU, so no 4-bit Qwen4 leaves an L4 room for the cache (Phase 9). llama.cpp splits the model: the GPU keeps the dense part, the KV cache and as many experts as fit (`--fit`, with a GPU cache for the others, `--moe-cache-mib`); the CPU computes the experts left in host RAM; the n-gram table is read from disk on demand (`--lazy-mode`). It is the ggml-org project (MIT), with official server images, its own Qwen4 GGUF and Qwen4 support (`qwen4exp`, the Qwen4 chat template and tool-call parser). Strata, built on parts of llama.cpp and tuned for the same split, is not used: it is three months old and run by one person. It can become a second engine only if a committed benchmark on the same instance shows it faster, with its image pinned like any other.
 
+**As built (2026-12-17, D24):** that benchmark is committed, and the budget tier now runs **Strata** (`engine: strata`, a third engine) with ISTA-DASLab's GSQ-RCO IQ3_XXS build at 262,144 tokens, on the cheapest of g6.2xlarge, g6.4xlarge, gr6.4xlarge and g6.8xlarge with Spot capacity (the profile's `spot_allocation: price-capacity-optimized`); the T4 is dropped. The llama.cpp engine and everything below stays supported, and `scripts/check-budget-model.sh` and `bench/sweep` work with either (for Strata they set `CONTEXT=` and read `meta.n_ctx`). The engine's contract on the instance (its key, its folder of linked files, `/data`) is under Contracts, On the instance.
+
 **Changes**
 - **Catalog:**
   - `engine: vllm | llamacpp` (default `vllm`). `vllm_image` and `vllm_args` become `image` and `args` for both engines; the Terraform inputs (`engine_image`, `engine_args`) and the on-instance unit (`vramless-engine.service`) follow.
@@ -741,11 +745,12 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Agent tests: the copy from S3 to the local directory (fake S3, a temp dir) with its progress, and readiness from a fake llama.cpp `/health` that answers 503, then 200.
 - [x] Terraform plan tests: the engine unit for each engine, and the instance-store mount.
 - [x] `up --budget --dry-run` golden output.
+- [x] Strata (D24): catalog tests for its settings and `links`; agent tests with the engine's key and Strata's `"loaded"`; Terraform plan tests for the engine unit, an explicit Spot strategy and `engine_links`; `up` gives the group back attribute-based overrides after the copy, and counts weights as mirrored only when the marker lists the model's files.
 
 **🟠 Live checks**
-- **Status (2026-12-15):** the code is merged; the live checks below are blocked because no L4 or T4 Spot instance could be launched in ca-central-1 (`docs/live-checks.md`, `bench/results/spot-budget-gpu-2026-12-15.json`). They run once a pool's Spot placement score allows it, and until then solo mode's default stays on g7e.
+- **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
-- [ ] The context sweep is committed, and the catalog's context comes from it.
+- [x] The context sweep is committed, and the catalog's context comes from it (262,144, `bench/results/budget-strata-gsq-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
 - [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.
 
