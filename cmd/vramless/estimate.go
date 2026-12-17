@@ -190,15 +190,24 @@ func hybridCostLine(h frontierUse) string {
 // errNoUsage is a cost shown without asking about usage.
 var errNoUsage = errors.New("no usage")
 
-// hourlyNote is one line on what starting the instance costs an hour, for an
-// up that only starts it. It says nothing when AWS gives no price.
-func hourlyNote(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deployment) {
+// hourlyNote says what starting the instance costs an hour, for an up that
+// only starts it, and returns the Spot range for the compact view, which
+// shows it next to the instance step instead of a sentence. It says nothing
+// when AWS gives no price.
+func hourlyNote(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deployment) string {
 	p, err := pricing.Now(ctx, clients, d.profile.InstanceTypes)
 	if err != nil {
-		return
+		return ""
 	}
-	u.Notef("Spot %s: %s an hour while it runs; it turns itself off after %s without a request.",
+	u.Detailf("Spot %s: %s an hour while it runs; it turns itself off after %s without a request.",
 		strings.Join(d.profile.InstanceTypes, " or "), moneyRange(p.SpotLow, p.SpotHigh), d.stack.IdleTimeout)
+	return spotRange(p)
+}
+
+// spotRange is the Spot price range of the instance types, per hour:
+// "Spot $0.37–$2.20/h".
+func spotRange(p pricing.Prices) string {
+	return "Spot " + moneyRange(p.SpotLow, p.SpotHigh) + "/h"
 }
 
 // moneyRange writes "$0.08–$0.09", or one amount when both round the same.

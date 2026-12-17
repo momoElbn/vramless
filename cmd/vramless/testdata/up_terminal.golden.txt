@@ -7,13 +7,13 @@
   ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚══════╝╚══════╝
   <tagline>
 
-  Setting up stack dev · dev-tiny · ca-central-1
+  ╭─ Model ─────╮  ╭─ Fallback ────────────────╮
+  │ dev-tiny    │  │ Amazon Ergo 1.0           │
+  │ 32K context │  │ $1.1 / $3.3 per 1M tokens │
+  │ vLLM        │  │ Bedrock · US              │
+  ╰─────────────╯  ╰───────────────────────────╯
 
   ✓ Account ready
-  Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in us-east-1, us-east-2, us-west-1 or us-west-2.
-  Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
-  Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
-  When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
 
   ╭─ Estimated cost ─────────────────────────────────────────────────────────────────────────────╮
   │                                                                                              │
@@ -35,7 +35,7 @@
   ✓ AWS setup ready
   ✓ opencode connected
   ✓ Gateway on 127.0.0.1:4141
-  ✓ Instance started
+  ✓ Instance started  Spot $0.10–$0.20/h
   ✓ Model ready
 
   ╭─ Ready ─────────────────────────────────────────╮

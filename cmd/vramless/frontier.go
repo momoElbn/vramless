@@ -89,14 +89,14 @@ func where(r catalog.Route) string {
 // that a busy fallback is retried for a short while.
 func backupStatement(u *ui.UI, fb catalog.Fallback, bs []backup) {
 	if len(bs) == 0 {
-		u.Notef("When %s is busy, the gateway retries it for up to %s, then the request waits for the GPU.", fb.Name, pool.DefaultMaxWait)
+		u.Detailf("When %s is busy, the gateway retries it for up to %s, then the request waits for the GPU.", fb.Name, pool.DefaultMaxWait)
 		return
 	}
 	var names []string
 	for _, b := range bs {
 		names = append(names, fmt.Sprintf("%s (%s, processed in %s)", b.Fallback.Name, b.Name, where(b.Route)))
 	}
-	u.Notef("When %s is busy, the next request goes to %s. Same terms: Bedrock in this account, no training, nothing shared with the makers. `backups: []` in the config turns them off.", fb.Name, strings.Join(names, ", then "))
+	u.Detailf("When %s is busy, the next request goes to %s. Same terms: Bedrock in this account, no training, nothing shared with the makers. `backups: []` in the config turns them off.", fb.Name, strings.Join(names, ", then "))
 }
 
 // frontierStatement says where the frontier model's requests go and what
@@ -105,19 +105,23 @@ func backupStatement(u *ui.UI, fb catalog.Fallback, bs []backup) {
 // to keep every request on the GPU, and the account's data retention mode.
 // It only reads from AWS.
 func frontierStatement(ctx context.Context, u *ui.UI, c *awsx.Clients, name string, fb catalog.Fallback, route catalog.Route) {
-	u.Notef("Frontier model: %s (%s) through %s, processed in %s.", fb.Name, name, route.ProfileID, processedIn(ctx, c, route))
-	u.Notef("Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.")
+	u.Detailf("Frontier model: %s (%s) through %s, processed in %s.", fb.Name, name, route.ProfileID, processedIn(ctx, c, route))
+	u.Detailf("Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.")
 	if fb.Retention == catalog.RetentionZero {
-		u.Notef("%s's model card says Bedrock keeps none of its requests.", fb.Name)
+		u.Detailf("%s's model card says Bedrock keeps none of its requests.", fb.Name)
 		return
 	}
 	mode, err := awsx.DataRetention(ctx, c)
 	if err != nil {
-		u.Notef("Bedrock's data retention mode couldn't be read: %v", err)
+		u.Detailf("Bedrock's data retention mode couldn't be read: %v", err)
 		return
 	}
-	u.Notef("Bedrock data retention in %s: %s (%s).", c.Region, mode, awsx.RetentionMeaning(mode))
+	u.Detailf("Bedrock data retention in %s: %s (%s).", c.Region, mode, awsx.RetentionMeaning(mode))
 	if mode == "none" && fb.Retention == catalog.RetentionRequired {
+		if u.Pretty() {
+			u.Alertf("%s needs retention unless the account opted in to its maker's zero retention: under mode none its requests fail. Choose another frontier model, or change the mode in the Bedrock console.", fb.Name)
+			return
+		}
 		u.Notef("%s needs retention unless the account opted in to its maker's zero retention: under mode none its requests fail. Choose another frontier model, or change the mode in the Bedrock console.", fb.Name)
 	}
 }

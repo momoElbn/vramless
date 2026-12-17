@@ -1,0 +1,49 @@
+
+██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
+██║   ██║██╔══██╗██╔══██╗████╗ ████║██║     ██╔════╝██╔════╝██╔════╝
+██║   ██║██████╔╝███████║██╔████╔██║██║     █████╗  ███████╗███████╗
+╚██╗ ██╔╝██╔══██╗██╔══██║██║╚██╔╝██║██║     ██╔══╝  ╚════██║╚════██║
+ ╚████╔╝ ██║  ██║██║  ██║██║ ╚═╝ ██║███████╗███████╗███████║███████║
+  ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚══════╝╚══════╝
+  <tagline>
+
+  ╭─ Model ───────────────────╮  ╭─ Plan agent ──────────────╮  ╭─ Fallback ────────────────╮
+  │ qwen4-35b-budget          │  │ Amazon Ergo 1.0           │  │ Amazon Ergo 1.0           │
+  │ 1M context · 4-bit IQ4_XS │  │ $1.1 / $3.3 per 1M tokens │  │ $1.1 / $3.3 per 1M tokens │
+  │ Strata                    │  │ Bedrock · US              │  │ Bedrock · US              │
+  ╰───────────────────────────╯  ╰───────────────────────────╯  ╰───────────────────────────╯
+
+  ✓ Account ready
+
+  ╭─ What AWS bills ─────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                              │
+  │  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g6.8xlarge, its 120 GiB    │
+  │  disk and public IPv4 address                                                                │
+  │  while it's off: the weights in S3 and the logs                                              │
+  │  No estimate: AWS has no current Spot price for these instance types                         │
+  │                                                                                              │
+  │  It turns itself off after 15m without a request, and after 12h at the latest.               │
+  │  The first start copies UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,               │
+  │  UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf, MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,   │
+  │  UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf of unsloth/Qwen4-35B-A3B-GGUF from  │
+  │  Hugging Face into your bucket.                                                              │
+  │  Each start copies the model from the bucket to the instance's disk, where Strata reads it.  │
+  │  While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in,  │
+  │  $3.3 out per 1M (catalog, 2026-12-17).                                                      │
+  │  opencode's plan agent: Amazon Ergo 1.0 through Bedrock, per token: $1.1 in, $3.3 out per    │
+  │  1M (catalog, 2026-12-17), not in the estimate.                                              │
+  │                                                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Steps:
+  1. make the API key in SSM, if it has none
+  2. terraform apply
+  3. upload vramless-agent to the models bucket
+  4. open port 443 to this machine's public address only
+  5. copy the model's weights into the bucket on a short-lived CPU instance
+  6. add the vramless provider to opencode's config
+  7. install and start the gateway (~/.config/systemd/user/vramless-gateway-dev.service)
+  8. wake the instance and wait for the model
+  9. open opencode
+
+  Dry run: nothing was created, started or changed in AWS.

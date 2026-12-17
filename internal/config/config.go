@@ -177,6 +177,24 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
+// Configured reports whether the file at path has a stack called name: one a
+// person set up (init, or an up that saved its flags). Load gives a missing
+// file a default "dev" stack, which this says isn't one.
+func Configured(path, name string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var raw struct {
+		Stacks map[string]any `yaml:"stacks"`
+	}
+	if yaml.Unmarshal(data, &raw) != nil {
+		return false
+	}
+	_, ok := raw.Stacks[name]
+	return ok
+}
+
 // Parse decodes and validates a config file's contents. See Load.
 func Parse(data []byte) (*Config, error) {
 	var c Config

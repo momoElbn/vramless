@@ -16,6 +16,8 @@ import (
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
+	"github.com/momoElbn/vramless/internal/ui"
+	"github.com/momoElbn/vramless/internal/ui/uitest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -76,7 +78,13 @@ func seedUsage(t *testing.T, home string) {
 
 func runCost(t *testing.T, load catalogLoader, args ...string) (string, error) {
 	t.Helper()
-	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: "http://127.0.0.1:1"})
+	return runCostOn(t, cloudEnv{}, load, args...)
+}
+
+// runCostOn is runCost with a screen: the compact view on a terminal.
+func runCostOn(t *testing.T, env cloudEnv, load catalogLoader, args ...string) (string, error) {
+	t.Helper()
+	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: "http://127.0.0.1:1"}, env)
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -259,7 +267,7 @@ func TestCostThroughOpenRouter(t *testing.T) {
 	load := func() (*catalog.Catalog, error) {
 		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": {OpenRouter: "m/k"}, "kimi-k3.1": {OpenRouter: "m/k"}}}, nil
 	}
-	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: srv.URL})
+	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: srv.URL}, cloudEnv{})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{})
@@ -269,4 +277,33 @@ func TestCostThroughOpenRouter(t *testing.T) {
 	contains(t, out.String(), "Frontier: ergo on OpenRouter at $1.0000 in and $4.0000 out per 1M tokens, the median of its zero-retention providers now",
 		"$3.2800", // 1.2M in at $1, 0.52M out at $4
 		"Hybrid: 1 plan agent request(s), 200000 prompt and 20000 completion tokens, $0.2800, kimi-k3.1 on OpenRouter")
+}
+
+// On a terminal `cost` draws the compact view (#23): cards, a table with
+// thousands separators, and a total that says what is missing from it.
+func TestCostOnATerminal(t *testing.T) {
+	home := isolate(t)
+	seedUsage(t, home)
+	env := cloudEnv{screen: func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 100} }}
+	for name, args := range map[string][]string{"cost_terminal_by_model.golden.txt": {"--by", "model"}, "cost_terminal.golden.txt": nil} {
+		out, err := runCostOn(t, env, priced(1, 2), args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden(t, name, strings.Join(uitest.Screen(out), "\n")+"\n")
+	}
+	// Without prices the total says what it lacks instead of "unknown".
+	out, err := runCostOn(t, env, priced(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(uitest.Screen(out), "\n")
+	golden(t, "cost_terminal_no_prices.golden.txt", got+"\n")
+	if strings.Contains(got, "Total  unknown") {
+		t.Errorf("a bare unknown total:\n%s", got)
+	}
+	// JSON never changes with the screen.
+	if j, err := runCostOn(t, env, priced(1, 2), "--json"); err != nil || !strings.HasPrefix(j, "{") {
+		t.Errorf("--json on a terminal: %v\n%s", err, j)
+	}
 }

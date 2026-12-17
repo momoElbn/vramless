@@ -1,12 +1,12 @@
 
   vramless  dev  ·  dev-tiny  ·  ca-central-1
 
-  GPU       not deployed
-  Gateway   not installed
-  Frontier  Amazon Ergo 1.0 answers while the GPU is off or busy, through Bedrock (us.amazon.ergo-1.0)
-  Hybrid    Kimi K3.1 answers opencode's plan agent, through Bedrock (us.moonshotai.kimi-k3.1)
-  Today     0.00 h of GPU time ($0.0000), 3 request(s), 1 answered by the fallback (cold 1)
-  Planning  2 hybrid request(s) today, 300,000 prompt and 30,000 completion tokens ($1.9800)
+  GPU         not deployed
+  Gateway     not installed
+  Fallback    Amazon Ergo 1.0 · Bedrock · US
+  Plan agent  Kimi K3.1 · Bedrock · US
+  Today       0.00 h GPU · $0.00 · 3 requests · 1 from the fallback (cold 1)
+  Planning    2 requests · 300,000 tokens in, 30,000 out · $1.98
 
   ✗ Stack dev isn't deployed in ca-central-1
     → vramless up

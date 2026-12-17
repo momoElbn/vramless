@@ -14,9 +14,13 @@
   ✓ Spot vCPU quota (Standard instances)  32 vCPUs, 4 needed
   ✓ opencode  version 2.3.2
 
-  ✓ Model  dev-tiny, the only one that can be deployed yet
-  ✓ Fallback  off · requests wait for the GPU
-  ✓ Idle timeout  20m · then the GPU turns itself off
+  ╭─ Model ─────╮
+  │ dev-tiny    │
+  │ 32K context │
+  │ vLLM        │
+  ╰─────────────╯
+
+  ✓ No fallback · requests wait for the GPU
 
   ✓ Saved ~/.vramless/config.yaml
 

@@ -85,6 +85,15 @@ func hybridModel(h frontierUse) *opencode.Model {
 	return m
 }
 
+// displayName is the model's name as people know it: the catalog's, or the
+// provider's name for it when it is the person's own API.
+func (h frontierUse) displayName() string {
+	if h.api != nil {
+		return h.api.Model
+	}
+	return h.fb.Name
+}
+
 // hybridStatement says which frontier model answers the plan agent, where
 // its requests are processed, and that they are billed per token; and warns
 // when they would fail: a Bedrock quota of 0, or a provider key that isn't
@@ -92,24 +101,24 @@ func hybridModel(h frontierUse) *opencode.Model {
 func hybridStatement(ctx context.Context, u *ui.UI, c *awsx.Clients, stackName string, h frontierUse) {
 	switch {
 	case h.api != nil:
-		u.Notef("Hybrid: opencode's plan agent answers from %s through %s (%s), which runs requests in %s, billed per token by that provider.", h.api.Model, h.via, h.api.BaseURL, h.api.Location)
+		u.Detailf("Hybrid: opencode's plan agent answers from %s through %s (%s), which runs requests in %s, billed per token by that provider.", h.api.Model, h.via, h.api.BaseURL, h.api.Location)
 		if _, err := awsx.ReadSecret(ctx, c.SSM, awsx.ProviderAPIKeyParam(stackName, h.name)); err != nil {
 			showChecks(u, []awsx.Check{{Name: "Your API", Problem: "its key isn't in SSM, so the plan agent's requests would fail", Fix: "vramless init", Warning: true}})
 		}
 	case h.via == "OpenRouter":
-		u.Notef("Hybrid: opencode's plan agent answers from %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data, billed per token.", h.fb.Name, h.name)
+		u.Detailf("Hybrid: opencode's plan agent answers from %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data, billed per token.", h.fb.Name, h.name)
 		if _, err := awsx.ReadSecret(ctx, c.SSM, awsx.OpenRouterKeyParam(stackName)); err != nil {
 			showChecks(u, []awsx.Check{{Name: "OpenRouter", Problem: "the stack has no OpenRouter key, so the plan agent's requests would fail", Fix: "vramless init", Warning: true}})
 		}
 	default:
-		u.Notef("Hybrid: opencode's plan agent answers from %s (%s) through %s, processed in %s, billed per token. Bedrock doesn't use its requests to train any model or share them with its maker.",
+		u.Detailf("Hybrid: opencode's plan agent answers from %s (%s) through %s, processed in %s, billed per token. Bedrock doesn't use its requests to train any model or share them with its maker.",
 			h.fb.Name, h.name, h.route.ProfileID, processedIn(ctx, c, h.route))
 		if q := awsx.BedrockQuotaCheck(ctx, c.In(h.route.Region), h.fb.Name, h.route.QuotaCode); q.Problem != "" {
 			q.Warning = true // the build agent still works on the GPU
 			showChecks(u, []awsx.Check{q})
 		}
 	}
-	u.Notef("The build agent stays on the GPU. `--hybrid off` sends the plan agent there too.")
+	u.Detailf("The build agent stays on the GPU. `--hybrid off` sends the plan agent there too.")
 }
 
 // processedIn names the Regions a route's requests may be processed in.

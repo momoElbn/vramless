@@ -13,6 +13,7 @@ models:
     # The image vLLM's Qwen4 recipe names; Qwen4 isn't in a vLLM release yet.
     image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
     served_name: vramless/qwen4-35b
+    quant: FP8
     gpu_profile: rtxpro6000-96g
     # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B,
     # 2026-12-15), reading the weights from S3. The n-gram table stays in host
@@ -42,6 +43,7 @@ models:
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
     served_name: vramless/qwen4-35b-budget
+    quant: 4-bit IQ4_XS
     gpu_profile: budget-gpu
     engine: strata
     # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU

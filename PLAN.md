@@ -135,7 +135,7 @@ vramless team create|join|leave|key create|key revoke|usage   # team mode: share
 - On a UTF-8 terminal the commands use the compact view: a header (`vramless · <stack> · <model> · <region>`), one line per long step that redraws in place (a spinner and what it is on, a progress bar with the speed and the time left for a copy, then a check mark and how long it took), problems with a `→` before their fix, and boxes for the cost and the client setup. A line never wraps: on a narrow terminal it keeps its title only. Everything else, and every detail with `--verbose`, is the plain output: one sentence per line, the same words a log or a test reads.
 - A problem that repeats, such as a poll that fails the same way every few seconds, is said once, and again only when it changes.
 - Anything billable, the preflight's one-token Bedrock call included, says so and asks first (`--yes` skips the prompt). A command that creates resources prints what is billed while running and while idle.
-- Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` starts with the headline, and so does the first `up` of a stack (the one that sets it up); every later `up` opens with the one-line header. The CLI has one accent colour, blue `#1F6FEB`: the headline and every coloured component (prompts, selections, spinners, step marks) use it, and a terminal without 24-bit colour gets the nearest one. The headline is never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
+- Bare `vramless` shows the headline, the everyday commands and the next step to take; `init` and every `up` start with the headline (Phase 10C: `up` no longer has a one-line header), and `up` follows it with small cards side by side for the model (context, quantization, engine) and the frontier models that help it (price per 1M tokens in and out, where they run), then the Spot price range next to the instance step; the sentences those replace are in the plain output and `--verbose`. The CLI has one accent colour, blue `#1F6FEB`: the headline and every coloured component (prompts, selections, spinners, step marks) use it, and a terminal without 24-bit colour gets the nearest one. The headline is never written to a pipe, `--json` output or the gateway's log. A narrow or non-UTF-8 terminal gets one plain line instead.
 
 ```
 ██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
@@ -908,6 +908,68 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Needs:** Phase 10A (the frontier providers).
 
 **Cost cap:** $5.
+
+---
+
+### Phase 10C — UI polish before v0.1
+
+**Goal:** the commands look finished and guide a new person to a working setup with Enter alone (issue #23). Slice 1 is built; the rest is listed so the phase isn't forgotten.
+
+**Changes (slice 1, built)**
+- `internal/ui`: `Cards`, small boxes side by side that wrap on a narrow terminal and draw nothing outside the compact view.
+- `up` opens with the headline on every run, then a card for the model (name, context, quantization, engine: the catalog's new `quant` field) and one for the plan agent and one for the fallback when they are on (name, catalog price per 1M tokens in and out, where it runs: Bedrock's profile geography, OpenRouter or the person's API). The Spot price range of the profile's instance types sits next to the instance step, in grey. The notes about the frontier model, its backups, retention and the budget model's context are plain-output and `--verbose` text only; a retention mode that makes the model's requests fail is still an alert.
+
+**Changes (slice 2, built)**
+- **One guided setup** for `init` and for the first plain `up` of a stack on a terminal (no `--model`, `--budget`, `--fallback`, `--hybrid`, `--yes` or `--dry-run`): "Which tier?" with a line per model (Regular, Budget or Trial; context, quantization, engine), then frontier help, then the provider, then the same cards `up` draws. The idle timeout isn't asked any more (15 minutes, `--idle-timeout` changes it). `init --budget` picks the budget model, like `up --budget`.
+- **`cost`** has a compact view: a header with the span, a card for the GPU (hours, cost, unpriced hours), the fallback and the plan agent (requests, cost, price per 1M tokens), a table with thousands separators, and a total that says what it lacks ("at least $2.50 · token costs can't be priced") instead of "unknown". The plain output and `--json` don't change.
+- **`status`** has shorter rows (no instance ID, the fallback and plan agent in one line with where they run, today in one line) and a `--verbose` flag that prints the plain statement with every detail.
+- **Spot capacity**: when AWS can't start the GPU and `up` is waiting for it (`--no-code`, or no fallback), `up` asks what to do: keep waiting (the default), try the regular tier, or stop and turn everything off. `--on-capacity wait|regular|stop` answers it without a terminal; without a terminal and without the flag it waits, as before. With a fallback on, opencode opens at once and the question isn't asked.
+
+**Remaining (issue #23)**
+- A Spot placement score before the first launch (`ec2:GetSpotPlacementScores` isn't in the AWS client interface yet) so that the question can come before the wait, not after it.
+- Detecting a crash-looping engine or a reclaimed instance, and not discarding a warming instance (issue #22).
+- The 4th mode, frontier models only with no GPU: Phase 10D.
+
+**Done when**
+- [x] `Cards` tests: side by side, wrapped at 40 columns, boxes of one height, silent in a pipe, without UTF-8 and with `--verbose`.
+- [x] `up` golden files: the headline on every run, the cards with the budget model and the hybrid model, the Spot range on the instance step, and no note in the compact view that the plain output keeps.
+- [x] `init` golden file and tests: tier question, no idle-timeout question, `--budget`, and the cards of the choice.
+- [x] A first plain `up` on a terminal runs the guided setup; a flag or `--yes` skips it.
+- [x] `cost` golden files: by model, with and without prices; `--json` unchanged.
+- [x] `status` golden files: the shorter rows, with a plan agent.
+- [x] `--on-capacity` and the question: each choice, the regular tier only for the budget model, a wrong value refused.
+- [x] The last pass over every command: `NO_COLOR` and a pipe (plain output is unchanged and tested), a narrow terminal and a non-UTF-8 one (the cards wrap and are silent).
+
+---
+
+### Phase 10D — A fourth mode: frontier models only, no GPU (proposed)
+
+**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. This is a proposal for the person to accept or change before it is built; it needs a decision in VRAMLESS.md (D24) first.
+
+**The questions it settles**
+- **Name and flag.** The mode is `gpu: off` in the stack's config; `init --gpu off` and `up --gpu off` set it. The tier question gains a fourth option, "Frontier only · no GPU, billed per token", shown on the setup cards as `Frontier` with its model and price.
+- **What the gateway does.** Every request goes to the stack's frontier model, with its backups; the router never wakes anything and never answers 503 while a GPU starts. `cold_policy`, `fallback` and `hybrid` don't apply: they are rejected with `gpu: off` (hybrid is the whole stack already), and `Validate` says so in words.
+- **What `up` creates.** Only what the gateway needs: the API key in SSM and the user service. No Auto Scaling group, launch template, bucket, VPC or Terraform apply, so `up` takes seconds and a stack costs nothing while idle. Bedrock stays the default provider (the same account, no second bill); OpenRouter and the person's own API work as they do today.
+- **`down`, `status`, `cost`.** `down` stops the gateway service and has no GPU to turn off; `status` shows the gateway and the frontier model only; `cost` shows token costs and no GPU card, and its total is exact.
+- **What it does not do.** It doesn't run any model locally and doesn't choose the frontier model by task. Its quality and price are the frontier model's, so `up` shows the model's price per 1M tokens in the card, and no figure is written anywhere unless it comes from `bench/results/`.
+- **Why a phase and not a flag.** The Terraform module, the preflight, the quota checks and the wake path all assume a GPU. Each needs a "no GPU" branch with its own tests, and `up`'s state machine (create, wake, wait, open) shortens to (check, start gateway, open).
+
+**Changes**
+- `VRAMLESS.md`: D24 (the fourth mode and what it leaves out); the modes table lists it.
+- `internal/config`: `gpu: on|off` per stack, with the validation above; the contract in this file.
+- `up`, `init`, `down`, `status`, `cost`: the branches above, each with golden files.
+- `internal/router`: a `frontier-only` policy that never calls the waker.
+- Docs: README, the product page's modes.
+
+**Done when**
+- [ ] D24 is in VRAMLESS.md and the person has accepted it.
+- [ ] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
+- [ ] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
+- [ ] Golden files: the setup cards, `status`, `cost` and `down` in this mode.
+- [ ] `make lint test` is green.
+
+**🟠 Live checks**
+- [ ] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).
 
 ---
 

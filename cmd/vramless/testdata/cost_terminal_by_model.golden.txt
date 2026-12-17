@@ -1,0 +1,16 @@
+
+  vramless  dev  ·  cost  ·  last 7 days
+
+  ╭─ GPU ──╮  ╭─ Fallback ────────────╮  ╭─ Plan agent ──────────╮
+  │ 2.00 h │  │ ergo                  │  │ kimi-k3.1             │
+  │ $2.50  │  │ 1 request · $2.00     │  │ 1 request · $0.48     │
+  │        │  │ $1 / $2 per 1M tokens │  │ $2 / $4 per 1M tokens │
+  ╰────────╯  ╰───────────────────────╯  ╰───────────────────────╯
+
+  MODEL               REQUESTS  FAILED  GPU  FALLBACK  PLAN  PROMPT TOK  COMPLETION TOK  FRONTIER COST
+  vramless/kimi-k3.1         1       0    0         0     1     200,000          20,000          $0.48
+  vramless/qwen4-35b         4       1    2         1     0   1,007,000         501,000          $2.00
+  total                      5       1    2         1     1   1,207,000         521,000          $2.48
+
+  Total     $4.98
+

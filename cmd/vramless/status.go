@@ -27,6 +27,7 @@ import (
 
 func newStatusCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 	var stack string
+	var verbose bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show the GPU, the gateway, today's GPU time and what to fix",
@@ -38,10 +39,11 @@ It changes nothing in AWS. The cost is "unknown" until Vramless records Spot
 prices.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runStatus(cmd.Context(), cmd.OutOrStdout(), load, env, stack)
+			return runStatus(cmd.Context(), cmd.OutOrStdout(), load, env, stack, verbose)
 		},
 	}
 	cmd.Flags().StringVar(&stack, "stack", "", "stack to show (default VRAMLESS_STACK, else dev)")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "say every detail: instance IDs, the frontier models' inference profiles, fallback reasons")
 	return cmd
 }
 
@@ -52,13 +54,14 @@ type problems []problem
 
 func (p *problems) add(what, fix string) { *p = append(*p, problem{what, fix}) }
 
-func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloudEnv, flag string) error {
+func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloudEnv, flag string, verbose bool) error {
 	env.timing = env.timing.withDefaults()
 	r, err := env.loadStack(flag)
 	if err != nil {
 		return err
 	}
 	u := env.output(out)
+	u.SetVerbose(verbose)
 	if u.Pretty() {
 		u.Header(r.name, r.stack.Model, r.stack.Region)
 	} else {
@@ -68,7 +71,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	var found problems
 	row := func(label, format string, args ...any) {
 		if u.Pretty() {
-			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-9s", label)), fmt.Sprintf(format, args...))
+			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-11s", label)), fmt.Sprintf(format, args...))
 			return
 		}
 		fmt.Fprintf(out, "%-9s %s\n", label+":", fmt.Sprintf(format, args...))
@@ -105,7 +108,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 
 	isDeployed := false
 	if clients != nil {
-		if isDeployed, err = gpuStatus(ctx, out, env, clients, r, gatewayUp, row, &found); err != nil {
+		if isDeployed, err = gpuStatus(ctx, u, env, clients, r, gatewayUp, row, &found); err != nil {
 			return err
 		}
 	}
@@ -125,13 +128,20 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		}
 	}
 
-	row("Frontier", "%s", fallbackLine(ctx, load, clients, r, &found))
-	if r.stack.Hybrid != config.HybridOff {
-		row("Hybrid", "%s", hybridLine(ctx, load, clients, r, &found))
+	if u.Pretty() {
+		row("Fallback", "%s", fallbackLine(ctx, load, clients, r, &found, true))
+		if r.stack.Hybrid != config.HybridOff {
+			row("Plan agent", "%s", hybridLine(ctx, load, clients, r, &found, true))
+		}
+	} else {
+		row("Frontier", "%s", fallbackLine(ctx, load, clients, r, &found, false))
+		if r.stack.Hybrid != config.HybridOff {
+			row("Hybrid", "%s", hybridLine(ctx, load, clients, r, &found, false))
+		}
 	}
 	openRouterStatus(ctx, env, clients, r, row, &found)
 
-	if err := today(ctx, env, load, r, row, &found); err != nil {
+	if err := today(ctx, u, env, load, r, row, &found); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
 	}
 
@@ -156,7 +166,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 
 // gpuStatus prints what AWS and the agent say, and reports whether the stack
 // is deployed.
-func gpuStatus(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.Clients, r stackRef, gatewayUp bool,
+func gpuStatus(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, r stackRef, gatewayUp bool,
 	row func(string, string, ...any), found *problems,
 ) (bool, error) {
 	src, err := asg.New(asg.Config{
@@ -188,11 +198,24 @@ func gpuStatus(ctx context.Context, out io.Writer, env cloudEnv, clients *awsx.C
 		if !i.Launch.IsZero() {
 			up = ", up " + env.now().Sub(i.Launch).Round(time.Minute).String()
 		}
+		if u.Pretty() { // no instance ID: --verbose has it
+			parts := []string{i.Type, i.AZ}
+			if !i.Launch.IsZero() {
+				parts = append(parts, "up "+env.now().Sub(i.Launch).Round(time.Minute).String())
+			}
+			where = append(where, strings.Join(parts, " · "))
+			continue
+		}
 		where = append(where, fmt.Sprintf("%s (%s, %s%s)", i.ID, i.Type, i.AZ, up))
 	}
-	if len(where) > 0 {
+	switch {
+	case u.Pretty() && len(where) > 0:
+		row("GPU", "%s %s", stateStyle(u, st.State, state), u.Dim("· "+strings.Join(where, "; ")))
+	case u.Pretty():
+		row("GPU", "%s", stateStyle(u, st.State, state))
+	case len(where) > 0:
 		row("GPU", "%s: %s", state, strings.Join(where, "; "))
-	} else {
+	default:
 		row("GPU", "%s", state)
 	}
 
@@ -276,7 +299,7 @@ func checkRule(ctx context.Context, env cloudEnv, clients *awsx.Clients, stack s
 
 // today prints the GPU time and the fallbacks of the current UTC day, and
 // the hybrid model's requests apart.
-func today(ctx context.Context, env cloudEnv, load catalogLoader, r stackRef, row func(string, string, ...any), found *problems) error {
+func today(ctx context.Context, u *ui.UI, env cloudEnv, load catalogLoader, r stackRef, row func(string, string, ...any), found *problems) error {
 	now := env.now().UTC()
 	midnight := now.Truncate(24 * time.Hour)
 	path, err := meter.DefaultPath()
@@ -314,8 +337,23 @@ func today(ctx context.Context, env cloudEnv, load catalogLoader, r stackRef, ro
 			found.add(fmt.Sprintf("%s: %d request(s) today waited for the GPU instead", what, rep.Total.FallbackRefusals[cause]), fix)
 		}
 	}
-	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by the fallback%s%s",
-		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.FallbackRequests(), reasons(rep.Total.FallbackReasons), refused)
+	if u.Pretty() {
+		gpuCost := usd(rep.GPU.CostUSD)
+		if rep.GPU.UnpricedHours > 0 {
+			gpuCost = "no price yet"
+		}
+		line := fmt.Sprintf("%.2f h GPU · %s · %s", rep.GPU.Hours, gpuCost, plural(rep.Total.Requests, "request"))
+		if n := rep.Total.FallbackRequests(); n > 0 {
+			line += fmt.Sprintf(" · %d from the fallback%s", n, reasons(rep.Total.FallbackReasons))
+		}
+		if refused != "" {
+			line += strings.Replace(refused, ", ", " · ", 1)
+		}
+		row("Today", "%s", line)
+	} else {
+		row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by the fallback%s%s",
+			rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.FallbackRequests(), reasons(rep.Total.FallbackReasons), refused)
+	}
 	if t := rep.Total; t.HybridRequests > 0 || r.stack.Hybrid != config.HybridOff {
 		// Priced only when there is something to price: OpenRouter's
 		// prices are read from it.
@@ -326,8 +364,13 @@ func today(ctx context.Context, env cloudEnv, load catalogLoader, r stackRef, ro
 				hybridCost = money(meter.Summarize(r.name, midnight, now, meter.ByNone, meter.Prices{Hybrid: prices.Hybrid}, reqs, nil).Total.HybridCostUSD)
 			}
 		}
-		row("Planning", "%d hybrid request(s) today, %s prompt and %s completion tokens (%s)",
-			t.HybridRequests, thousands(t.HybridPromptTokens), thousands(t.HybridCompletionTokens), hybridCost)
+		if u.Pretty() {
+			row("Planning", "%s · %s tokens in, %s out · %s", plural(t.HybridRequests, "request"),
+				thousands(t.HybridPromptTokens), thousands(t.HybridCompletionTokens), shortMoney(hybridCost))
+		} else {
+			row("Planning", "%d hybrid request(s) today, %s prompt and %s completion tokens (%s)",
+				t.HybridRequests, thousands(t.HybridPromptTokens), thousands(t.HybridCompletionTokens), hybridCost)
+		}
 	}
 	return nil
 }
@@ -335,7 +378,7 @@ func today(ctx context.Context, env cloudEnv, load catalogLoader, r stackRef, ro
 // hybridLine names the frontier model that answers opencode's plan agent.
 // With clients, a quota of 0 for the model's routing is a problem, as the
 // plan agent's requests would all fail.
-func hybridLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems) string {
+func hybridLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems, short bool) string {
 	cat, err := load()
 	if err != nil {
 		return r.stack.Hybrid
@@ -346,8 +389,12 @@ func hybridLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, 
 		return r.stack.Hybrid + ", which the stack can't reach"
 	}
 	switch {
+	case h.api != nil && short:
+		return fmt.Sprintf("%s · your API %s · %s", h.api.Model, h.name, h.api.Location)
 	case h.api != nil:
 		return fmt.Sprintf("%s answers opencode's plan agent, through your API %s (%s)", h.api.Model, h.name, h.api.Location)
+	case h.via == "OpenRouter" && short:
+		return h.fb.Name + " · OpenRouter"
 	case h.via == "OpenRouter":
 		return fmt.Sprintf("%s answers opencode's plan agent, through OpenRouter (zero-retention providers only)", h.fb.Name)
 	}
@@ -355,6 +402,9 @@ func hybridLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, 
 		if q := awsx.BedrockQuotaCheck(ctx, clients.In(h.route.Region), h.fb.Name, h.route.QuotaCode); q.Problem != "" && !q.Warning {
 			found.add(fmt.Sprintf("the hybrid model, %s: %s", h.fb.Name, q.Problem), q.Fix)
 		}
+	}
+	if short {
+		return h.fb.Name + " · Bedrock · " + geoLabel(h.route.Geo)
 	}
 	return fmt.Sprintf("%s answers opencode's plan agent, through Bedrock (%s)", h.fb.Name, h.route.ProfileID)
 }
@@ -422,16 +472,24 @@ func usesOpenRouter(r stackRef) bool {
 // It follows cold_policy: under wait or error the fallback only takes the
 // requests a busy or failing GPU can't. With clients, a quota of 0 for the
 // model's routing is a problem, as requests sent there would all fail.
-func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems) string {
+func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems, short bool) string {
 	stack := r.stack
 	if stack.Fallback == config.FallbackOff {
+		if short {
+			return "off · requests wait for the GPU"
+		}
 		return "off (--fallback off): requests wait for the GPU"
 	}
 	when := "while the GPU is off or busy"
+	onlyWhen := ""
 	if stack.ColdPolicy != config.ColdFallback {
 		when = fmt.Sprintf("only when the GPU is busy or fails (cold_policy: %s)", stack.ColdPolicy)
+		onlyWhen = " · only when the GPU is busy or fails"
 	}
 	if a, ok := r.cfg.APIs[stack.Fallback]; ok {
+		if short {
+			return fmt.Sprintf("%s · your API %s · %s%s", a.Model, stack.Fallback, a.Location, onlyWhen)
+		}
 		return fmt.Sprintf("%s answers %s, through your API %s (%s)", a.Model, when, stack.Fallback, a.Location)
 	}
 	cat, err := load()
@@ -443,6 +501,9 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 		if !ok || !fb.OnOpenRouter() {
 			found.add(fmt.Sprintf("the fallback, %s, isn't offered through OpenRouter", stack.Fallback), "vramless init")
 			return stack.Fallback + ", which OpenRouter doesn't offer"
+		}
+		if short {
+			return fb.Name + " · OpenRouter" + onlyWhen
 		}
 		return fmt.Sprintf("%s answers %s, through OpenRouter (zero-retention providers only)", fb.Name, when)
 	}
@@ -457,9 +518,22 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 		}
 	}
 	line := fmt.Sprintf("%s answers %s, through Bedrock (%s)", fb.Name, when, route.ProfileID)
+	if short {
+		line = fb.Name + " · Bedrock · " + geoLabel(route.Geo) + onlyWhen
+	}
 	bs, err := backupRoutes(cat, stack)
 	if err != nil {
 		found.add(err.Error(), "vramless init")
+		return line
+	}
+	if short {
+		var names []string
+		for _, b := range bs {
+			names = append(names, b.Fallback.Name)
+		}
+		if len(names) > 0 {
+			line += " · then " + strings.Join(names, ", ") + " when busy"
+		}
 		return line
 	}
 	var names []string
@@ -482,4 +556,25 @@ func reasons(by map[string]int) string {
 		parts = append(parts, fmt.Sprintf("%s %d", strings.ReplaceAll(r, "_", " "), by[r]))
 	}
 	return " (" + strings.Join(parts, ", ") + ")"
+}
+
+// stateStyle colours the GPU's state: the accent when it can answer, bold while
+// it starts or stops, plain when it is off.
+func stateStyle(u *ui.UI, st wake.State, text string) string {
+	switch st {
+	case wake.Ready:
+		return u.Accent(u.Bold(text))
+	case wake.Warming, wake.Draining:
+		return u.Bold(text)
+	}
+	return text
+}
+
+// shortMoney trims money()'s four places to two when the last two are zeros:
+// "$1.9800" is "$1.98".
+func shortMoney(s string) string {
+	if i := strings.IndexByte(s, '.'); i > 0 && len(s)-i-1 == 4 && strings.HasSuffix(s, "00") {
+		return s[:len(s)-2]
+	}
+	return s
 }
