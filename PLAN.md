@@ -986,7 +986,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `make lint test` is green.
 
 **🟠 Live checks**
-- [ ] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).
+- [x] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).
 
 ---
 
