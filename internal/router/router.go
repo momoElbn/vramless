@@ -2,7 +2,9 @@
 // Phase 3; steps ② to ⑯ of the flow view): to the GPU when it is ready, or
 // else as the stack's cold policy says. It wakes the GPU once per cold
 // period, sends overflow to the fallback, and retries a request on the
-// fallback when the GPU fails before the first token.
+// fallback when the GPU fails before the first token. A request for the
+// hybrid model (Phase 10B) goes to its frontier provider whatever the GPU
+// does.
 package router
 
 import (
@@ -93,6 +95,20 @@ type Config struct {
 	// from its status and error body; nil gives "payment" or
 	// "rate_limited".
 	Classify func(status int, body []byte) string
+	// Hybrid answers the requests for the hybrid model (Phase 10B), and
+	// only those: opencode's plan agent asks for it by name. Nil means
+	// hybrid mode is off, and its names get ErrUnknownModel.
+	Hybrid backend.Backend
+	// HybridModels are the names the hybrid model is served under, such as
+	// vramless/ergo. Required with Hybrid.
+	HybridModels []string
+	// HybridName is the hybrid backend's name: bedrock (the default),
+	// openrouter or api.
+	HybridName string
+	// Explain says, in a sentence, what a cause Classify gave means and how
+	// to fix it, for a hybrid request the provider refused. Nil means the
+	// cause alone.
+	Explain func(cause string) string
 	// Logger gets wake and fallback events. Nil means slog.Default().
 	Logger *slog.Logger
 	// now is time.Now; tests replace it.
@@ -118,8 +134,11 @@ type Answer struct {
 	// cause Classify gave. The GPU answered instead, once ready.
 	FallbackRefused string
 	// FrontierModel is the frontier model that answered, when the fallback
-	// is a pool of them (its stream says which); "" otherwise.
+	// or the hybrid backend is a pool of them (its stream says which); ""
+	// otherwise.
 	FrontierModel string
+	// Hybrid is set when the request was for the hybrid model.
+	Hybrid bool
 }
 
 // ErrUnknownModel is returned for a model the stack doesn't serve.
@@ -147,6 +166,23 @@ type UnavailableError struct {
 
 func (e *UnavailableError) Error() string { return e.Msg }
 
+// RefusedError is the hybrid model's provider refusing a request with 402
+// or 429. It is answered with the provider's status and Retry-After, and a
+// message that names the cause: a planning request is never moved to
+// another model behind the user's back (PLAN.md, Contracts: Backend state
+// and routing).
+type RefusedError struct {
+	// Cause is what Classify named, such as credits or rate_limited.
+	Cause string
+	// Msg says what happened and what fixes it.
+	Msg string
+	// HTTP is the provider's answer.
+	HTTP *backend.HTTPError
+}
+
+func (e *RefusedError) Error() string { return e.Msg }
+func (e *RefusedError) Unwrap() error { return e.HTTP }
+
 // BrokenError is a backend answer that failed before its first part. It
 // is answered with 502.
 type BrokenError struct{ Err error }
@@ -158,6 +194,10 @@ func (e *BrokenError) Unwrap() error { return e.Err }
 type Router struct {
 	gpu, fallback backend.Backend
 	fallbackName  string
+	hybrid        backend.Backend
+	hybridModels  []string
+	hybridName    string
+	explain       func(string) string
 	classify      func(int, []byte) string
 	now           func() time.Time
 	states        wake.StateSource
@@ -191,6 +231,13 @@ func New(cfg Config) (*Router, error) {
 		return nil, errors.New("router: no state source")
 	case len(cfg.Models) == 0:
 		return nil, errors.New("router: no model names")
+	case cfg.Hybrid != nil && len(cfg.HybridModels) == 0:
+		return nil, errors.New("router: a hybrid backend without its model's names")
+	}
+	for _, m := range cfg.HybridModels {
+		if slices.Contains(cfg.Models, m) {
+			return nil, fmt.Errorf("router: %s names both the GPU's model and the hybrid model", m)
+		}
 	}
 	switch cfg.ColdPolicy {
 	case "":
@@ -203,6 +250,9 @@ func New(cfg Config) (*Router, error) {
 		gpu:          cfg.GPU,
 		fallback:     cfg.Fallback,
 		fallbackName: cfg.FallbackName,
+		hybrid:       cfg.Hybrid,
+		hybridName:   cfg.HybridName,
+		explain:      cfg.Explain,
 		classify:     cfg.Classify,
 		now:          cfg.now,
 		states:       cfg.States,
@@ -220,6 +270,12 @@ func New(cfg Config) (*Router, error) {
 	}
 	if r.fallbackName == "" {
 		r.fallbackName = BackendFallback
+	}
+	if r.hybridName == "" {
+		r.hybridName = BackendFallback
+	}
+	if r.hybrid != nil {
+		r.hybridModels = slices.Clone(cfg.HybridModels)
 	}
 	if r.classify == nil {
 		r.classify = genericRefusal
@@ -295,8 +351,11 @@ func (r *Router) Queued() int {
 // *BrokenError, a backend's error (such as *backend.HTTPError), or the
 // context's error.
 func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func()) (*Answer, error) {
+	if slices.Contains(r.hybridModels, req.Model) {
+		return r.openHybrid(ctx, req)
+	}
 	if !slices.Contains(r.models, req.Model) {
-		return nil, &UnknownModelError{Model: req.Model, Served: r.models}
+		return nil, &UnknownModelError{Model: req.Model, Served: append(slices.Clone(r.models), r.hybridModels...)}
 	}
 	state := r.states.State()
 	if state == wake.Ready {
@@ -319,6 +378,33 @@ func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func(
 	default: // error, or fallback with no fallback backend
 		return nil, r.unavailable(state, "")
 	}
+}
+
+// openHybrid sends a request for the hybrid model to its provider. It never
+// wakes the GPU, waits for it, takes one of its slots or moves to it: the
+// provider's error is the answer, with its cause named when it refused.
+func (r *Router) openHybrid(ctx context.Context, req *backend.Request) (*Answer, error) {
+	first, st, err := open(ctx, r.hybrid, req)
+	if err != nil {
+		var he *backend.HTTPError
+		if errors.As(err, &he) && (he.StatusCode == http.StatusPaymentRequired || he.StatusCode == http.StatusTooManyRequests) {
+			cause := r.classify(he.StatusCode, he.Body)
+			what := cause
+			if r.explain != nil {
+				what = r.explain(cause)
+			}
+			r.log.LogAttrs(ctx, slog.LevelWarn, "the hybrid model's provider refused a request",
+				slog.String("backend", r.hybridName), slog.Int("status", he.StatusCode), slog.String("cause", cause))
+			return nil, &RefusedError{Cause: cause, HTTP: he,
+				Msg: fmt.Sprintf("the hybrid model %s didn't answer (HTTP %d): %s. The request wasn't sent to another model; switch to the build agent to use the GPU's", req.Model, he.StatusCode, what)}
+		}
+		return nil, err
+	}
+	a := &Answer{First: first, Stream: st, Backend: r.hybridName, Hybrid: true}
+	if m, ok := st.(interface{ FrontierModel() string }); ok {
+		a.FrontierModel = m.FrontierModel()
+	}
+	return a, nil
 }
 
 // waitGPU waits for the GPU, then sends it req. refusedCause is the

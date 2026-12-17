@@ -227,7 +227,7 @@ Setting up stack dev · ca-central-1
       <p>Every request waits for your GPU. Nothing leaves your AWS account.</p>
     </div>
   </div>
-  <p class="note">Hybrid is saved by <code>init</code> today. The gateway starts sending the plan agent to the frontier model in the next release; until then the plan agent uses your GPU.</p>
+  <p class="note">Hybrid planning never wakes your GPU, and is billed per token. It needs opencode 2.5.1 or later; <code>vramless up --hybrid off</code> turns it off.</p>
 
   <!-- Step 2: where it runs -->
   <p class="step-no" style="margin-top:56px">Step 2 · Where should it run? What each one needs</p>

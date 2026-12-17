@@ -23,7 +23,14 @@
       "frontier_completion_tokens": 500000,
       "frontier_cache_read_tokens": 0,
       "frontier_cache_write_tokens": 0,
-      "frontier_cost_usd": 2
+      "fallback_reasons": {
+        "cold": 1
+      },
+      "frontier_cost_usd": 2,
+      "hybrid_requests": 0,
+      "hybrid_prompt_tokens": 0,
+      "hybrid_completion_tokens": 0,
+      "hybrid_cost_usd": 0
     },
     {
       "key": "2026-12-15",
@@ -39,7 +46,14 @@
       "frontier_completion_tokens": 100000,
       "frontier_cache_read_tokens": 0,
       "frontier_cache_write_tokens": 0,
-      "frontier_cost_usd": 0.45
+      "fallback_reasons": {
+        "cold": 1
+      },
+      "frontier_cost_usd": 0.45,
+      "hybrid_requests": 0,
+      "hybrid_prompt_tokens": 0,
+      "hybrid_completion_tokens": 0,
+      "hybrid_cost_usd": 0
     }
   ],
   "total": {
@@ -53,7 +67,14 @@
     "frontier_completion_tokens": 600000,
     "frontier_cache_read_tokens": 0,
     "frontier_cache_write_tokens": 0,
-    "frontier_cost_usd": 2.45
+    "fallback_reasons": {
+      "cold": 2
+    },
+    "frontier_cost_usd": 2.45,
+    "hybrid_requests": 0,
+    "hybrid_prompt_tokens": 0,
+    "hybrid_completion_tokens": 0,
+    "hybrid_cost_usd": 0
   },
   "gpu": {
     "hours": 27,

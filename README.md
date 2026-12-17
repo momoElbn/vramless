@@ -22,7 +22,7 @@ Your GPU's prompts and code go only to machines in your own AWS account. The fro
 `vramless init` asks, with arrow keys, whether a frontier model should help your GPU model:
 
 - **Fallback** (recommended): a frontier model answers while the GPU starts, when AWS reclaims the Spot machine, and when the GPU is full.
-- **Fallback and hybrid**: hybrid also sends opencode's *plan* agent to a frontier model, while the *build* agent stays on your GPU. `init` saves the choice now; the gateway starts routing it in Phase 10B, and until then the plan agent uses your GPU.
+- **Fallback and hybrid**: hybrid also sends opencode's *plan* agent to a frontier model, while the *build* agent stays on your GPU. Planning never wakes the GPU, is billed per token, and `vramless status` and `vramless cost` show it apart from the fallback. It needs opencode 2.5.1 or later; `vramless up --hybrid <model>` or `--hybrid off` changes it.
 - **Hybrid only**, or **neither** (every request waits for your GPU).
 
 Then it asks where frontier models run:

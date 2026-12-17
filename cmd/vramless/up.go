@@ -75,6 +75,7 @@ func (t timing) withDefaults() timing {
 
 type upOptions struct {
 	stack, model, fallback string
+	hybrid                 string
 	budget, chaos          bool
 	yes, noCode, dryRun    bool
 	verbose                bool
@@ -98,9 +99,14 @@ turns it off at once.
 opencode is started with the API key and the Vramless model in its own
 environment only: your default model and your shell are left alone.
 
---model and --fallback are saved in the stack's config, so that the next "up"
-and the gateway use them. --dry-run shows what would be created and what is
-billed, and changes nothing in AWS.`,
+--model, --fallback and --hybrid are saved in the stack's config, so that the
+next "up" and the gateway use them. --dry-run shows what would be created and
+what is billed, and changes nothing in AWS.
+
+With --hybrid <frontier model> (hybrid mode), opencode's plan agent answers
+from that frontier model, through the stack's provider, and its build agent
+from the GPU: planning never wakes the GPU, and is billed per token. It needs
+opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses the GPU's model for every agent.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -113,6 +119,7 @@ billed, and changes nothing in AWS.`,
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
+	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
 	f.BoolVar(&o.noCode, "no-code", false, "stop before opening opencode")
 	f.BoolVar(&o.chaos, "chaos", false, "add the FIS experiment that interrupts the GPU's Spot instance, to test the fallback; an up without it removes it")
@@ -140,6 +147,9 @@ type deployment struct {
 	route    catalog.Route
 	backups  []backup // the fallback's backups, through Bedrock (D22)
 	via      string
+	// hybrid is the model that answers opencode's plan agent; nil with
+	// hybrid mode off.
+	hybrid *frontierUse
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
@@ -180,6 +190,9 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 			s.ColdPolicy = config.ColdWait
 			fmt.Fprintln(out, "Without a fallback, requests wait for the GPU (cold_policy: wait).")
 		}
+	}
+	if o.hybrid != "" {
+		s.Hybrid = o.hybrid
 	}
 	d.cfg.Stacks[d.name] = s
 	if err := d.cfg.Validate(); err != nil {
@@ -226,6 +239,13 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 			}
 			d.via = "Bedrock"
 		}
+	}
+	if d.stack.Hybrid != config.HybridOff {
+		h, err := resolveHybrid(d.catalog, d.cfg, d.stack)
+		if err != nil {
+			return d, err
+		}
+		d.hybrid = &h
 	}
 	if v := env.getenv(envContext); v != "" {
 		n, err := strconv.Atoi(v)
@@ -425,6 +445,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if d.stack.Fallback != config.FallbackOff {
 		frontierCheck(ctx, u, clients, d)
 	}
+	if d.hybrid != nil {
+		hybridStatement(ctx, u, clients, d.name, *d.hybrid)
+	}
 	switch {
 	case d.model.ID == budgetModel:
 		budgetContext(u, d)
@@ -602,7 +625,12 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 
 	connect := u.Step(say("Connecting opencode", "\nConnecting opencode..."))
-	if err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, false, u.Details(), errOut); err != nil {
+	var hybrid *opencode.Model
+	if d.hybrid != nil {
+		hybrid = hybridModel(*d.hybrid)
+	}
+	planModel := ""
+	if note, err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, hybrid, false, u.Details(), errOut); err != nil {
 		if !o.noCode {
 			return err
 		}
@@ -610,6 +638,12 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		u.Alertf("opencode's config was not changed: %v", err)
 	} else {
 		connect.Done(say("opencode connected", ""))
+		switch {
+		case note != "":
+			u.Alertf("%s", note)
+		case hybrid != nil:
+			planModel = "vramless/" + hybrid.ID
+		}
 	}
 	if err := startGateway(ctx, u, env, services, d); err != nil {
 		return err
@@ -631,7 +665,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 	u.Linef("")
 	u.Notef("%s", say("Opening opencode…", "Opening opencode..."))
-	environ, err := opencodeEnviron(env.environ(), key, "vramless/"+servedName(d.model))
+	environ, err := opencodeEnviron(env.environ(), key, "vramless/"+servedName(d.model), planModel)
 	if err != nil {
 		fmt.Fprintf(errOut, "warning: %v\n", err)
 	}
@@ -731,9 +765,10 @@ func checkOpencode(ctx context.Context, env opencodeEnv) (string, error) {
 }
 
 // opencodeEnviron is environ with the API key and the model for one opencode
-// process. The model goes in its inline config, which wins over its files and
+// process, and in hybrid mode the plan agent's model (planModel; "" leaves
+// it alone). They go in its inline config, which wins over its files and
 // changes none of them.
-func opencodeEnviron(environ []string, key, model string) ([]string, error) {
+func opencodeEnviron(environ []string, key, model, planModel string) ([]string, error) {
 	var out []string
 	inline, existing := map[string]any{}, ""
 	for _, kv := range environ {
@@ -749,17 +784,38 @@ func opencodeEnviron(environ []string, key, model string) ([]string, error) {
 	if existing != "" && json.Unmarshal([]byte(existing), &inline) != nil {
 		// Theirs is left as it is; only the model selection is lost.
 		return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+existing),
-			fmt.Errorf("%s isn't plain JSON, so the model isn't selected: pick %s in opencode with /models", envOpencodeConfig, model)
+			fmt.Errorf("%s isn't plain JSON, so the model isn't selected: pick %s in opencode with /models%s", envOpencodeConfig, model, planNote(planModel))
 	}
 	if inline == nil {
 		inline = map[string]any{}
 	}
 	inline["model"] = model
+	if planModel != "" {
+		agents, _ := inline["agent"].(map[string]any)
+		if agents == nil {
+			agents = map[string]any{}
+		}
+		plan, _ := agents["plan"].(map[string]any)
+		if plan == nil {
+			plan = map[string]any{}
+		}
+		plan["model"] = planModel
+		agents["plan"] = plan
+		inline["agent"] = agents
+	}
 	data, err := json.Marshal(inline)
 	if err != nil {
 		return nil, fmt.Errorf("opencode config: %w", err)
 	}
 	return append(out, envAPIKey+"="+key, envOpencodeConfig+"="+string(data)), warning
+}
+
+// planNote asks for the plan agent's model by hand, when there is one.
+func planNote(planModel string) string {
+	if planModel == "" {
+		return ""
+	}
+	return ", and " + planModel + " for the plan agent"
 }
 
 // showChecks prints the results and returns how many checks failed.
@@ -1174,10 +1230,12 @@ func lastFailure(ctx context.Context, clients *awsx.Clients, stack string, since
 
 func printClientSetup(u *ui.UI, d deployment) {
 	u.Linef("")
+	lines := []string{"base URL  " + gatewayBaseURL(d.stack.Gateway.Listen), "model     " + servedName(d.model)}
+	if d.hybrid != nil {
+		lines = append(lines, "planning  "+hybridServedName(d.hybrid.name)+" (hybrid: the frontier model, never the GPU)")
+	}
 	u.Box(sayer(u)("Ready", "Ready. Point any OpenAI-compatible client at"),
-		"base URL  "+gatewayBaseURL(d.stack.Gateway.Listen),
-		"model     "+servedName(d.model),
-		"API key   in SSM; this puts it in your shell:")
+		append(lines, "API key   in SSM; this puts it in your shell:")...)
 	u.Linef("  export %s=$(aws ssm get-parameter --region %s --name %s --with-decryption --query Parameter.Value --output text)",
 		envAPIKey, d.stack.Region, awsx.APIKeyParam(d.name))
 }

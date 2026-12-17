@@ -47,12 +47,19 @@ type Prices struct {
 	// Backups are the prices of the stack's backups (D22), by catalog name:
 	// a request a backup answered is priced at its own.
 	Backups map[string]Prices `json:"backups,omitempty"`
+	// Hybrid are the prices of the hybrid model (Phase 10B), which its
+	// Fallback field names; nil with hybrid mode off.
+	Hybrid *Prices `json:"hybrid,omitempty"`
 }
 
-// of returns the prices of the frontier model that answered: the fallback
-// when model is empty (rows from before schema 4) or the fallback, else
-// that backup's. ok is false for a model the prices don't cover.
+// of returns the prices of the frontier model that answered: the hybrid
+// model's when it names it, the fallback's when model is empty (rows from
+// before schema 4) or the fallback, else that backup's. ok is false for a
+// model the prices don't cover.
 func (p Prices) of(model string) (Prices, bool) {
+	if p.Hybrid != nil && model != "" && model == p.Hybrid.Fallback {
+		return *p.Hybrid, true
+	}
 	if model == "" || model == p.Fallback {
 		return p, true
 	}
@@ -100,10 +107,23 @@ type Totals struct {
 	// has no price for them.
 	FrontierCostUSD *float64 `json:"frontier_cost_usd"`
 
+	// The hybrid model's requests (Phase 10B), a part of the frontier ones
+	// above: a frontier request without a fallback reason, as only the
+	// hybrid model is asked for by name. Their cost is nil like the
+	// frontier's when a price isn't known.
+	HybridRequests         int      `json:"hybrid_requests"`
+	HybridPromptTokens     int      `json:"hybrid_prompt_tokens"`
+	HybridCompletionTokens int      `json:"hybrid_completion_tokens"`
+	HybridCostUSD          *float64 `json:"hybrid_cost_usd"`
+
 	// byModel are the frontier tokens by the model that answered, to price
-	// each at its own.
-	byModel map[string]*tokens
+	// each at its own; hybrid the hybrid model's alone.
+	byModel, hybrid map[string]*tokens
 }
+
+// FallbackRequests are the frontier requests that weren't the hybrid
+// model's: those the fallback took for the GPU.
+func (t Totals) FallbackRequests() int { return t.FrontierRequests - t.HybridRequests }
 
 type tokens struct{ prompt, completion, read, write int }
 
@@ -129,18 +149,13 @@ func (t *Totals) add(r Request) {
 		t.FrontierCompletionTokens += r.CompletionTokens
 		t.FrontierCacheReadTokens += r.CacheReadTokens
 		t.FrontierCacheWriteTokens += r.CacheWriteTokens
-		if t.byModel == nil {
-			t.byModel = map[string]*tokens{}
+		t.byModel = addTokens(t.byModel, r)
+		if r.FallbackReason == "" {
+			t.HybridRequests++
+			t.HybridPromptTokens += r.PromptTokens
+			t.HybridCompletionTokens += r.CompletionTokens
+			t.hybrid = addTokens(t.hybrid, r)
 		}
-		m := t.byModel[r.FrontierModel]
-		if m == nil {
-			m = &tokens{}
-			t.byModel[r.FrontierModel] = m
-		}
-		m.prompt += r.PromptTokens
-		m.completion += r.CompletionTokens
-		m.read += r.CacheReadTokens
-		m.write += r.CacheWriteTokens
 		if r.FallbackReason != "" {
 			if t.FallbackReasons == nil {
 				t.FallbackReasons = map[string]int{}
@@ -150,23 +165,43 @@ func (t *Totals) add(r Request) {
 	}
 }
 
-func (t *Totals) price(p Prices) {
-	if t.FrontierPromptTokens == 0 && t.FrontierCompletionTokens == 0 {
-		zero := 0.0
-		t.FrontierCostUSD = &zero
-		return
+func addTokens(by map[string]*tokens, r Request) map[string]*tokens {
+	if by == nil {
+		by = map[string]*tokens{}
 	}
+	m := by[r.FrontierModel]
+	if m == nil {
+		m = &tokens{}
+		by[r.FrontierModel] = m
+	}
+	m.prompt += r.PromptTokens
+	m.completion += r.CompletionTokens
+	m.read += r.CacheReadTokens
+	m.write += r.CacheWriteTokens
+	return by
+}
+
+func (t *Totals) price(p Prices) {
+	t.FrontierCostUSD = priceTokens(p, t.byModel)
+	t.HybridCostUSD = priceTokens(p, t.hybrid)
+}
+
+// priceTokens prices tokens by the model that answered them: nil when a
+// model's price isn't known.
+func priceTokens(p Prices, by map[string]*tokens) *float64 {
 	var c float64
-	for model, n := range t.byModel {
+	for model, n := range by {
+		if n.prompt == 0 && n.completion == 0 {
+			continue
+		}
 		mp, ok := p.of(model)
 		if !ok || !mp.Known() {
-			t.FrontierCostUSD = nil
-			return
+			return nil
 		}
 		c += mp.cost(n.prompt, n.completion, n.read, n.write)
 	}
 	c = round6(c)
-	t.FrontierCostUSD = &c
+	return &c
 }
 
 // Group is the requests of one session, day or model.

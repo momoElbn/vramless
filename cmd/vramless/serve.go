@@ -71,7 +71,10 @@ instead of checking it against CAs.
 
 While the GPU is off, starting, being reclaimed or full, the stack's frontier
 model on Bedrock answers (its fallback, Amazon Ergo 1.0 by default), through the
-inference profile its routing picks. With --backend-url there is no fallback.
+inference profile its routing picks. In hybrid mode the gateway also serves
+the hybrid model, vramless/<hybrid>, which opencode's plan agent asks for: it
+always answers from the frontier provider and never wakes the GPU. With
+--backend-url there is no fallback and no hybrid model.
 
 Every completion request is recorded in ~/.vramless/usage.db (see
 "vramless cost"). Logs are JSON lines on stderr. GET /healthz and GET /metrics
@@ -116,6 +119,8 @@ request.`,
 				// frontierName is the frontier backend's name: bedrock,
 				// openrouter or api.
 				frontierName string
+				hybrid       backend.Backend // nil: hybrid mode off
+				hybridName   string
 			)
 			if local {
 				if b, err = vllm.New(vllm.Config{BaseURL: backendURL, APIKey: key, CertSHA256: certSHA256}); err != nil {
@@ -164,6 +169,11 @@ request.`,
 						return err
 					}
 				}
+				if stack.Hybrid != config.HybridOff {
+					if hybrid, hybridName, err = hybridBackend(cmd.Context(), load, cfg, stackName, stack, clients, logger); err != nil {
+						return err
+					}
+				}
 			}
 			tracer, stopTracing, err := telemetry.NewTracer(cmd.Context(), stack.Telemetry.OTLPEndpoint, version.Get().Version, logger)
 			if err != nil {
@@ -176,10 +186,20 @@ request.`,
 					logger.Warn("flush traces", slog.String("error", err.Error()))
 				}
 			}()
+			served := []string{servedName(model)}
+			var hybridModels []string
+			if hybrid != nil {
+				hybridModels = []string{hybridServedName(stack.Hybrid)}
+				served = append(served, hybridModels...)
+			}
 			rt, err := router.New(router.Config{
 				GPU:            b,
 				Fallback:       frontier,
 				FallbackName:   frontierName,
+				Hybrid:         hybrid,
+				HybridModels:   hybridModels,
+				HybridName:     hybridName,
+				Explain:        explainRefusal,
 				Classify:       openrouter.Refusal,
 				States:         states,
 				Models:         modelNames(model),
@@ -195,7 +215,7 @@ request.`,
 			h, err := api.New(api.Config{
 				Router:     rt,
 				Auth:       clientAuth,
-				Models:     []string{servedName(model)},
+				Models:     served,
 				Logger:     logger,
 				SessionGap: time.Duration(stack.SessionGap),
 				Stack:      stackName,
@@ -321,7 +341,7 @@ func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, logger *slo
 // routing picks). It returns the backend's name for the router.
 func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
 	clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
-	first, name, err := frontierModel(ctx, load, cfg, stackName, stack, clients, logger)
+	first, name, err := frontierModel(ctx, load, cfg, stackName, stack, stack.Fallback, "fallback", clients, logger)
 	if err != nil {
 		return nil, "", err
 	}
@@ -351,19 +371,54 @@ func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config
 	return p, name, nil
 }
 
-// frontierModel is the stack's fallback model alone.
-func frontierModel(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
+// hybridBackend is the stack's hybrid model (Phase 10B), in a pool of its
+// own: the pool retries it for a short while when it is busy, and never
+// moves a planning request to another model.
+func hybridBackend(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
 	clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
-	if a, ok := cfg.APIs[stack.Fallback]; ok {
-		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(stackName, stack.Fallback))
+	cat, err := load()
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := resolveHybrid(cat, cfg, stack); err != nil {
+		return nil, "", err
+	}
+	b, name, err := frontierModel(ctx, load, cfg, stackName, stack, stack.Hybrid, "hybrid", clients, logger)
+	if err != nil {
+		return nil, "", err
+	}
+	p, err := pool.New(pool.Config{Members: []pool.Member{{Name: stack.Hybrid, Backend: b}}, Logger: logger})
+	if err != nil {
+		return nil, "", err
+	}
+	return p, name, nil
+}
+
+// explainRefusal says what a provider's refusal means and what fixes it.
+func explainRefusal(cause string) string {
+	what, fix := openrouter.CauseText(cause)
+	if fix == "" {
+		return what
+	}
+	return what + "; " + fix
+}
+
+// frontierModel is one frontier model of the stack alone: name is its
+// fallback or its hybrid model (role says which, for the log), the
+// person's API of that name or the catalog's model through the stack's
+// provider.
+func frontierModel(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
+	name, role string, clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
+	if a, ok := cfg.APIs[name]; ok {
+		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(stackName, name))
 		if err != nil {
-			return nil, "", fmt.Errorf("the key of API %s: %w; run `vramless init` to store it again", stack.Fallback, err)
+			return nil, "", fmt.Errorf("the key of API %s: %w; run `vramless init` to store it again", name, err)
 		}
 		b, err := openai.New(openai.Config{BaseURL: a.BaseURL, APIKey: key, Model: a.Model})
 		if err != nil {
 			return nil, "", err
 		}
-		logger.Info("fallback", slog.String("api", stack.Fallback), slog.String("model", a.Model), slog.String("location", a.Location))
+		logger.Info(role, slog.String("api", name), slog.String("model", a.Model), slog.String("location", a.Location))
 		return b, meter.BackendAPI, nil
 	}
 	cat, err := load()
@@ -371,9 +426,9 @@ func frontierModel(ctx context.Context, load catalogLoader, cfg *config.Config, 
 		return nil, "", err
 	}
 	if stack.Provider == config.ProviderOpenRouter {
-		fb, ok := cat.Fallbacks[stack.Fallback]
+		fb, ok := cat.Fallbacks[name]
 		if !ok || !fb.OnOpenRouter() {
-			return nil, "", fmt.Errorf("fallback %q isn't offered through OpenRouter: use %s, an API of yours, or off", stack.Fallback, strings.Join(cat.OnOpenRouter(), ", "))
+			return nil, "", fmt.Errorf("%s %q isn't offered through OpenRouter: use %s, an API of yours, or off", role, name, strings.Join(cat.OnOpenRouter(), ", "))
 		}
 		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(stackName))
 		if errors.Is(err, awsx.ErrNotFound) {
@@ -386,17 +441,20 @@ func frontierModel(ctx context.Context, load catalogLoader, cfg *config.Config, 
 		if err != nil {
 			return nil, "", err
 		}
-		logger.Info("fallback", slog.String("model", stack.Fallback), slog.String("openrouter", fb.OpenRouter))
+		logger.Info(role, slog.String("model", name), slog.String("openrouter", fb.OpenRouter))
 		return b, meter.BackendOpenRouter, nil
 	}
-	fb, route, err := frontierRoute(cat, stack)
+	s := stack
+	s.Fallback = name
+	fb, route, err := frontierRoute(cat, s)
 	if err != nil {
 		return nil, "", err
 	}
-	b, err := bedrock.New(bedrock.Config{Client: clients.Bedrock, Model: fb, ProfileID: route.ProfileID, Credentials: clients.Credentials, Logger: logger})
+	// A model called in another Region (call_in, D23) is called there.
+	b, err := bedrock.New(bedrock.Config{Client: clients.Bedrock, Model: fb, ProfileID: route.ProfileID, Region: route.Region, Credentials: clients.Credentials, Logger: logger})
 	if err != nil {
 		return nil, "", err
 	}
-	logger.Info("fallback", slog.String("model", stack.Fallback), slog.String("profile", route.ProfileID))
+	logger.Info(role, slog.String("model", name), slog.String("profile", route.ProfileID), slog.String("region", route.Region))
 	return b, meter.BackendBedrock, nil
 }

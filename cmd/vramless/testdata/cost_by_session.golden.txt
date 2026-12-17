@@ -1,10 +1,11 @@
 Stack dev, 2026-12-09 12:00 to 2026-12-16 12:00 (UTC)
 
-  SESSION  REQUESTS  FAILED  GPU  FRONTIER  PROMPT TOK  COMPLETION TOK  FRONTIER COST
-    s-one         3       1    1         1     1002000          500300        $2.0000
-    s-two         1       0    1         0        5000             700        $0.0000
-    total         4       1    2         1     1007000          501000        $2.0000
+  SESSION  REQUESTS  FAILED  GPU  FALLBACK  HYBRID  PROMPT TOK  COMPLETION TOK  FRONTIER COST
+    s-one         4       1    1         1       1     1202000          520300        $2.4800
+    s-two         1       0    1         0       0        5000             700        $0.0000
+    total         5       1    2         1       1     1207000          521000        $2.4800
 
 Frontier: ergo on Bedrock at $1.0000 in and $2.0000 out per 1M tokens.
+Hybrid: 1 plan agent request(s), 200000 prompt and 20000 completion tokens, $0.4800, kimi-k3.1 on Bedrock at $2.0000 in and $4.0000 out per 1M tokens.
 GPU: 2.00 h, $2.5000
-Total: $4.5000
+Total: $4.9800

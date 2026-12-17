@@ -7,21 +7,34 @@
     "fallback": "ergo",
     "profile": "us.x",
     "price_in_per_1m": 0,
-    "price_out_per_1m": 0
+    "price_out_per_1m": 0,
+    "hybrid": {
+      "fallback": "kimi-k3.1",
+      "profile": "us.k",
+      "price_in_per_1m": 0,
+      "price_out_per_1m": 0
+    }
   },
   "groups": [],
   "total": {
-    "requests": 4,
+    "requests": 5,
     "failed": 1,
     "gpu_requests": 2,
-    "frontier_requests": 1,
-    "prompt_tokens": 1007000,
-    "completion_tokens": 501000,
-    "frontier_prompt_tokens": 1000000,
-    "frontier_completion_tokens": 500000,
+    "frontier_requests": 2,
+    "prompt_tokens": 1207000,
+    "completion_tokens": 521000,
+    "frontier_prompt_tokens": 1200000,
+    "frontier_completion_tokens": 520000,
     "frontier_cache_read_tokens": 0,
     "frontier_cache_write_tokens": 0,
-    "frontier_cost_usd": null
+    "fallback_reasons": {
+      "cold": 1
+    },
+    "frontier_cost_usd": null,
+    "hybrid_requests": 1,
+    "hybrid_prompt_tokens": 200000,
+    "hybrid_completion_tokens": 20000,
+    "hybrid_cost_usd": null
   },
   "gpu": {
     "hours": 2,

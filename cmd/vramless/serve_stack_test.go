@@ -129,6 +129,41 @@ func TestServeWakesTheGPU(t *testing.T) {
 	}
 }
 
+// Hybrid mode (Phase 10B): the hybrid model answers from Bedrock while the
+// GPU stays off, and is listed next to the GPU's model.
+func TestServeHybrid(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: wait, fallback: \"off\", hybrid: ergo}}\n")
+	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
+	h.cloud.Update(func() {
+		h.cloud.Params[awsx.APIKeyParam("dev")] = "k"
+		h.cloud.Groups[awsx.GroupName("dev")].Desired = 0
+	})
+
+	addr, stop := serveStack(t, h)
+	base := "http://" + addr + "/v1"
+	if body := fetch(t, "k", http.MethodGet, base+"/models", ""); !strings.Contains(body, `"vramless/ergo"`) || !strings.Contains(body, `"dev-tiny"`) {
+		t.Errorf("models: %s", body)
+	}
+	body := fetch(t, "k", http.MethodPost, base+"/chat/completions", `{"model":"vramless/ergo","max_tokens":20,"messages":[{"role":"user","content":"plan"}]}`)
+	if !strings.Contains(body, `"chat.completion"`) || h.group().Desired != 0 {
+		t.Errorf("answer = %s, desired = %d", body, h.group().Desired)
+	}
+	if h.cloud.BedrockAnswers != 1 {
+		t.Errorf("Bedrock answered %d times, want once", h.cloud.BedrockAnswers)
+	}
+	log := stop()
+	if !strings.Contains(log, `"msg":"hybrid"`) || !strings.Contains(log, `"region":"us-east-1"`) {
+		t.Errorf("the log doesn't say the hybrid model is called in us-east-1 (Ergo's call_in):\n%s", log)
+	}
+
+	// An unknown hybrid model is refused before serving.
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, hybrid: no-such-model}}\n")
+	if _, err := h.run(newServeCmd(h.load, localListen(make(chan string, 1)), h.env), ""); err == nil || !strings.Contains(err.Error(), `hybrid "no-such-model"`) {
+		t.Errorf("serve with an unknown hybrid = %v", err)
+	}
+}
+
 func TestServeStackNotDeployed(t *testing.T) {
 	h := newHarness(t)
 	never := func(context.Context, string, string) (net.Listener, error) {

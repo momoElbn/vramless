@@ -161,7 +161,30 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 		}
 		lines = append(lines, line+".")
 	}
+	if h := d.hybrid; h != nil {
+		lines = append(lines, hybridCostLine(*h))
+	}
 	u.Box(title, lines...)
+}
+
+// hybridCostLine says what the plan agent's requests cost: the catalog's
+// prices per 1M tokens, never a monthly figure, as no committed measurement
+// says yet how many tokens a session's planning takes.
+func hybridCostLine(h frontierUse) string {
+	name := h.fb.Name
+	if h.api != nil {
+		name = h.api.Model
+	}
+	line := fmt.Sprintf("opencode's plan agent: %s through %s, per token", name, h.via)
+	switch p := h.route.Prices; {
+	case h.via == "Bedrock" && p.Known():
+		line += fmt.Sprintf(": $%s in, $%s out per 1M (catalog, %s)", perMillion(p.In), perMillion(p.Out), h.fb.PriceDate)
+	case h.via == "OpenRouter":
+		line += " (`vramless models` shows its cost level)"
+	case h.api != nil:
+		line += " at your provider's prices"
+	}
+	return line + ", not in the estimate."
 }
 
 // errNoUsage is a cost shown without asking about usage.

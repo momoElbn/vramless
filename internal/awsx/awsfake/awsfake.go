@@ -897,7 +897,7 @@ func (c *Cloud) ListRequestedServiceQuotaChangeHistoryByQuota(ctx context.Contex
 	return &servicequotas.ListRequestedServiceQuotaChangeHistoryByQuotaOutput{RequestedQuotas: slices.Clone(c.QuotaRequests[code])}, nil
 }
 
-// Converse implements awsx.Bedrock: it answers one token, or fails with
+// Converse implements awsx.Bedrock: it answers one token, "ok", or fails with
 // Errors["Converse"].
 func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, _ ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error) {
 	done, err := c.begin(ctx, "Converse", aws.ToString(in.ModelId))
@@ -906,7 +906,13 @@ func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, 
 		return nil, err
 	}
 	c.BedrockAnswers++
-	return &bedrockruntime.ConverseOutput{StopReason: bedrocktypes.StopReasonMaxTokens}, nil
+	return &bedrockruntime.ConverseOutput{
+		StopReason: bedrocktypes.StopReasonMaxTokens,
+		Output: &bedrocktypes.ConverseOutputMemberMessage{Value: bedrocktypes.Message{
+			Role: bedrocktypes.ConversationRoleAssistant, Content: []bedrocktypes.ContentBlock{&bedrocktypes.ContentBlockMemberText{Value: "ok"}},
+		}},
+		Usage: &bedrocktypes.TokenUsage{InputTokens: aws.Int32(1), OutputTokens: aws.Int32(1), TotalTokens: aws.Int32(2)},
+	}, nil
 }
 
 // ConverseStream implements awsx.Bedrock: it fails with

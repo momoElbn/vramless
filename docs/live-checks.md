@@ -269,3 +269,23 @@ What changed in the code (PR #15):
 - The sweep stops at the first failed `up`, and says when its contexts ran on different types.
 
 Next: try again when an L4 or T4 pool scores well (`aws ec2 get-spot-placement-scores --instance-types g6.4xlarge g4dn.4xlarge --target-capacity 1 --single-availability-zone --region-names ca-central-1`), then run the four checks in order. Until then solo mode's default stays `qwen4-35b` on g7e.
+
+## Phase 10B: hybrid mode on Bedrock (2026-12-17)
+
+- Result: **pass** for Bedrock; the OpenRouter halves of the two checks are not run (momoElbn will run them after v0.1).
+- Run by: momoElbn (Claude Code read the gateway log, `status`, `cost` and the group's activity history, and sent one of the `curl` requests of check 1).
+- Setup: macOS, ca-central-1, branch `phase-10b-hybrid` (PR #20), opencode, `dev-tiny` on an `m7i.xlarge` CPU instance in place of the GPU, `--hybrid ergo`, the fallback Kimi K3.1 on Bedrock. The budget model could not be used: its Spot capacity was out (placement score 1 in every zone) and the Phase 10B build still had llama.cpp's flags that `--fit` refuses (fixed in PR #21).
+- Files: none.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. Plan agent on Bedrock, GPU off | pass | `curl` to `vramless/ergo` answered with `X-Vramless-Backend: bedrock`; `status` showed the GPU off and the hybrid requests counted under `Planning`. |
+| 2. The fallback called in us-east-1 (the `call_in` fix) | pass | A request for the GPU's model with the GPU off answered with `X-Vramless-Backend: bedrock` and a 200, and the group started an instance. |
+| 3. In opencode: Plan on Ergo, Build on the GPU | pass | The gateway log has the plan requests with `"backend":"bedrock"` and `"hybrid":true`. A build request while the instance was starting has `"fallback_reason":"warming"`; the next, once `status` said READY, has `"backend":"gpu"` and no fallback reason, and the model answered as `dev-tiny` (Qwen) instead of Kimi. |
+| 4. `cost --by model` splits hybrid from the fallback | pass | The `vramless/ergo` row has its requests under `HYBRID` and none under `FALLBACK`; the `Hybrid` line is apart from the `Frontier` line. |
+| 5. OpenRouter | not run | After v0.1. |
+
+Findings, and what happened to them:
+- **`up` throws away an instance that is already warming.** After a request had woken the group, `up` set the desired capacity to 0 and back to 1, so the boot started again (issue #22).
+- **Nothing noticed that an instance had been reclaimed or that an engine was crash-looping** in the budget-tier attempt the same morning (issue #22).
+- `cost` and `status` print plain text; their layout is part of the UI work in issue #23.

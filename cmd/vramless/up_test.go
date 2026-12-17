@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -450,7 +452,7 @@ func TestUpOpensOpencodeWhileTheModelStarts(t *testing.T) {
 }
 
 func TestOpencodeEnviron(t *testing.T) {
-	env, err := opencodeEnviron([]string{"A=1", envOpencodeConfig + `={"theme":"x","model":"other/m"}`}, "k", "vramless/dev-tiny")
+	env, err := opencodeEnviron([]string{"A=1", envOpencodeConfig + `={"theme":"x","model":"other/m"}`}, "k", "vramless/dev-tiny", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +461,7 @@ func TestOpencodeEnviron(t *testing.T) {
 		t.Errorf("env = %q, want %q", env, want)
 	}
 	// Inline config that can't be merged is kept, with a warning.
-	env, err = opencodeEnviron([]string{envOpencodeConfig + `={// mine` + "\n}"}, "k", "vramless/dev-tiny")
+	env, err = opencodeEnviron([]string{envOpencodeConfig + `={// mine` + "\n}"}, "k", "vramless/dev-tiny", "")
 	if err == nil || !slices.Contains(env, envAPIKey+"=k") || !slices.Contains(env, envOpencodeConfig+"={// mine\n}") {
 		t.Errorf("env = %q, %v", env, err)
 	}
@@ -623,4 +625,89 @@ func TestUpDryRunColdPolicyWait(t *testing.T) {
 	h := newHarness(t)
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: wait}}\n")
 	contains(t, h.mustUp("--dry-run"), "When the GPU is busy or fails (cold_policy: wait), Amazon Ergo 1.0 answers")
+}
+
+// Hybrid mode (Phase 10B): up saves --hybrid, lists the hybrid model in
+// opencode's block and gives it to the plan agent, for an opencode that
+// was checked with it; an older one gets the GPU's model for every agent.
+func TestUpHybridOpencode(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, hybrid string
+	}{
+		{"opencode_hybrid_off", "2.5.1", "off"},
+		{"opencode_hybrid_on", "2.5.1", "kimi-k3.1"},
+		{"opencode_hybrid_old_opencode", "2.3.2", "kimi-k3.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.env.run = func(context.Context, string, ...string) ([]byte, error) { return []byte(tc.version + "\n"), nil }
+			out := h.mustUp("--model", "dev-tiny", "--hybrid", tc.hybrid, "--yes")
+			cfg, err := config.Load(filepath.Join(h.home, ".vramless", "config.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Stacks["dev"].Hybrid; got != tc.hybrid {
+				t.Errorf("hybrid saved as %q, want %q", got, tc.hybrid)
+			}
+			file, err := os.ReadFile(filepath.Join(h.home, ".config", "opencode", "opencode.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			inline := ""
+			for _, kv := range h.launches[0].env {
+				if v, ok := strings.CutPrefix(kv, envOpencodeConfig+"="); ok {
+					inline = v
+				}
+			}
+			golden(t, tc.name+".golden.txt", "opencode "+tc.version+", --hybrid "+tc.hybrid+"\n\n"+
+				"opencode.json:\n"+string(file)+"\n"+envOpencodeConfig+":\n"+inline+"\n")
+			switch tc.name {
+			case "opencode_hybrid_on":
+				contains(t, out, "Hybrid: opencode's plan agent answers from Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in",
+					"billed per token", "The build agent stays on the GPU")
+			case "opencode_hybrid_old_opencode":
+				contains(t, out, "opencode 2.3.2: hybrid mode was checked with opencode 2.5.1 and later, so every agent, the plan agent too, uses the GPU's model")
+			}
+		})
+	}
+}
+
+func TestUpHybridFlag(t *testing.T) {
+	h := newHarness(t)
+	h.env.run = func(context.Context, string, ...string) ([]byte, error) { return []byte("2.5.1\n"), nil }
+	for _, bad := range []string{"no-such-model", "Bad Name"} {
+		if out, err := h.up("--model", "dev-tiny", "--hybrid", bad, "--yes", "--no-code"); err == nil || !strings.Contains(err.Error(), "hybrid") {
+			t.Errorf("--hybrid %s: %v\n%s", bad, err, out)
+		}
+	}
+	if h.applies != 0 {
+		t.Errorf("a refused --hybrid applied %d times", h.applies)
+	}
+	// The dry run's cost box lists the hybrid model's prices per 1M tokens,
+	// and no monthly figure for it.
+	out := h.mustUp("--model", "dev-tiny", "--hybrid", "kimi-k3.1", "--dry-run", "--yes")
+	contains(t, out, "opencode's plan agent: Kimi K3.1 through Bedrock, per token: $", "per 1M (catalog,", "not in the estimate")
+	// An API of the person's can be the hybrid model.
+	writeConfig(t, h.home, "apis:\n  mine:\n    base_url: https://llm.example.com/v1\n    model: big-model\n    location: the EU\n    context: 200000\n    max_output: 32000\n")
+	h.cloud.Params[awsx.ProviderAPIKeyParam("dev", "mine")] = "k"
+	out = h.mustUp("--model", "dev-tiny", "--hybrid", "mine", "--yes", "--no-code")
+	contains(t, out, "Hybrid: opencode's plan agent answers from big-model through your API mine (https://llm.example.com/v1), which runs requests in the EU",
+		"planning  vramless/mine")
+	p := provider(t, filepath.Join(h.home, ".config", "opencode", "opencode.json"))
+	m, ok := p["models"].(map[string]any)["vramless/mine"].(map[string]any)
+	if !ok || m["name"] != "mine via mine (Vramless)" {
+		t.Errorf("models = %v", p["models"])
+	}
+}
+
+func TestOpencodeEnvironPlanAgent(t *testing.T) {
+	env, err := opencodeEnviron([]string{envOpencodeConfig + `={"agent":{"plan":{"temperature":0.1},"build":{"steps":5}}}`}, "k",
+		"vramless/dev-tiny", "vramless/vramless/ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := envOpencodeConfig + `={"agent":{"build":{"steps":5},"plan":{"model":"vramless/vramless/ergo","temperature":0.1}},"model":"vramless/dev-tiny"}`
+	if !slices.Contains(env, want) {
+		t.Errorf("env = %q, want %q", env, want)
+	}
 }
