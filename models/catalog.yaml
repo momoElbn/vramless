@@ -32,41 +32,49 @@ models:
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
-    # ISTA-DASLab's GSQ-RCO IQ3_XXS GGUF (about 3.25 bits a weight), served
-    # by Strata (Phase 9B, D18, D24): every expert fits the L4, the n-gram
-    # table is read from disk, and Qwen4's MTP layer drafts. Measured on the
-    # same L4 against Unsloth's UD-IQ4_XS on Strata
-    # (bench/results/budget-strata-2026-12-17.json) and llama.cpp's
-    # UD-Q4_K_XL (bench/results/budget-context-2026-12-17.json). Its quality
-    # isn't measured by Vramless yet: status stays candidate until
+    # Unsloth's UD-IQ4_XS GGUF with the Q8_0 n-gram table, served by Strata
+    # (Phase 9B, D18, D24): every expert fits the L4, the n-gram table is
+    # read from disk, and DFlash2 drafts. Measured with exactly these
+    # settings in bench/results/budget-strata-iq4-gemini-2026-12-17.json;
+    # the other builds and engines measured on the same L4 are in D24. Its
+    # quality isn't measured by Vramless yet: status stays candidate until
     # evals/results has it.
-    hf_repo: ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
-    revision: 57c1c9fe6aeb68330d48cbe970f17e514896ba88
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
     engine: strata
     # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU
     # AMI's driver is newer than the 575 it needs.
     image: ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e
-    # The model (14.5 GiB, MTP inside) and the Q8_0 n-gram table (20.3 GiB),
-    # byte for byte those Strata pins. Strata looks for the table under
-    # Unsloth's UD-Q6_K_XL name; links give it that name, and the one that
-    # pairs with the model's own -00001-of-00002.
-    files: [Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf, ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf]
-    links: { Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf,
-             Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf }
+    # Byte for byte the files Strata pins for UD-IQ4_XS: the model
+    # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB; Strata checks it's there,
+    # named after UD-Q4_K_XL's) and the MTP layer (1.9 GiB). Then the Q8_0
+    # n-gram table (20.3 GiB), which the engine reads instead (ple-gguf
+    # below): more exact than the 4-bit one, and as fast.
+    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
+            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
     # Strata's image reads its settings from the environment
     # (docs/DOCKER.md in Strata's repository):
-    # - CONTEXT: 1,048,576, as fast as 262,144 (both files above). Past 256K,
-    #   what Qwen4 was trained on, Strata adds rope scaling (D24);
-    # - FAMILY, MODEL: the build;
-    # - PARALLEL=1 (max_concurrency), an 8-bit KV cache;
-    # - DRAFTING=mtp: Qwen4's MTP layer drafts;
-    # - VISION=off: no picture reader; TUNE=skip: no 20-minute tuning on each
-    #   new instance.
-    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8,
-           DRAFTING=mtp, VISION=off, TUNE=skip]
-    context: 1048576   # measured: bench/results/budget-strata-gsq-2026-12-17.json
+    # - CONTEXT: 1,048,576. Past 256K, what Qwen4 was trained on, Strata adds
+    #   rope scaling (D24);
+    # - FAMILY, MODEL: the build; PARALLEL=1 (max_concurrency); an 8-bit KV
+    #   cache; VISION=off: no picture reader; TUNE=skip: no 20-minute tuning
+    #   on each new instance;
+    # - DRAFT_VOCAB=en: the drafter guesses English and code (left out, a
+    #   container without a language gets cjk);
+    # - DRAFTING=dflash2: Strata fetches its pinned DFlash2 drafter (0.79 GB,
+    #   checksummed) from Hugging Face at each start;
+    # - STRATA_SET: engine flags. spec=5 spec-min-p=0.35: how far and how
+    #   surely the drafter guesses; kv-resident=32768: the cache tokens kept
+    #   on the GPU; expert-cache=auto, prefill=4096: Strata's defaults, said;
+    #   vram-reserve-mib=768: GPU memory left free; ple-gguf: the Q8_0 table.
+    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
+    context: 1048576   # measured: bench/results/budget-strata-iq4-gemini-2026-12-17.json
     max_output: 32768
     max_concurrency: 1
 

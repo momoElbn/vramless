@@ -8,7 +8,7 @@ Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in 
 Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
 Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
 When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
-The budget model is Qwen4 35B-A3B (GSQ-RCO-IQ3_XXS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata, with 1,048,576 tokens of context as measured and up to 32,768 per answer.
+The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata, with 1,048,576 tokens of context as measured and up to 32,768 per answer.
 
 Planning the AWS setup (terraform plan)...
 Plan: 3 to create, 0 to change, 0 to delete
@@ -22,7 +22,7 @@ What AWS bills:
   No estimate: AWS has no current Spot price for these instance types
   
   It turns itself off after 15m without a request, and after 12h at the latest.
-  The first start copies Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf, ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf of ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF from Hugging Face into your bucket.
+  The first start copies UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf, UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf, MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf of unsloth/Qwen4-35B-A3B-GGUF from Hugging Face into your bucket.
   Each start copies the model from the bucket to the instance's disk, where Strata reads it.
   While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in, $3.3 out per 1M (catalog, 2026-12-17).
 

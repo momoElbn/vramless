@@ -131,8 +131,8 @@ Setting up stack dev · ca-central-1
     <div class="card tier">
       <span class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg></span>
       <h3>Budget</h3>
-      <div class="sub">Qwen4 35B-A3B · 3.25-bit (GSQ-RCO IQ3_XXS)</div>
-      <dl><dt>GPU</dt><dd>NVIDIA L4 · 24 GB</dd><dt>Engine</dt><dd>Strata</dd><dt>Speed</dt><dd>109–110 tokens/s</dd></dl>
+      <div class="sub">Qwen4 35B-A3B · 4-bit (UD-IQ4_XS)</div>
+      <dl><dt>GPU</dt><dd>NVIDIA L4 · 24 GB</dd><dt>Engine</dt><dd>Strata</dd><dt>Speed</dt><dd>102.6 tokens/s</dd></dl>
       <div class="tail"><div class="big">1M</div><p>tokens of context, measured</p><span class="pill">Lowest cost</span></div>
     </div>
     <div class="card tier">
@@ -154,7 +154,7 @@ Setting up stack dev · ca-central-1
     <span class="tile" style="width:36px;height:36px"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10.5l3 3 7-7"/></svg></span>
     <div><h4>Only models a new account could call from ca-central-1</h4><p>Kimi K3.1 and Kimi K3 ran replayed coding-agent sessions on a new account and share one limit: enough to cover a developer's cold start, not a team's steady use (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/bedrock-agentic-2026-12-16.json">bench/results/bedrock-agentic-2026-12-16.json</a>). Claude 5.5, GPT, GLM and Grok join the list once AWS grants the account access.</p></div>
   </div>
-  <p class="small-print">Budget: one session on a gr6.4xlarge (one L4) in ca-central-1, December 17, 2026, answering 512 tokens after a prompt of about 16k, at 262,144 and 1,048,576 tokens of context (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/budget-strata-gsq-2026-12-17.json">bench/results/budget-strata-gsq-2026-12-17.json</a>).</p>
+  <p class="small-print">Budget: one session on a gr6.4xlarge (one L4) in ca-central-1, December 17, 2026, answering 512 tokens after a prompt of about 16k, at 1,048,576 tokens of context (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/budget-strata-iq4-gemini-2026-12-17.json">bench/results/budget-strata-iq4-gemini-2026-12-17.json</a>).</p>
 </section>
 
 <!-- Frontier AI -->

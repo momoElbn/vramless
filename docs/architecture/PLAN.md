@@ -203,15 +203,14 @@ models:
     max_concurrency: 16
     fallback: ergo
   - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
-    hf_repo: ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
     engine: strata                         # D24; llamacpp until 2026-12-17
     image: ghcr.io/niko1221/strata:<version>-cuda12@sha256:<digest>
-    files: [Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf, ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf]
-    links: { Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf, ... }   # the names Strata looks for
-    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8, ...]   # the image's settings, each explained in the catalog
+    files: [UD-IQ4_XS/...-00001-of-00002.gguf, UD-Q4_K_XL/...-00002-of-00002.gguf, MTP/..., UD-Q6_K_XL/...-00002-of-00002.gguf]
+    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, DRAFTING=dflash2, 'STRATA_SET=... ple-gguf=/models/UD-Q6_K_XL/...', ...]   # the image's settings, each explained in the catalog
     context: <chosen from the sweep>
     max_concurrency: 1
   - id: dev-tiny
@@ -726,7 +725,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Why llama.cpp:** vLLM keeps every weight on the GPU, so no 4-bit Qwen4 leaves an L4 room for the cache (Phase 9). llama.cpp splits the model: the GPU keeps the dense part, the KV cache and as many experts as fit (`--fit`, with a GPU cache for the others, `--moe-cache-mib`); the CPU computes the experts left in host RAM; the n-gram table is read from disk on demand (`--lazy-mode`). It is the ggml-org project (MIT), with official server images, its own Qwen4 GGUF and Qwen4 support (`qwen4exp`, the Qwen4 chat template and tool-call parser). Strata, built on parts of llama.cpp and tuned for the same split, is not used: it is three months old and run by one person. It can become a second engine only if a committed benchmark on the same instance shows it faster, with its image pinned like any other.
 
-**As built (2026-12-17, D24):** that benchmark is committed, and the budget tier now runs **Strata** (`engine: strata`, a third engine) with ISTA-DASLab's GSQ-RCO IQ3_XXS build at 1,048,576 tokens, on the cheapest of g6.2xlarge, g6.4xlarge, gr6.4xlarge and g6.8xlarge with Spot capacity (the profile's `spot_allocation: price-capacity-optimized`); the T4 is dropped. The llama.cpp engine and everything below stays supported, and `scripts/check-budget-model.sh` and `bench/sweep` work with either (for Strata they set `CONTEXT=` and read `meta.n_ctx`). The engine's contract on the instance (its key, its folder of linked files, `/data`) is under Contracts, On the instance.
+**As built (2026-12-17, D24):** that benchmark is committed, and the budget tier now runs **Strata** (`engine: strata`, a third engine) with Unsloth's UD-IQ4_XS build and the Q8_0 n-gram table at 1,048,576 tokens, on the cheapest of g6.2xlarge, g6.4xlarge, gr6.4xlarge and g6.8xlarge with Spot capacity (the profile's `spot_allocation: price-capacity-optimized`); the T4 is dropped. The llama.cpp engine and everything below stays supported, and `scripts/check-budget-model.sh` and `bench/sweep` work with either (for Strata they set `CONTEXT=` and read `meta.n_ctx`). The engine's contract on the instance (its key, its folder of linked files, `/data`) is under Contracts, On the instance.
 
 **Changes**
 - **Catalog:**
@@ -750,9 +749,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Strata (D24): catalog tests for its settings and `links`; agent tests with the engine's key and Strata's `"loaded"`; Terraform plan tests for the engine unit, an explicit Spot strategy and `engine_links`; `up` gives the group back attribute-based overrides after the copy, and counts weights as mirrored only when the marker lists the model's files.
 
 **🟠 Live checks**
-- **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
+- **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`, `budget-strata-iq4-gemini-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
-- [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`; D24 gives the reason).
+- [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
 - [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.
 

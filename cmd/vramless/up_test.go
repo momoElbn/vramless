@@ -505,7 +505,7 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B (GSQ-RCO-IQ3_XXS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
@@ -531,19 +531,29 @@ func TestUpBudgetVars(t *testing.T) {
 	h.load = models.Load
 	h.mustUp("--budget", "--dry-run")
 	v := h.planned
-	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=GSQ-RCO-IQ3_XXS" || slices.Contains(args, "--alias") {
+	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=UD-IQ4_XS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
 	}
-	if v.Engine != "strata" || len(v.ModelFiles) != 2 || v.SpotAllocation != "price-capacity-optimized" {
+	if v.Engine != "strata" || len(v.ModelFiles) != 4 || v.SpotAllocation != "price-capacity-optimized" {
 		t.Errorf("engine %q, model_files %q, spot allocation %q", v.Engine, v.ModelFiles, v.SpotAllocation)
 	}
-	// Strata finds the n-gram table under another repository's name.
-	if p := v.EngineLinks["Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"]; !slices.Contains(v.ModelFiles, p) {
-		t.Errorf("engine_links = %q", v.EngineLinks)
+	// The engine reads the Q8_0 n-gram table, one of the files copied.
+	set, _ := budgetSetting(v.EngineArgs, "STRATA_SET")
+	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
+		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
 	}
 	if !slices.Equal(v.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}) {
 		t.Errorf("instance_types = %q", v.InstanceTypes)
 	}
+}
+
+func budgetSetting(args []string, name string) (string, bool) {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // llama.cpp is told the names it answers to, after the catalog's args, which
