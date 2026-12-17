@@ -90,5 +90,6 @@ func TestModelsOnATerminal(t *testing.T) {
 	if !strings.HasPrefix(out, "\n") {
 		t.Errorf("no blank line above the headline:\n%s", out)
 	}
-	contains(t, out, "🟢 * Amazon Ergo 1.0 (ergo)", "🔴   Kimi K3.1 (kimi-k3.1)", "needs a quota increase")
+	contains(t, out, "🟢 Amazon Ergo 1.0 (ergo, default)", "🔴 Kimi K3.1 (kimi-k3.1)", "needs a quota increase",
+		"🟢 works on a new AWS account as it is", "🔴 needs a request to AWS first", "Sources: Epoch AI")
 }

@@ -207,14 +207,6 @@ func openRouterPrices(ctx context.Context, or openrouter.Client, rows []frontier
 // all score well above it, so a bar from 0 would show no difference.
 const eciFloor = 130
 
-// codingBar draws a 0–100 score as a bar ten cells wide, then the score.
-func codingBar(score *float64, utf8 bool) string {
-	if score == nil {
-		return "not scored"
-	}
-	return bar(*score/100, fmt.Sprintf("%g", *score), utf8)
-}
-
 // eciBar draws a Capabilities Index as a bar from eciFloor to top, the best
 // shown, then the index.
 func eciBar(score *float64, top float64, utf8 bool) string {
@@ -266,13 +258,6 @@ func mirrorCode(score *float64) string {
 	return fmt.Sprintf("%g", *score)
 }
 
-func capabilityNote(s *scoreSource) string {
-	if s == nil {
-		return "Score: none yet (bench/frontier hasn't been run for this release)."
-	}
-	return fmt.Sprintf("Score: %s's Capabilities Index (ECI), a general score across its benchmarks, not coding alone; the bar runs from %d to the best shown. Read %s (epoch.ai, CC BY 4.0).", s.Source, eciFloor, s.Date)
-}
-
 // costMark shows a cost level.
 func costMark(level string, utf8 bool) string {
 	if level == "" {
@@ -283,20 +268,6 @@ func costMark(level string, utf8 bool) string {
 	}
 	dots := map[string]string{costLow: "●○○", costMedium: "●●○", costHigh: "●●●"}[level]
 	return dots + " " + level
-}
-
-func codingNote(c *codingSource) string {
-	if c == nil {
-		return "Coding: no score yet (bench/frontier hasn't been run for this release)."
-	}
-	return fmt.Sprintf("Coding: %s's %s, the best setting it ran, 0–100, read %s (epoch.ai, %s); - where Epoch hasn't run the model.", c.Source, c.Benchmark, c.Date, c.License)
-}
-
-func costNote(b costBasis) string {
-	if b.FromUsage {
-		return fmt.Sprintf("Cost: a typical request of your last 30 days (%.0f%% input tokens) against the cheapest model shown: low under %gx, medium under %gx, high from %gx.", b.InputShare*100, mediumFrom, highFrom, highFrom)
-	}
-	return fmt.Sprintf("Cost: 1M input plus 1M output tokens (no usage yet to weigh them by) against the cheapest model shown: low under %gx, medium under %gx, high from %gx.", mediumFrom, highFrom, highFrom)
 }
 
 // frontierProvider is the provider the box shows: --provider, else the

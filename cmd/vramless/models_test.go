@@ -122,11 +122,11 @@ func TestModelsBoxes(t *testing.T) {
 	if strings.Contains(out, "AA") {
 		t.Errorf("an AA column without AA scores:\n%s", out)
 	}
-	contains(t, out, "SCORE (ECI)", "Score: Epoch AI's Capabilities Index (ECI)")
+	contains(t, out, "SCORE (ECI)", "Sources: Epoch AI, CC BY 4.0 (score, coding) 2026-12-17 · Bedrock prices ")
 
 	// Sorted by score: the best ECI first, the unscored last.
 	out = h.models(madeUpScores, "--sort", "score")
-	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo)"), strings.Index(out, "GLM 5 (glm-5)"); i < 0 || i > j || j > k {
+	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo, default)"), strings.Index(out, "GLM 5 (glm-5)"); i < 0 || i > j || j > k {
 		t.Errorf("--sort score doesn't put Kimi K3.1 (160), then Ergo (155), ..., then GLM 5 (unscored):\n%s", out)
 	}
 	// Sorted by coding: the best first, the unscored last.
@@ -182,20 +182,22 @@ func TestCostLevelsAndBars(t *testing.T) {
 		t.Errorf("output-heavy: %+v", rows)
 	}
 	score := func(v float64) *float64 { return &v }
+	// The bar: eighths of a cell, ten cells wide.
 	for _, tc := range []struct {
-		s    *float64
-		utf8 bool
-		want string
+		frac  float64
+		label string
+		utf8  bool
+		want  string
 	}{
-		{score(97.8), true, "█████████▊ 97.8"},
-		{score(43.3), true, "████▍░░░░░ 43.3"}, // 34.64 eighths: 35
-		{score(0), true, "░░░░░░░░░░ 0"},
-		{score(100), true, "██████████ 100"},
-		{score(43.3), false, "####...... 43.3"},
-		{nil, true, "not scored"},
+		{0.978, "97.8", true, "█████████▊ 97.8"},
+		{0.433, "43.3", true, "████▍░░░░░ 43.3"}, // 34.64 eighths: 35
+		{0, "0", true, "░░░░░░░░░░ 0"},
+		{1, "100", true, "██████████ 100"},
+		{1.2, "x", true, "██████████ x"},
+		{0.433, "43.3", false, "####...... 43.3"},
 	} {
-		if got := codingBar(tc.s, tc.utf8); got != tc.want {
-			t.Errorf("codingBar(%v, %v) = %q, want %q", tc.s, tc.utf8, got, tc.want)
+		if got := bar(tc.frac, tc.label, tc.utf8); got != tc.want {
+			t.Errorf("bar(%v, %v) = %q, want %q", tc.frac, tc.utf8, got, tc.want)
 		}
 	}
 	if costMark("medium", true) != "●●○ medium" || costMark("high", false) != "high" || costMark("", true) != "-" {

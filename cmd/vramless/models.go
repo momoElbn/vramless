@@ -376,10 +376,10 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	fmt.Fprintln(out)
 
 	utf8 := u.Env().UTF8
-	row := func(r frontierRow) (mark, weights, price string) {
-		mark, weights, price = " ", "closed", "-"
+	row := func(r frontierRow) (model, weights, price string) {
+		model, weights, price = fmt.Sprintf("%s (%s)", r.Title, r.Name), "closed", "-"
 		if r.Default {
-			mark = "*"
+			model = fmt.Sprintf("%s (%s, default)", r.Title, r.Name)
 		}
 		if r.OpenWeights {
 			weights = "open"
@@ -387,7 +387,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		if r.InPer1M > 0 {
 			price = perMillion(r.InPer1M) + " / " + perMillion(r.OutPer1M)
 		}
-		return mark, weights, price
+		return model, weights, price
 	}
 	// AA is shown only when it scores a model shown.
 	withAA := false
@@ -403,35 +403,48 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		return fmt.Sprintf("\t%g", *r.Score)
 	}
-	aaHead, aaNote := "", []string{}
+	aaHead := ""
 	if withAA {
-		aaHead, aaNote = "\tAA", []string{scoresNote(v.Scores)}
+		aaHead = "\tAA"
 	}
 	top := topScore(v.Frontier)
-	notes := func(lines []string) []string {
-		lines = append(lines, "", "* the default. "+capabilityNote(v.Capability), codingNote(v.Coding))
-		return append(append(lines, aaNote...), costNote(v.CostBasis))
+	// sources is the box's last line: where the scores and prices come from
+	// (Epoch's licence and Artificial Analysis's terms ask for the credit).
+	sources := func(prices string) string {
+		var parts []string
+		switch {
+		case v.Capability != nil:
+			parts = append(parts, "Epoch AI, CC BY 4.0 (score, coding) "+v.Capability.Date)
+		case v.Coding != nil:
+			parts = append(parts, "Epoch AI, CC BY 4.0 (coding) "+v.Coding.Date)
+		}
+		if withAA && v.Scores != nil {
+			parts = append(parts, "Artificial Analysis (AA) "+v.Scores.Date)
+		}
+		if prices != "" {
+			parts = append(parts, prices)
+		}
+		return "Sources: " + strings.Join(parts, " · ")
 	}
 	var lines []string
 	if v.Provider == string(config.ProviderOpenRouter) {
 		lines = tableLines(func(tab io.Writer) {
-			fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
+			fmt.Fprintln(tab, "MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
 			for _, r := range v.Frontier {
-				mark, weights, price := row(r)
+				model, weights, price := row(r)
 				providers := "-"
 				if r.Endpoints > 0 {
 					providers = fmt.Sprint(r.Endpoints)
 				}
-				fmt.Fprintf(tab, "%s %s (%s)\t%s\t%s\t%s%s\t%s\t%s\t%s\n", mark, r.Title, r.Name, weights, eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, providers)
+				fmt.Fprintf(tab, "%s\t%s\t%s\t%s%s\t%s\t%s\t%s\n", model, weights, eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, providers)
 			}
 		})
-		lines = notes(lines)
+		lines = append(lines, "")
 		if v.OpenRouterPrices {
-			lines = append(lines, "Prices: the median of OpenRouter's zero-retention providers with tool calls, read now; Vramless sends requests only to such providers.")
+			lines = append(lines, sources("OpenRouter's zero-retention providers, now"))
 		} else {
-			lines = append(lines, u.Dim("No prices or cost levels: OpenRouter's prices couldn't be read now."))
+			lines = append(lines, sources(""), u.Dim("No prices or cost levels: OpenRouter's prices couldn't be read now."))
 		}
-		lines = append(lines, "OpenRouter bills you per request, from credits you buy (openrouter.ai/settings/credits).")
 		u.Box("Frontier (through OpenRouter)", lines...)
 		return
 	}
@@ -443,9 +456,9 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		green, red = "ok", "no"
 	}
 	lines = tableLines(func(tab io.Writer) {
-		fmt.Fprintln(tab, "    MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
+		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
 		for _, r := range v.Frontier {
-			mark, weights, price := row(r)
+			model, weights, price := row(r)
 			via, where, note := "-", "", ""
 			if r.OnDemand != "" {
 				via, where = "on demand", r.OnDemand+" only"
@@ -464,7 +477,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			if r.Backup {
 				note = strings.TrimPrefix(note+", a backup", ", ")
 			}
-			fmt.Fprintf(tab, "%s %s %s (%s)\t%s\t%s\t%s%s\t%s\t%s\t%s\t%s\t%s\n", circleStandIn(r.ready()), mark, r.Title, r.Name, weights,
+			fmt.Fprintf(tab, "%s %s\t%s\t%s\t%s%s\t%s\t%s\t%s\t%s\t%s\n", circleStandIn(r.ready()), model, weights,
 				eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, via, where, note)
 		}
 	})
@@ -479,15 +492,10 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		lines[i] = l
 	}
-	lines = notes(lines)
-	if utf8 {
-		lines = append(lines, fmt.Sprintf("%s a new AWS account calls it as it is · %s it needs a request to AWS first (a quota increase, a form or a sales contact).", green, red))
-	} else {
-		lines = append(lines, "ok: a new AWS account calls it as it is; no: it needs a request to AWS first (a quota increase, a form or a sales contact).")
-	}
-	lines = append(lines, "A backup answers when the fallback is busy, if the stack lists it under backups (vramless init --backups).")
-	lines = append(lines, fmt.Sprintf("Prices: Bedrock's Standard tier through the stack's routing (%s), read %s.", routing, newestPriceDate(cat)))
-	lines = append(lines, "Bedrock doesn't use the requests to train any model or share them with the model's maker.")
+	lines = append(lines, "",
+		green+" works on a new AWS account as it is",
+		red+" needs a request to AWS first (a quota increase or a form)",
+		sources("Bedrock prices "+newestPriceDate(cat)))
 	if !v.AWS {
 		lines = append(lines, u.Dim("No Regions or quotas: AWS couldn't be read (check AWS_PROFILE)."))
 	}
@@ -546,13 +554,6 @@ func countries(regions []string, anywhere, aws bool) string {
 		}
 	}
 	return strings.Join(cs, ", ")
-}
-
-func scoresNote(s *scoreSource) string {
-	if s == nil {
-		return "AA: no score yet (bench/frontier hasn't been run for this release)."
-	}
-	return fmt.Sprintf("AA: %s's %s v%s, read %s (artificialanalysis.ai); a general score, not a coding one.", s.Source, s.Index, s.Version, s.Date)
 }
 
 func newestPriceDate(c *catalog.Catalog) string {
