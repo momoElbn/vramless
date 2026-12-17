@@ -17,6 +17,20 @@ The first request wakes the GPU. When you stop coding, the GPU turns itself off,
 
 Your GPU's prompts and code go only to machines in your own AWS account. The frontier model, if you turn it on, is the one exception, and you choose where it runs. Vramless is not a hosted service and sends no telemetry.
 
+## Quickstart
+
+You need an AWS account with credentials on your laptop (`aws sso login` or `aws configure`) and [opencode](https://opencode.ai) 2.x. A GPU stack also needs a Spot GPU quota, which `vramless init` checks and links to; `vramless init --gpu off` serves a frontier model with no GPU and needs none.
+
+```sh
+brew install momoelbn/tap/vramless
+vramless init
+vramless up
+```
+
+No Homebrew (or on Linux)? Download the archive for your system from the [releases page](https://github.com/momoElbn/vramless/releases), check it against `checksums.txt`, unpack it and put `vramless` on your PATH, with the `linux-amd64` folder next to it: it holds the program the CLI installs on the GPU instance. Windows isn't supported yet (Phase 11C).
+
+`vramless down` turns the GPU off at once; `vramless down --remove` deletes everything it created.
+
 ## Frontier models: fallback and hybrid
 
 `vramless init` asks, with arrow keys, whether a frontier model should help your GPU model:

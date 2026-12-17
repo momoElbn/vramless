@@ -1,0 +1,19 @@
+{
+  "name": "vramless-site",
+  "private": true,
+  "type": "module",
+  "description": "The vramless.com product site: a static, multi-page site built by build.mjs and checked by check.mjs.",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs",
+    "serve": "node serve.mjs",
+    "test": "node build.mjs && node check.mjs",
+    "og": "node tools/og-image.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,8 @@ type Prices struct {
 	// IPv4PerHour is the price of an in-use public IPv4 address; 0 when it
 	// couldn't be read.
 	IPv4PerHour float64
+	// S3PerGBMonth is the price of S3 standard storage, read by Fixed only.
+	S3PerGBMonth float64
 }
 
 // ErrNoSpotPrice is returned when AWS has no current Spot price for any of
@@ -57,6 +60,22 @@ func Now(ctx context.Context, c *awsx.Clients, types []string) (Prices, error) {
 	p.IPv4PerHour, _ = listPrice(ctx, c.Pricing, "AmazonVPC", c.Region, "PublicIPv4:InUseAddress",
 		filter("group", "VPCPublicIPv4Address"))
 	return p, nil
+}
+
+// Fixed reads the prices of what a stack costs while it exists and runs: the
+// disk, the public address and S3 storage. A price that can't be read is 0.
+func Fixed(ctx context.Context, c *awsx.Clients) Prices {
+	var p Prices
+	if c.Pricing == nil {
+		return p
+	}
+	p.DiskPerGBMonth, _ = listPrice(ctx, c.Pricing, "AmazonEC2", c.Region, "EBS:VolumeUsage.gp3",
+		filter("productFamily", "Storage"), filter("volumeApiName", "gp3"))
+	p.IPv4PerHour, _ = listPrice(ctx, c.Pricing, "AmazonVPC", c.Region, "PublicIPv4:InUseAddress",
+		filter("group", "VPCPublicIPv4Address"))
+	p.S3PerGBMonth, _ = listPrice(ctx, c.Pricing, "AmazonS3", c.Region, "TimedStorage-ByteHrs",
+		filter("productFamily", "Storage"), filter("volumeType", "Standard"))
+	return p
 }
 
 // SpotAt is the Spot price per hour, in USD, of an instance type in a zone at
@@ -144,6 +163,7 @@ func listPrice(ctx context.Context, c awsx.Pricing, service, region, usage strin
 			Terms struct {
 				OnDemand map[string]struct {
 					PriceDimensions map[string]struct {
+						BeginRange   string            `json:"beginRange"`
 						PricePerUnit map[string]string `json:"pricePerUnit"`
 					} `json:"priceDimensions"`
 				} `json:"OnDemand"`
@@ -152,12 +172,26 @@ func listPrice(ctx context.Context, c awsx.Pricing, service, region, usage strin
 		if json.Unmarshal([]byte(doc), &p) != nil || !strings.HasSuffix(p.Product.Attributes["usagetype"], usage) {
 			continue
 		}
+		// Tiered products (S3's) list one price per range of usage: the
+		// first tier's is the one a small bucket pays.
+		best, bestFrom := 0.0, math.Inf(1)
 		for _, term := range p.Terms.OnDemand {
 			for _, dim := range term.PriceDimensions {
-				if v, err := strconv.ParseFloat(dim.PricePerUnit["USD"], 64); err == nil && v > 0 {
-					return v, nil
+				v, err := strconv.ParseFloat(dim.PricePerUnit["USD"], 64)
+				if err != nil || v <= 0 {
+					continue
+				}
+				from, err := strconv.ParseFloat(dim.BeginRange, 64)
+				if err != nil {
+					from = 0
+				}
+				if from < bestFrom {
+					best, bestFrom = v, from
 				}
 			}
+		}
+		if best > 0 {
+			return best, nil
 		}
 	}
 	return 0, fmt.Errorf("the price list has no %s in %s", usage, region)

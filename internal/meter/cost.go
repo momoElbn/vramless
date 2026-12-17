@@ -211,7 +211,17 @@ type Group struct {
 	// First and Last are the first and last request's time.
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
+	// lastEnd is when the group's last request ended.
+	lastEnd time.Time
 	Totals
+	// GPU is the instances' time this group is responsible for, with --by
+	// session or day (Phase 11): a session's share of the time its requests
+	// were active, a day's whole running time. Nil with --by model or none,
+	// which have no such share.
+	GPU *GPU `json:"gpu,omitempty"`
+	// TotalCostUSD is the group's frontier cost plus its GPU cost; nil when
+	// either is unknown, and when there is no GPU share.
+	TotalCostUSD *float64 `json:"total_cost_usd,omitempty"`
 }
 
 // GPU is what the instances' running time costs.
@@ -232,15 +242,25 @@ type Report struct {
 	Prices Prices    `json:"prices"`
 	Groups []Group   `json:"groups"`
 	Total  Totals    `json:"total"`
-	// GPU is for the whole span: the uptime table doesn't say which
-	// request an instance ran for. Phase 11 attributes it to sessions.
+	// GPU is for the whole span. With --by session or day the groups hold
+	// their shares of it (Group.GPU), and the idle tail holds the rest.
 	GPU GPU `json:"gpu"`
+	// IdleTail is the time the instances ran with no session active: the
+	// idle timeout before an instance turned itself off, mostly. Set with
+	// --by session; the sessions' shares and the tail add up to GPU.
+	IdleTail *GPU `json:"idle_tail,omitempty"`
 	// NoGPU is set for a stack with no GPU (Phase 10D): every request is a
 	// frontier model's, and there is no GPU time to count.
 	NoGPU bool `json:"no_gpu,omitempty"`
 	// TotalCostUSD is the Bedrock cost plus the GPU cost; nil when either
 	// is incomplete (a missing price).
 	TotalCostUSD *float64 `json:"total_cost_usd"`
+	// Fixed is the disk, the public address and the weights in S3 (Phase 11);
+	// nil when the AWS prices or the bucket couldn't be read.
+	Fixed *Fixed `json:"fixed,omitempty"`
+	// Warnings are things to know about the numbers, such as catalog prices
+	// older than 90 days.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Summarize builds a Report from rows in [since, until). reqs must be
@@ -272,6 +292,9 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 		}
 		g := &rep.Groups[i]
 		g.Last = r.TS.UTC()
+		if end := r.TS.UTC().Add(r.Duration); end.After(g.lastEnd) {
+			g.lastEnd = end
+		}
 		g.add(r)
 	}
 	if by == ByModel {
@@ -304,12 +327,48 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 	rep.GPU.Hours = round6(rep.GPU.Hours)
 	rep.GPU.CostUSD = round6(rep.GPU.CostUSD)
 	rep.GPU.UnpricedHours = round6(rep.GPU.UnpricedHours)
+	rep.attributeGPU(ups)
 
 	if rep.Total.FrontierCostUSD != nil && rep.GPU.UnpricedHours == 0 {
 		t := round6(*rep.Total.FrontierCostUSD + rep.GPU.CostUSD)
 		rep.TotalCostUSD = &t
 	}
 	return rep
+}
+
+// attributeGPU gives each session or day its share of the GPU's time.
+func (rep *Report) attributeGPU(ups []Uptime) {
+	windows := map[string]window{}
+	switch rep.By {
+	case BySession:
+		for _, g := range rep.Groups {
+			windows[g.Key] = window{start: g.First, end: g.lastEnd}
+		}
+	case ByDay:
+		for _, g := range rep.Groups {
+			if w, ok := dayWindow(g.Key); ok {
+				windows[g.Key] = w
+			}
+		}
+	default:
+		return
+	}
+	shares, idle := attribute(windows, ups, rep.Since, rep.Until)
+	for i := range rep.Groups {
+		g := &rep.Groups[i]
+		share, ok := shares[g.Key]
+		if !ok {
+			continue
+		}
+		g.GPU = share
+		if g.FrontierCostUSD != nil && share.UnpricedHours == 0 {
+			t := round6(*g.FrontierCostUSD + share.CostUSD)
+			g.TotalCostUSD = &t
+		}
+	}
+	if rep.By == BySession {
+		rep.IdleTail = &idle
+	}
 }
 
 func groupKey(by By, r Request) string {

@@ -1,0 +1,73 @@
+---
+title: Product · Modes, tiers and frontier models · Vramless
+description: Four ways to run Vramless (solo, hybrid, frontier only and, coming, team), two GPU tiers, and frontier models on Bedrock, OpenRouter or your own API.
+path: /product/
+---
+<section class="hero wrap">
+  <p class="eyebrow">Product</p>
+  <h1>One tool.<br><span class="blue">Four ways to run it.</span></h1>
+  <p class="lede">The same CLI, the same local gateway and the same opencode setup, whether the model runs on a GPU you rent by the minute, on a frontier model you pay for by the token, or on both.</p>
+</section>
+
+<section class="wrap reveal">
+  <div class="grid g2">
+    <div class="card sel"><div class="kicker">Solo · the default</div><h3>Your GPU, off when idle.</h3><p>A Spot GPU in your AWS account that scales between zero and one. The first request wakes it, and it turns itself off after 15 minutes without one. While it starts, or when AWS takes the Spot machine back, a frontier model answers so opencode keeps working.</p><ul><li>You pay for the minutes the GPU ran, plus cents a month to keep the weights in S3</li><li>Prompts stay in your account</li><li>Set up with <code>vramless init</code>, then <code>vramless up</code></li></ul></div>
+    <div class="card"><div class="kicker">Hybrid</div><h3>A frontier model plans. Your GPU builds.</h3><p>opencode picks a model by agent. In hybrid mode the plan agent, where architecture and design happen, uses a frontier model, and the build agent keeps using your GPU. You always see which model answers, and planning never wakes the GPU.</p><ul><li>The frontier part is billed per token, on top of the GPU's minutes</li><li>Hybrid buys quality, not savings</li><li><code>vramless up --hybrid ergo</code></li></ul></div>
+    <div class="card"><div class="kicker">Frontier only</div><h3>No GPU. Nothing to wake.</h3><p>The gateway, the key, the cost report and the opencode setup, with every request on one frontier model. <code>vramless up</code> creates only an API key in SSM, so there is no GPU quota to request, no Spot capacity to wait for and no cold start.</p><ul><li>Nothing runs or bills while you're idle</li><li>Billed per token, on Bedrock by default</li><li><code>vramless up --gpu off</code></li></ul></div>
+    <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU for a few people.</h3><p>The same setup shared by a small team: each person gets a key and a quota, and the GPU turns off when everyone is idle. There's no Kubernetes and no load balancer, so the idle cost stays at the solo level.</p><ul><li>Planned after the first release</li><li>Not in v0.1</li></ul></div>
+  </div>
+</section>
+
+<section class="band reveal" id="tiers">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Pick the GPU that <span class="blue">fits.</span></h2>
+      <p>Both tiers run Qwen4 35B-A3B with a one-million-token context. They differ in the GPU and the precision.</p>
+    </div>
+    <div class="grid g2">
+      <div class="card"><div class="kicker">Budget <span class="pill">Lowest cost</span></div><h3>Qwen4 35B-A3B · 4-bit</h3><ul><li>One NVIDIA L4, 24 GB, on the cheapest of four L4 types with Spot capacity</li><li>Engine: Strata, with the IQ4_XS build</li><li><span data-source="bench/results/budget-strata-iq4-gemini-2026-12-17.json">102.6</span> tokens a second answering, after reading a prompt of about 20,000 tokens at <span data-source="bench/results/budget-strata-iq4-gemini-2026-12-17.json">3,168.5</span> tokens a second</li><li>1,048,576 tokens of context, measured</li></ul></div>
+      <div class="card sel"><div class="kicker">Regular <span class="pill">Default</span></div><h3>Qwen4 35B-A3B · FP8</h3><ul><li>One RTX PRO 6000, 96 GB</li><li>Engine: vLLM</li><li><span data-source="bench/results/phase9-live-2026-12-15.json">232–249</span> tokens a second in opencode, on four real coding tasks</li><li><span data-source="bench/results/context-qwen4-35b-2026-12-15.json">1,048,576</span> tokens of context, measured</li></ul></div>
+    </div>
+    <p class="source">Budget: one session on a gr6.4xlarge in ca-central-1, December 17, 2026 (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/budget-strata-iq4-gemini-2026-12-17.json">budget-strata-iq4-gemini-2026-12-17.json</a>). Regular: g7e.4xlarge, December 15, 2026 (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/phase9-live-2026-12-15.json">phase9-live-2026-12-15.json</a>). Spot capacity for the budget GPU varies by hour; <code>vramless up</code> asks what to do when none is available.</p>
+  </div>
+</section>
+
+<section class="wrap reveal" id="frontier">
+  <div class="section-head">
+    <h2>A frontier model, <span class="blue">where you choose.</span></h2>
+    <p>For the gaps while the GPU starts, for opencode's plan agent, or for everything. <code>vramless init</code> asks which, and where it runs.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card sel"><div class="kicker">Amazon Bedrock <span class="pill">Default</span></div><h3>In your own account.</h3><p>The same AWS account and the same bill. The default model, Amazon Ergo 1.0, and every model Vramless lists, works on a new account without asking AWS for anything.</p><ul><li>Not trained on, and not shared with the model's maker</li><li>Backups with their own limits take over when a limit is hit</li></ul></div>
+    <div class="card"><div class="kicker">OpenRouter</div><h3>One key, many models.</h3><p>Sign in with your browser and click Authorize. You pay OpenRouter from prepaid credits, a second bill next to AWS.</p><ul><li>Every request requires zero-retention providers that don't collect data</li><li>Fails rather than going elsewhere</li></ul></div>
+    <div class="card"><div class="kicker">Your own API</div><h3>Bring your key.</h3><p>Any OpenAI-compatible endpoint you already pay for. <code>init</code> asks for its URL, model and key, and checks it for free.</p><ul><li>Billed by your provider</li><li>Your provider's terms apply</li></ul></div>
+  </div>
+  <p class="source">Keys are stored only in SSM in your AWS account, never in a file, a log or opencode's config. With Bedrock, a new account's limit covers a developer's cold start and then runs out under steady use; a stack lists backups (Kimi K2.5, GLM 5, DeepSeek V3.2) that take a refused request at once (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/bedrock-pool-2026-12-17.json">bench/results/bedrock-pool-2026-12-17.json</a>).</p>
+</section>
+
+<section class="wrap reveal">
+  <div class="section-head">
+    <h2>See what you're <span class="blue">running.</span></h2>
+    <p>Every command shows the same simple view: what's running, which model answers, and what today has cost.</p>
+  </div>
+  {{terminal status_frontier_only_terminal.golden.txt|vramless status · frontier only|The terminal output of vramless status for a stack with no GPU: the gateway, the model and today's requests}}
+  <p class="source">This is <code>vramless status</code> on a frontier-only stack. A GPU stack adds the GPU's state, the idle timer and today's GPU hours.</p>
+</section>
+
+<section class="band reveal">
+  <div class="wrap">
+    <div class="section-head"><h2>What it <span class="blue">costs.</span></h2><p>Vramless itself is free. You pay AWS for what you use.</p></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Item</th><th>When you pay</th></tr></thead>
+        <tbody>
+          <tr><th>GPU Spot instance</th><td>Only while it runs, by the minute. Off after 15 minutes idle, or at once with <code>vramless down</code>.</td></tr>
+          <tr><th>Disk and public IPv4 address</th><td>Only while the instance runs.</td></tr>
+          <tr><th>Model weights in S3</th><td>Always, a small monthly storage cost. <code>vramless down --purge</code> deletes them.</td></tr>
+          <tr><th>Frontier model</th><td>Per token, only when the fallback answers or hybrid mode is on. On Bedrock it is on your AWS bill; on OpenRouter, a second bill.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="source"><code>vramless up</code> shows an estimate for your own stack before it creates anything, from the Spot prices of the moment. <code>vramless status</code> and <code>vramless cost</code> show what today and the week have cost, by model, session or day.</p>
+  </div>
+</section>

@@ -1,0 +1,28 @@
+---
+title: Open source · Vramless
+description: Vramless is open source under the Apache License 2.0: one Go CLI, the Terraform it applies, and every benchmark it quotes, in one public repository.
+path: /open-source/
+---
+<section class="hero wrap">
+  <p class="eyebrow">Open source</p>
+  <h1>Read every line<br><span class="blue">that touches your cloud.</span></h1>
+  <p class="lede">Vramless is one Go program under the Apache License 2.0. The Terraform it applies, the agent that runs on the GPU, the benchmarks it quotes and the plan it was built from are all in the repository.</p>
+  <div class="actions"><a class="btn" href="https://github.com/momoElbn/vramless">View on GitHub</a><a class="btn ghost" href="https://github.com/momoElbn/vramless/blob/main/PLAN.md">Read the build plan</a></div>
+</section>
+
+<section class="wrap reveal">
+  <div class="grid g3">
+    <div class="card"><h3>The code.</h3><p>A static Go binary with no CGO: the CLI, the local gateway and the small agent that runs on the GPU instance. Tests sit next to the code, and the live checks against a real AWS account are committed.</p></div>
+    <div class="card"><h3>The numbers.</h3><p>Every speed, context and cost figure on this site comes from a file in <a href="https://github.com/momoElbn/vramless/tree/main/bench/results">bench/results</a>, with the instance, the date and the commit that produced it.</p></div>
+    <div class="card"><h3>The decisions.</h3><p><a href="https://github.com/momoElbn/vramless/blob/main/VRAMLESS.md">VRAMLESS.md</a> says what the product is and why it is designed this way, one decision at a time, with what was rejected.</p></div>
+  </div>
+</section>
+
+<section class="wrap prose narrow reveal">
+  <h2>Contribute.</h2>
+  <p>Bugs, fixes and ideas are welcome as issues and pull requests. The repository's <a href="https://github.com/momoElbn/vramless/blob/main/PLAN.md">PLAN.md</a> lists what is built and what comes next, one phase per pull request, and what each phase must prove before it is done.</p>
+  <h2>Report a vulnerability.</h2>
+  <p>Open a private security advisory on <a href="https://github.com/momoElbn/vramless/security/advisories/new">GitHub</a>. Please don't post details in a public issue.</p>
+  <h2>License.</h2>
+  <p>Apache License 2.0. Vramless is provided as is, without warranty, and it creates resources in your AWS account that AWS bills: read what <code>vramless up</code> shows before you agree.</p>
+</section>

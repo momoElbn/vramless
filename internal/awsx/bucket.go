@@ -168,3 +168,23 @@ func (b Bucket) Delete(ctx context.Context) error {
 	}
 	return nil
 }
+
+// SizeGB is the size of the bucket's objects in GB (10^9 bytes, as S3 prices
+// them), every version counted: they are all billed.
+func (b Bucket) SizeGB(ctx context.Context) (float64, error) {
+	var total int64
+	in := &s3.ListObjectVersionsInput{Bucket: aws.String(b.Name), ExpectedBucketOwner: aws.String(b.Account)}
+	for {
+		out, err := b.S3.ListObjectVersions(ctx, in)
+		if err != nil {
+			return 0, fmt.Errorf("size of %s: %w", b.Name, err)
+		}
+		for _, v := range out.Versions {
+			total += aws.ToInt64(v.Size)
+		}
+		if !aws.ToBool(out.IsTruncated) {
+			return float64(total) / 1e9, nil
+		}
+		in.KeyMarker, in.VersionIdMarker = out.NextKeyMarker, out.NextVersionIdMarker
+	}
+}

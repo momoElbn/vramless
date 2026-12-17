@@ -1,0 +1,79 @@
+---
+title: How it works · Vramless
+description: How a request flows from opencode through a local gateway to a GPU that wakes on demand in your own AWS account, and what a frontier model does while it starts.
+path: /how-it-works/
+---
+<section class="hero wrap">
+  <p class="eyebrow">How it works</p>
+  <h1>A GPU that wakes<br><span class="blue">when you ask.</span></h1>
+  <p class="lede">opencode talks to a small gateway on your laptop. The gateway decides, for every request, whether your GPU can answer, and wakes it when it can't. A frontier model fills the gaps.</p>
+</section>
+
+<section class="wrap reveal">
+  <div class="section-head"><h2>A request, <span class="blue">step by step.</span></h2></div>
+  <div class="diagram">
+    <svg viewBox="0 0 1000 440" role="img" aria-labelledby="req-t req-d">
+      <title id="req-t">How a request flows</title>
+      <desc id="req-d">opencode sends a request to the local gateway. If the GPU is ready, the gateway sends the request to the GPU in your AWS account. If it is off, the gateway starts it through Auto Scaling and a frontier model on Bedrock answers meanwhile. The GPU loads its weights from S3.</desc>
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker>
+        <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9aa3b2"/></marker>
+      </defs>
+      <rect class="node" x="20" y="160" width="150" height="100" rx="18"/><text class="t" x="44" y="198">opencode</text><text class="sub" x="44" y="220">your coding agent</text>
+      <rect class="node" x="230" y="160" width="170" height="100" rx="18"/><text class="t" x="254" y="198">Gateway</text><text class="sub" x="254" y="220">on your laptop</text>
+      <rect class="acct" x="470" y="20" width="510" height="400" rx="26"/><text class="cap" x="494" y="52">YOUR AWS ACCOUNT</text>
+      <rect class="node" x="510" y="150" width="190" height="120" rx="18"/><text class="t" x="534" y="188">GPU Spot instance</text><text class="sub" x="534" y="210">runs the model</text><text class="sub" x="534" y="230">off when idle</text>
+      <rect class="node" x="780" y="150" width="170" height="120" rx="18"/><text class="t" x="804" y="188">S3</text><text class="sub" x="804" y="210">model weights</text>
+      <rect class="node" x="510" y="60" width="190" height="64" rx="16"/><text class="t" x="534" y="98">Auto Scaling</text>
+      <rect class="node" x="510" y="320" width="190" height="80" rx="18"/><text class="t" x="534" y="358">Amazon Bedrock</text><text class="sub" x="534" y="378">frontier model, meanwhile</text>
+      <path class="edge" d="M170 210 H230"/><text class="sub lbl" x="176" y="200">1</text>
+      <path class="edge" d="M400 210 H510"/><text class="sub lbl" x="418" y="200">2 · ready</text>
+      <path class="edge" d="M330 160 C 330 92 420 92 510 92"/><text class="sub lbl" x="344" y="84">3 · off? start it</text>
+      <path class="edge" d="M330 260 C 330 360 420 360 510 360"/><text class="sub lbl" x="344" y="350">4 · answers meanwhile</text>
+      <path class="edge grey" d="M780 210 H700"/><text class="sub lbl" x="716" y="198">5 · load</text>
+    </svg>
+    <div class="legend"><span><i></i>A request</span><span><i class="g"></i>The GPU loading its weights</span></div>
+  </div>
+  <div class="grid g3 gap-top">
+    <div class="card"><div class="kicker">GPU ready</div><h3>1 → 2</h3><p>The gateway sends the request to your GPU, and the answer streams back. Nothing else is involved.</p></div>
+    <div class="card"><div class="kicker">GPU off</div><h3>1 → 3 → 4 → 5</h3><p>The gateway starts the GPU and a frontier model answers while it loads its weights. When the GPU is ready, the next request goes to it.</p></div>
+    <div class="card"><div class="kicker">Nobody coding</div><h3>15 minutes</h3><p>With no request for 15 minutes, the GPU turns itself off, even if your laptop is asleep. The GPU's cost drops to zero.</p></div>
+  </div>
+</section>
+
+<section class="band reveal">
+  <div class="wrap">
+    <div class="section-head"><h2>What's in <span class="blue">your account.</span></h2><p><code>vramless up</code> creates a small, tagged stack. <code>vramless down --remove</code> deletes it.</p></div>
+    <div class="diagram">
+      <svg viewBox="0 0 1000 400" role="img" aria-labelledby="net-t net-d">
+        <title id="net-t">What the stack contains</title>
+        <desc id="net-d">Your laptop reaches the GPU instance over HTTPS on port 443 from your address only. The instance sits in a private network with a security group, an encrypted disk and a role. The weights bucket, the key in Systems Manager and the logs sit beside it.</desc>
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker></defs>
+        <rect class="node" x="20" y="130" width="190" height="130" rx="18"/><text class="cap" x="40" y="160">YOUR LAPTOP</text><text class="t" x="40" y="192">Vramless gateway</text><text class="sub" x="40" y="214">pins the GPU's certificate</text>
+        <rect class="acct" x="290" y="20" width="690" height="360" rx="26"/><text class="cap" x="314" y="52">YOUR AWS ACCOUNT</text>
+        <rect class="node net" x="330" y="80" width="360" height="270" rx="20"/><text class="cap" x="352" y="110">PRIVATE NETWORK</text>
+        <rect class="node" x="356" y="130" width="308" height="190" rx="16"/>
+        <text class="t" x="378" y="164">GPU Spot instance</text>
+        <text class="sub" x="378" y="190">Port 443 open to your address only</text>
+        <text class="sub" x="378" y="212">No SSH · IMDSv2 required</text>
+        <text class="sub" x="378" y="234">Encrypted root volume</text>
+        <text class="sub" x="378" y="256">Calls out on 443 only</text>
+        <text class="sub" x="378" y="278">Role limited to your stack's tags</text>
+        <rect class="node" x="730" y="80" width="220" height="82" rx="16"/><text class="t" x="752" y="114">S3 weights</text><text class="sub" x="752" y="136">encrypted · never public</text>
+        <rect class="node" x="730" y="182" width="220" height="82" rx="16"/><text class="t" x="752" y="216">SSM parameters</text><text class="sub" x="752" y="238">your API key, SecureString</text>
+        <rect class="node" x="730" y="284" width="220" height="66" rx="16"/><text class="t" x="752" y="314">CloudWatch Logs</text><text class="sub" x="752" y="334">kept 7 days</text>
+        <path class="edge" d="M210 195 H356"/><text class="sub lbl" x="236" y="182">HTTPS · 443</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section class="wrap reveal">
+  <div class="section-head"><h2>When AWS takes the GPU <span class="blue">back.</span></h2><p>A Spot machine can be reclaimed with two minutes' notice. Vramless is built for it.</p></div>
+  <div class="grid g3">
+    <div class="card"><h3>It notices.</h3><p>The agent on the GPU watches for the interruption notice and tells the gateway, which stops sending it new requests.</p></div>
+    <div class="card"><h3>It covers.</h3><p>New requests go to the frontier fallback at once, and Auto Scaling launches a replacement instance.</p></div>
+    <div class="card"><h3>It was tested.</h3><p>In a live test with AWS's own interruption simulator, nothing hung, no stream ended without its finish marker, and the replacement came up on its own (<span data-source="bench/results/spot-reclaim-2026-12-16.json">241 s</span> from notice to ready, on a small CPU instance).</p></div>
+  </div>
+  <p class="source">Result: <a href="https://github.com/momoElbn/vramless/blob/main/bench/results/spot-reclaim-2026-12-16.json">bench/results/spot-reclaim-2026-12-16.json</a>. The gateway itself adds <span data-source="bench/results/gateway-overhead-2026-12-13.json">80</span> microseconds at the median to a request (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/gateway-overhead-2026-12-13.json">gateway-overhead-2026-12-13.json</a>).</p>
+</section>

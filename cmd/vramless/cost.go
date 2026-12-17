@@ -43,9 +43,20 @@ really spent). A price that isn't known, such as your own API's, leaves the
 cost "unknown" instead of showing zero.
 
 GPU cost is the instances' running time from the usage database, at the Spot
-price recorded with each one. It is shown for the whole span, not per group:
-the database doesn't say which request an instance ran for. Hours without a
-price are listed apart and leave the total unknown.
+price recorded with each one. With --by session each session has its share: the
+time from its first request to the end of its last, with time two sessions
+share split equally between them. A session that woke the GPU pays for the
+boot, even when the fallback answered it meanwhile. The time no session was
+active (mostly the idle timeout before the GPU turned off) is the idle tail,
+shown apart. With --by day each UTC day has the instances' running time on it.
+Hours without a price are listed apart and leave the total unknown.
+
+"Fixed" is what the stack costs that no request causes: the instance's disk and
+public IPv4 address for the hours the GPU ran, and the model weights in S3 for
+the span, priced from the AWS Price List and the bucket's size. It is shown
+apart; "total with fixed" adds it, the figure to compare with the AWS bill.
+Without credentials the fixed costs are left out. A warning says when the
+catalog's token prices are more than 90 days old.
 
 --by groups requests by session, day (UTC) or model. --json prints the report
 for scripts.
@@ -86,6 +97,12 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 			}
 			rep := meter.Summarize(stackName, filter.Since, until, grouping, prices, reqs, ups)
 			rep.NoGPU = stack.NoGPU()
+			if prices.Fallback != "" || prices.Hybrid != nil {
+				if cat, err := load(); err == nil {
+					rep.Warnings = priceWarnings(cat, prices, until)
+				}
+			}
+			addFixedCosts(cmd.Context(), env, load, stack, &rep)
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
@@ -251,19 +268,33 @@ func writeCost(w io.Writer, rep meter.Report) error {
 	fmt.Fprintf(w, "Stack %s, %s to %s (UTC)\n\n", rep.Stack, rep.Since.Format("2006-01-02 15:04"), rep.Until.Format("2006-01-02 15:04"))
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	row := func(key string, t meter.Totals) {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.FallbackRequests(), t.HybridRequests,
+	// With --by session or day each group has its share of the GPU's time.
+	shares := hasGPUShares(rep)
+	row := func(key string, t meter.Totals, g *meter.GPU, total *float64) {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t", key, t.Requests, t.Failed, t.GPURequests, t.FallbackRequests(), t.HybridRequests,
 			t.PromptTokens, t.CompletionTokens, money(t.FrontierCostUSD))
+		if shares {
+			cost := money(&g.CostUSD)
+			if g.UnpricedHours > 0 {
+				cost = "unknown"
+			}
+			fmt.Fprintf(tw, "%.2f\t%s\t%s\t", g.Hours, cost, money(total))
+		}
+		fmt.Fprintln(tw)
 	}
 	label := "GROUP"
 	if rep.By != meter.ByNone {
 		label = strings.ToUpper(string(rep.By))
 	}
-	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tFALLBACK\tHYBRID\tPROMPT TOK\tCOMPLETION TOK\tFRONTIER COST\t\n", label)
-	for _, g := range rep.Groups {
-		row(g.Key, g.Totals)
+	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tFALLBACK\tHYBRID\tPROMPT TOK\tCOMPLETION TOK\tFRONTIER COST\t", label)
+	if shares {
+		fmt.Fprint(tw, "GPU HOURS\tGPU COST\tTOTAL\t")
 	}
-	row("total", rep.Total)
+	fmt.Fprintln(tw)
+	for _, g := range rep.Groups {
+		row(g.Key, g.Totals, g.GPU, g.TotalCostUSD)
+	}
+	row("total", rep.Total, &rep.GPU, rep.TotalCostUSD)
 	if err := tw.Flush(); err != nil {
 		return err
 	}
@@ -288,6 +319,10 @@ func writeCost(w io.Writer, rep meter.Report) error {
 	if h := rep.Prices.Hybrid; h != nil || rep.Total.HybridRequests > 0 {
 		writeHybridCost(w, rep)
 	}
+	if rep.IdleTail != nil && rep.IdleTail.Hours > 0 {
+		fmt.Fprintf(w, "Idle tail: %.2f h, %s of the GPU's time ran with no session active (mostly the idle timeout before it turned off); it is in no session's share.\n",
+			rep.IdleTail.Hours, money(&rep.IdleTail.CostUSD))
+	}
 	if rep.GPU.Hours == 0 {
 		fmt.Fprintln(w, "GPU: no instance time recorded.")
 	} else {
@@ -297,8 +332,20 @@ func writeCost(w io.Writer, rep meter.Report) error {
 		}
 		fmt.Fprintln(w)
 	}
-	_, err := fmt.Fprintf(w, "Total: %s\n", money(rep.TotalCostUSD))
-	return err
+	fmt.Fprintf(w, "Total: %s\n", money(rep.TotalCostUSD))
+	if f := rep.Fixed; f != nil {
+		fmt.Fprintln(w, fixedLine(*f))
+		fmt.Fprintf(w, "Total with fixed: %s\n", money(f.TotalWithFixedUSD))
+	}
+	for _, warn := range rep.Warnings {
+		fmt.Fprintf(w, "Warning: %s\n", warn)
+	}
+	return nil
+}
+
+// hasGPUShares reports whether the groups carry their share of the GPU's time.
+func hasGPUShares(rep meter.Report) bool {
+	return len(rep.Groups) > 0 && rep.Groups[0].GPU != nil
 }
 
 // writeHybridCost says what the plan agent's requests cost (Phase 10B),
@@ -360,6 +407,9 @@ func writeFrontierOnlyCost(w io.Writer, rep meter.Report) error {
 	default:
 		fmt.Fprintf(w, "Model: %s on Bedrock at %s in and %s out per 1M tokens.\n", p.Fallback, money(&p.InPer1M), money(&p.OutPer1M))
 	}
-	_, err := fmt.Fprintf(w, "Total: %s\n", money(rep.Total.FrontierCostUSD))
-	return err
+	fmt.Fprintf(w, "Total: %s\n", money(rep.Total.FrontierCostUSD))
+	for _, warn := range rep.Warnings {
+		fmt.Fprintf(w, "Warning: %s\n", warn)
+	}
+	return nil
 }

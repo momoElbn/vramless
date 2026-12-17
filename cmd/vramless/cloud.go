@@ -242,7 +242,8 @@ const envAgentBinary = "VRAMLESS_AGENT_BINARY"
 
 // agentBinary reads the linux/amd64 vramless-agent that goes with this binary:
 // $VRAMLESS_AGENT_BINARY, else next to vramless (`make build` puts it in
-// bin/linux-amd64/).
+// bin/linux-amd64/, and a release archive unpacks it there; Homebrew links
+// vramless into its bin, so the link is followed first).
 func (e cloudEnv) agentBinary() (data []byte, path string, err error) {
 	var candidates []string
 	if p := e.getenv(envAgentBinary); p != "" {
@@ -251,6 +252,9 @@ func (e cloudEnv) agentBinary() (data []byte, path string, err error) {
 		exe, err := e.executable()
 		if err != nil {
 			return nil, "", fmt.Errorf("find the vramless binary: %w", err)
+		}
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
 		}
 		dir := filepath.Dir(exe)
 		candidates = []string{filepath.Join(dir, "linux-amd64", "vramless-agent"), filepath.Join(dir, "vramless-agent-linux-amd64")}

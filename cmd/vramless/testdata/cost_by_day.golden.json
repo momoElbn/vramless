@@ -37,7 +37,13 @@
       "hybrid_requests": 1,
       "hybrid_prompt_tokens": 200000,
       "hybrid_completion_tokens": 20000,
-      "hybrid_cost_usd": 0.48
+      "hybrid_cost_usd": 0.48,
+      "gpu": {
+        "hours": 2,
+        "cost_usd": 2.5,
+        "unpriced_hours": 0
+      },
+      "total_cost_usd": 4.98
     },
     {
       "key": "2026-12-15",
@@ -57,7 +63,13 @@
       "hybrid_requests": 0,
       "hybrid_prompt_tokens": 0,
       "hybrid_completion_tokens": 0,
-      "hybrid_cost_usd": 0
+      "hybrid_cost_usd": 0,
+      "gpu": {
+        "hours": 0,
+        "cost_usd": 0,
+        "unpriced_hours": 0
+      },
+      "total_cost_usd": 0
     }
   ],
   "total": {

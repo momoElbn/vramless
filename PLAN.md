@@ -996,33 +996,34 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Changes**
 - **Cost attribution:**
-  - GPU intervals are attributed to the overlapping sessions by request time share;
-  - the 15-minute idle tail is shown separately;
-  - fixed costs (S3 GB-month, public IPv4 hours, EBS while running) are shown as "fixed this month";
-  - a warning appears when catalog prices are older than 90 days.
-- `scripts/reconcile`: compares `vramless cost --by day` with Cost Explorer filtered by the `vramless:stack` tag.
+  - with `--by session`, each session has a share of the GPU's time: from its first request to the end of its last, time two sessions share is split equally, and a session that woke the GPU pays for the boot even when the fallback answered it meanwhile (`internal/meter/attribute.go`). `--by day` gives each UTC day the instances' running time on it. The `--json` report has `gpu`, `total_cost_usd` per group, and `idle_tail` for `--by session`;
+  - the time no session was active (mostly the idle timeout before the GPU turns off) is the **idle tail**, shown apart, in no session's share; the shares and the tail add up to the span's GPU time;
+  - **fixed costs** are shown apart: the root disk and the public IPv4 address for the hours the GPU ran, and the weights in the models bucket for the span (the bucket's size and the AWS Price List's prices, read when the credentials allow; `--json` has `fixed` with `total_with_fixed_usd`). `total_cost_usd` stays the tokens plus the Spot time, so the JSON of earlier versions keeps its meaning;
+  - a warning (`warnings` in the JSON) appears when the catalog's token prices are more than 90 days old.
+- `scripts/reconcile.sh`: compares `vramless cost --by day` (GPU hours at the recorded Spot prices, plus fixed costs) with Cost Explorer filtered by the `vramless:stack` cost allocation tag, for whole UTC days, and writes the comparison as JSON. Bedrock tokens carry no stack tag, so they are listed but not compared.
 - **Release:**
-  - GoReleaser config (macOS arm64/amd64, Linux amd64/arm64, checksums, SBOM, Homebrew tap);
-  - `release.yml` on tags;
+  - `.goreleaser.yaml`: macOS and Linux, arm64 and amd64, as tar.gz archives that each carry the linux/amd64 agent in `linux-amd64/` (the CLI finds it next to the binary it resolves to, so Homebrew's link works), `checksums.txt`, an SBOM per archive, and a Homebrew cask in the tap `momoElbn/homebrew-tap`: `brew install momoelbn/tap/vramless`. A bare `brew install vramless` needs Homebrew's core repository, which takes a project only once it is established (its notability rules ask for stars, forks and age) and builds from source; it is a later step, not part of v0.1. Windows is Phase 11C;
+  - `release.yml`: a tag `vX.Y.Z` runs `make lint test`, builds, publishes the GitHub release and updates the tap; a pull request that touches the release setup does the same build as a dry run (`scripts/check-release.sh` checks every archive, its agent, the checksums and that the CLI runs);
   - README quickstart;
-  - tag `v0.1.0`.
+  - tag `v0.1.0` (the person's step, with a token that can write the tap as the `HOMEBREW_TAP_TOKEN` secret).
 - **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
-  - **Pages:** Home; Product (the four modes: solo, team, hybrid, frontier only; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
+  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home; Product (the four modes: solo, team, hybrid, frontier only; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
   - **Look:** the ad video's. Colors sampled from `vramless-apple-v5f-draft-1080x1080.mp4`: near-white pages with a cool blue wash (`#f6fafb` to `#e7f0f7`), ink `#1a1b1f`, the accent blue of the app icon and the highlighted words (about `#1668ec`), and a near-black terminal (`#1a1a1c`). Large, tight headlines with one accent-colored phrase ("Then vramless up."), frosted white cards with soft shadows, generous space, scroll-linked reveals and the app icon and wordmark of the video. Motion stops under `prefers-reduced-motion`. The page must score at least 95 on Lighthouse's performance, accessibility, best-practices and SEO on desktop and mobile.
-  - **Screenshots:** enhanced versions of the CLI's real output: images of `up`, `init`, `status`, `cost` and `models`, rendered by a script in the repository (`scripts/site-screens`) from the commands' golden files, set in a dark terminal window with a soft shadow, in the page's colors. They are never edited by hand and show nothing the CLI doesn't print. A test fails when a screenshot's text differs from its golden file.
-  - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the page names the file next to each figure. The check that ties every number on the page to a result file comes in Phase 13; until then, each number carries a `data-source` attribute with its file, and a test reads them.
+  - **Screenshots:** the CLI's real output, set in a dark terminal window with a soft shadow in the page's colors: real HTML text, not images, so it is selectable and sharp. `site/build.mjs` fills each window from a golden file of the commands (`{{terminal <golden>|…}}`), and `site/check.mjs` fails when the text shown differs from its golden file. Only goldens without invented figures are used: the fixtures behind `cost`, `models` and the dev-tiny `init` and `up` have made-up numbers, so they stay off the site.
+  - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the page names the file next to each figure. The check that ties every number on the page to a result file comes in Phase 13; until then, each number carries a `data-source` attribute with its file, and `site/check.mjs` reads them (a figure that is derived from results, such as a difference, says so with `data-derived`). The prices the CLI prints inside its terminal windows come from the catalog and are the one exception.
+  - **Privacy and compliance** is the page that sells the product to a careful team, and says only what is true: where a prompt goes in each mode (the GPU in your account; Bedrock in your account, which doesn't store prompts, train on them or share them with model providers, and is in scope for SOC, ISO and CSA STAR and HIPAA eligible, each claim linked to AWS's documentation; OpenRouter or your own API leave your account), what Vramless never does (no telemetry, no prompt text in its usage database), how the GPU is locked down, and the honest limits: Vramless itself holds no certification, the default Bedrock model's US profile processes requests in US regions, so a strict Canadian residency means GPU only.
   - **Infrastructure (`deploy/terraform/site/`):** a private S3 bucket (encrypted, versioned, no public access, TLS only), a CloudFront distribution (HTTP/2 and 3, IPv6, `PriceClass_100`, managed caching policy), a response-headers policy with HSTS, a strict Content-Security-Policy (`'self'` only: fonts and scripts are self-hosted, so the page makes no third-party requests), `X-Content-Type-Options` and a referrer policy, an ACM certificate in us-east-1 for `vramless.com` and `www.vramless.com`, a Route 53 hosted zone with the A and AAAA records, a CloudFront Function that answers `www` with a 301 to the bare domain and rewrites `/about/` to `/about/index.html`, a real 404 page, and the GitHub OIDC deploy role that only the repository's `production` environment can assume and that can only write the bucket and invalidate this distribution. Every resource is tagged `vramless:site=true` and `vramless:version`, and not `vramless:stack` or `vramless:managed`: the stacks' tags mean "a GPU setup that bills until it is deleted", which `scripts/cloud-leaks.sh` lists, and the site is meant to stay up, so it has a tag of its own and `cloud-leaks` never lists it. A bootstrap stack makes the state bucket. The CLI never touches this stack and `vramless down` never deletes it.
   - **Deploy (`.github/workflows/site.yml`):** on a push to `main` that changes `site/**`: build (`site/` to `dist/`, stamping the commit in a `<meta name="build">` tag), static checks (links and anchors, size budgets, one `<h1>` per page, titles and descriptions, link previews pointing at real files, CSP-compatible resources), HTML validation, browser tests on desktop and mobile, then deploy the exact tested build to S3 (HTML cached for 5 minutes with revalidation, other files for a day), invalidate CloudFront and smoke-test the live site (it serves this commit and sends the security headers). Pull requests run everything but the deploy. Changes to `deploy/terraform/site/` run format, validate, tflint and checkov, and never apply.
   - **The person's steps** (nothing here is run by the CLI or by Claude without being asked): buy the domain; `terraform apply` the bootstrap and site stacks; set the registrar's nameservers to the zone's (the certificate can't validate before); set the repository variables the `github_variables_commands` output prints and create the `production` environment.
 
 **Done when**
-- [ ] Golden-file tests for cost attribution (overlapping sessions, idle tail, fallback-only session).
-- [ ] The release workflow builds all artefacts on a dry-run tag.
-- [ ] A test fails when the site's quickstart commands differ from the README's.
-- [ ] The site's static checks and browser tests pass on every page (desktop and mobile Chromium, served with the production CSP: no runtime error, no CSP violation, no third-party request), and every number on the site has a `data-source` that names a committed result file.
-- [ ] A test fails when a screenshot's text differs from its command's golden file.
-- [ ] `terraform validate`, tflint and checkov pass for `deploy/terraform/site/`, and a plan test shows a private bucket, the Origin Access Control, the security headers and the OIDC role limited to the `production` environment and the one bucket and distribution.
-- [ ] `site.yml` passes on a pull request without deploying, and deploys only from `main`.
+- [x] Golden-file tests for cost attribution (overlapping sessions, idle tail, fallback-only session).
+- [x] The release workflow builds all artefacts on a dry-run tag: `goreleaser release --snapshot` builds the four archives with their agent and checksums, and `scripts/check-release.sh` passes on them.
+- [x] A test fails when the site's quickstart commands differ from the README's.
+- [x] The site's static checks and browser tests pass on every page (desktop and mobile Chromium, served with the production CSP: no runtime error, no CSP violation, no third-party request), and every number on the site has a `data-source` that names a committed result file.
+- [x] A test fails when a screenshot's text differs from its command's golden file.
+- [ ] `terraform validate`, tflint and checkov pass for `deploy/terraform/site/`, and a plan test shows a private bucket, the Origin Access Control, the security headers and the OIDC role limited to the `production` environment and the one bucket and distribution. (`validate`, checkov and the plan test pass here; tflint runs in CI.)
+- [ ] `site.yml` passes on a pull request without deploying, and deploys only from `main`. (Checked when the pull request's CI runs.)
 
 **🟠 Live checks**
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
@@ -1056,6 +1057,31 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Needs:** a G Spot quota in the chosen US region.
 
 **Cost cap:** $10.
+
+---
+
+### Phase 11C — Windows
+
+**Goal:** `vramless init`, `up`, `down` and the gateway work on Windows 11, with a release archive and a Scoop or WinGet package.
+
+**Why it isn't in v0.1:** the CLI compiles for Windows, but the gateway runs as a launchd or systemd user service (`internal/service`), so `up` refuses on any other system, and nothing here has run on Windows. It is not shipped until it has.
+
+**Changes**
+- A Windows user service for the gateway (a Scheduled Task that starts at logon and restarts on failure), behind the same `service.Manager` interface, with `status`, `logs` and `down` using it.
+- File permissions, paths (`%USERPROFILE%\.vramless`, opencode's config location) and the Terraform download for Windows; the secrets files keep their owner-only access through an ACL.
+- GoReleaser builds windows/amd64 and arm64 as zip archives with the agent in `linux-amd64\`; `check-release.sh` checks them; a Scoop bucket.
+- The site's install page and README add the Windows commands, and the quickstart check covers them.
+
+**Done when**
+- [ ] Unit tests for the service manager's Windows commands against a fake, and path and permission tests that run on Windows in CI (`windows-latest`).
+- [ ] `go test ./...` passes on a Windows runner.
+
+**🟠 Live checks**
+- [ ] On a Windows 11 machine: install from the package, `vramless init`, `up`, one opencode request, `down`.
+
+**Needs:** a Windows 11 machine.
+
+**Cost cap:** $5.
 
 ---
 

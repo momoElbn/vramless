@@ -1,0 +1,134 @@
+---
+title: Privacy and compliance · Vramless
+description: Your prompts and code go to a GPU in your own AWS account, or to Amazon Bedrock in that account, which never trains on them. Vramless has no servers and no telemetry.
+path: /privacy/
+---
+<section class="hero wrap">
+  <p class="eyebrow">Privacy and compliance</p>
+  <h1>Your code stays<br><span class="blue">in your cloud.</span></h1>
+  <p class="lede">Vramless has no servers, no account and no telemetry. Your prompts go from your laptop to a GPU in <strong>your own AWS account</strong>, or to <strong>Amazon Bedrock</strong> in that same account, which doesn't train on them or share them with the model's maker.</p>
+  <div class="actions">
+    <a class="btn" href="/install/">Get started</a>
+    <a class="btn ghost" href="#compliance">See the compliance details</a>
+  </div>
+</section>
+
+<section class="wrap reveal" id="where">
+  <div class="section-head">
+    <h2>Where a prompt <span class="blue">goes.</span></h2>
+    <p>You choose the path in <code>vramless init</code>. The default keeps everything inside the AWS account you already use.</p>
+  </div>
+  <div class="diagram">
+    <svg viewBox="0 0 1000 420" role="img" aria-labelledby="flow-t flow-d">
+      <title id="flow-t">Where a prompt goes</title>
+      <desc id="flow-d">Your laptop's gateway sends prompts to your GPU in your AWS account, or to Amazon Bedrock in the same account. Only if you choose OpenRouter or your own API do they leave your AWS account.</desc>
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker>
+        <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9aa3b2"/></marker>
+      </defs>
+      <rect class="node" x="20" y="150" width="190" height="120" rx="20"/>
+      <text class="cap" x="40" y="180">YOUR LAPTOP</text>
+      <text class="t" x="40" y="210">opencode</text>
+      <text class="t" x="40" y="236">Vramless gateway</text>
+      <text class="sub" x="40" y="256">127.0.0.1 · no telemetry</text>
+
+      <rect class="acct" x="300" y="30" width="400" height="360" rx="26"/>
+      <text class="cap" x="324" y="62">YOUR AWS ACCOUNT</text>
+      <rect class="node" x="334" y="90" width="332" height="108" rx="18"/>
+      <text class="t" x="358" y="125">Your GPU</text>
+      <text class="sub" x="358" y="148">Qwen4 35B-A3B · EC2 Spot, off when idle</text>
+      <text class="sub" x="358" y="170">Prompts and code never leave the account</text>
+      <rect class="node" x="334" y="238" width="332" height="108" rx="18"/>
+      <text class="t" x="358" y="273">Amazon Bedrock</text>
+      <text class="sub" x="358" y="296">Frontier fallback and plan agent</text>
+      <text class="sub" x="358" y="318">Not trained on · not shared with the model's maker</text>
+
+      <rect class="outside" x="790" y="60" width="190" height="130" rx="20"/>
+      <text class="cap" x="810" y="92">OPTIONAL · OUTSIDE AWS</text>
+      <text class="t" x="810" y="124">OpenRouter</text>
+      <text class="sub" x="810" y="146">zero retention, no collection</text>
+      <rect class="outside" x="790" y="230" width="190" height="130" rx="20"/>
+      <text class="cap" x="810" y="262">OPTIONAL · OUTSIDE AWS</text>
+      <text class="t" x="810" y="294">Your own API</text>
+      <text class="sub" x="810" y="316">your provider's terms</text>
+
+      <path class="edge" d="M210 190 C 255 190 275 144 334 144"/>
+      <path class="edge" d="M210 230 C 255 230 275 292 334 292"/>
+      <path class="edge grey" d="M110 150 V 12 H 885 V 58" stroke-dasharray="7 6"/>
+      <path class="edge grey" d="M110 270 V 408 H 885 V 362" stroke-dasharray="7 6"/>
+    </svg>
+    <div class="legend">
+      <span><i></i>Always inside your AWS account</span>
+      <span><i class="g"></i>Only if you choose OpenRouter or your own API</span>
+    </div>
+  </div>
+</section>
+
+<section class="wrap reveal">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Setup</th><th>Leaves your AWS account?</th><th>Who handles the prompt</th><th>What they promise</th></tr></thead>
+      <tbody>
+        <tr><th>GPU only</th><td><strong class="yes">No</strong></td><td>Your GPU, in your account</td><td>Nothing is sent anywhere else. <code>--fallback off --hybrid off</code> guarantees it.</td></tr>
+        <tr><th>Frontier only, or fallback and hybrid, on Bedrock <span class="pill">Default</span></th><td><strong class="yes">No</strong>, it is your account's Bedrock</td><td>Amazon Bedrock, called from your account</td><td>AWS says Bedrock doesn't store or log prompts and completions, doesn't use them to train any model, and doesn't share them with model providers.<sup><a href="#src-bedrock">1</a></sup></td></tr>
+        <tr><th>OpenRouter</th><td><strong class="no">Yes</strong></td><td>OpenRouter and a provider it chooses</td><td>Every request asks for providers with zero data retention that don't collect data, and fails rather than go elsewhere.</td></tr>
+        <tr><th>Your own API</th><td><strong class="no">Yes</strong></td><td>The provider you name</td><td>Your provider's terms, in the place you state.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source">With some models, AWS keeps requests for a limited time to detect abuse, and doesn't share them; <code>vramless init</code> shows what applies to the model you pick and offers zero retention where the model allows it. OpenRouter also has an account setting, "ZDR endpoints only", that the API can't read; <code>init</code> links to it.</p>
+</section>
+
+<section class="wrap reveal">
+  <div class="section-head">
+    <h2>What Vramless <span class="blue">never</span> does.</h2>
+  </div>
+  <div class="grid g3">
+    <div class="card"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12a7 7 0 0 1 14 0"/><path d="M3 12h18"/><path d="M4 4l16 16"/></svg></div><h3>It has no servers.</h3><p>There is no Vramless cloud, no sign-up and no account. The CLI and the gateway run on your laptop and talk to your AWS account. Nothing passes through us.</p></div>
+    <div class="card"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><h3>It sends no telemetry.</h3><p>No analytics, no crash reports, no usage pings. Metrics stay on your laptop, in a local database of counts and times. It holds no prompt text.</p></div>
+    <div class="card"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div><h3>It keeps no keys in files.</h3><p>Your API key lives in AWS Systems Manager as a SecureString and in an environment variable. OpenRouter's and your own API's keys live in SSM only, never in a file, a log or opencode's config.</p></div>
+  </div>
+</section>
+
+<section class="wrap reveal">
+  <div class="section-head">
+    <h2>The GPU is <span class="blue">locked down.</span></h2>
+    <p>Each of these is in the Terraform the CLI applies. You can read it in the repository.</p>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h3>One door, and it's yours.</h3><ul><li>Port 443 is the only port open, and only to your own public address (a /32), which the CLI keeps up to date.</li><li>There is no SSH. The machine has no inbound path but that one.</li><li>The instance may only call out on 443.</li><li>The laptop pins the machine's TLS certificate by its fingerprint.</li></ul></div>
+    <div class="card"><h3>Hardened by default.</h3><ul><li>IMDSv2 is required, so a request forged inside the machine can't read its credentials.</li><li>The root volume is encrypted.</li><li>The weights bucket blocks all public access and encrypts what it stores.</li><li>IAM roles are scoped to resources tagged for your stack, and logs are kept for 7 days.</li></ul></div>
+    <div class="card"><h3>Gone when you say so.</h3><ul><li><code>vramless down</code> turns the GPU off at once, and it turns itself off after 15 minutes of idle.</li><li><code>vramless down --remove</code> deletes everything it created, including the keys.</li><li><code>--purge</code> deletes the weights bucket too.</li></ul></div>
+    <div class="card"><h3>Auditable.</h3><ul><li>The code is Apache-2.0 and public, Terraform included.</li><li>What the gateway sends, and where, is in <a href="https://github.com/momoElbn/vramless/blob/main/VRAMLESS.md">VRAMLESS.md</a>, section 6.</li><li>A frontier-only stack has no GPU at all: only an API key in SSM and the gateway on your laptop.</li></ul></div>
+  </div>
+</section>
+
+<section class="dark-band reveal" id="compliance">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Compliance</p>
+      <h2>Built from services you've <span class="blue">already approved.</span></h2>
+      <p>Vramless runs on Amazon EC2, S3, Systems Manager, CloudWatch and Amazon Bedrock, in your account, under your own AWS agreement. The programs that cover those services cover your Vramless stack's use of them.</p>
+    </div>
+    <div class="grid g3">
+      <div class="card"><h3>Amazon Bedrock</h3><p>AWS lists Bedrock in scope for SOC 1, 2 and 3 reports and for ISO 27001, 27017, 27018, 27701, 22301, 20000 and 9001, as CSA STAR Level 2, as HIPAA eligible, and usable in compliance with the GDPR.<sup><a href="#src-compliance">2</a></sup></p></div>
+      <div class="card"><h3>Your GPU's model</h3><p>It runs on an EC2 instance in your account. The prompt and the answer never leave that account, so no additional party handles your code.</p></div>
+      <div class="card"><h3>One region, yours</h3><p>A GPU stack runs in one region, <code>ca-central-1</code> in Canada today, and its prompts stay there. US regions are planned.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap prose narrow reveal">
+  <h2>What this does, and doesn't, mean.</h2>
+  <div class="callout"><strong>Vramless itself holds no certification.</strong> It is open source software that configures AWS services. The reports and attestations above belong to AWS and cover AWS's services; AWS Artifact has the current ones.</div>
+  <ul>
+    <li><strong>Residency.</strong> A GPU-only stack keeps prompts in its region, <code>ca-central-1</code> today. Bedrock models are called through inference profiles, which can process a request in several regions. The default model, Amazon Ergo 1.0, uses its US profile, so a request may be processed in <code>us-east-1</code>, <code>us-east-2</code>, <code>us-west-1</code> or <code>us-west-2</code>. <code>vramless init</code> and <code>up</code> name the regions for the model you pick. <code>routing: country</code> refuses any profile outside the stack's country, and none of the listed models has a Canada profile, so from Canada it turns frontier models off. If your data may not leave Canada, run GPU only.</li>
+    <li><strong>HIPAA, GDPR and your own rules.</strong> "HIPAA eligible" means you may use the service for protected health information under a business associate agreement with AWS. Whether your whole setup complies depends on your configuration and agreements, which are yours to review.</li>
+    <li><strong>Frontier models by OpenRouter or your own API</strong> leave your account, so the terms above are those provider's, not AWS's.</li>
+    <li><strong>The prompts opencode sends</strong> include the code and files it reads. They travel exactly as in the tables above, to the model you choose, and nowhere else.</li>
+  </ul>
+  <h2>Report a vulnerability.</h2>
+  <p>Open a private security advisory on <a href="https://github.com/momoElbn/vramless/security/advisories/new">GitHub</a>. Please don't post details in a public issue.</p>
+  <p class="source" id="src-bedrock">1. <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html">Data protection in Amazon Bedrock</a>, AWS documentation, and <a href="https://aws.amazon.com/bedrock/security-privacy-responsible-ai/">Amazon Bedrock security and privacy</a>.</p>
+  <p class="source" id="src-compliance">2. <a href="https://aws.amazon.com/bedrock/security-compliance/">Amazon Bedrock security and compliance</a> and <a href="https://aws.amazon.com/compliance/services-in-scope/">AWS services in scope by compliance program</a>. The list changes over time: check them, and AWS Artifact, before you rely on it.</p>
+</section>

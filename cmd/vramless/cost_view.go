@@ -37,9 +37,25 @@ func writeCostCompact(u *ui.UI, rep meter.Report) {
 			fmt.Sprintf("%s · %s on the GPU · %s from the fallback · %s from the plan agent%s",
 				thousands(t.Requests), thousands(t.GPURequests), thousands(t.FallbackRequests()), thousands(t.HybridRequests), failedNote(u, t.Failed)))
 	}
+	if rep.IdleTail != nil && rep.IdleTail.Hours > 0 {
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Idle tail")),
+			fmt.Sprintf("%.2f h · %s · GPU time with no session active, in none of the rows above", rep.IdleTail.Hours, usd(rep.IdleTail.CostUSD)))
+	}
 	u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Total")), u.Accent(u.Bold(totalLine(rep))))
 	if rep.GPU.UnpricedHours > 0 {
 		u.Linef("  %s %s", strings.Repeat(" ", 9), u.Dim(fmt.Sprintf("%.2f h of GPU time has no Spot price recorded, so it isn't in the total", rep.GPU.UnpricedHours)))
+	}
+	if f := rep.Fixed; f != nil {
+		floor := ""
+		if !f.Complete {
+			floor = " · a price couldn't be read, so a floor"
+		}
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Fixed")),
+			fmt.Sprintf("%s · disk %s, public IPv4 %s, %.1f GB of weights in S3 %s%s", usd(f.CostUSD), usd(f.DiskUSD), usd(f.IPv4USD), f.StorageGB, usd(f.StorageUSD), floor))
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "With fixed")), u.Bold(usdPtr(f.TotalWithFixedUSD)))
+	}
+	for _, w := range rep.Warnings {
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Warning")), w)
 	}
 	if rep.By == meter.ByNone {
 		u.Linef("")
@@ -140,6 +156,20 @@ func costTable(u *ui.UI, rep meter.Report) {
 	if rep.NoGPU {
 		head = []string{strings.ToUpper(string(rep.By)), "REQUESTS", "FAILED", "PROMPT TOK", "COMPLETION TOK", "COST"}
 	}
+	shares := hasGPUShares(rep) && !rep.NoGPU
+	if shares {
+		head = append(head, "GPU HOURS", "GPU COST", "TOTAL")
+	}
+	gpuCells := func(g *meter.GPU, total *float64) []string {
+		if !shares {
+			return nil
+		}
+		cost := usd(g.CostUSD)
+		if g.UnpricedHours > 0 {
+			cost = "unknown"
+		}
+		return []string{fmt.Sprintf("%.2f", g.Hours), cost, usdPtr(total)}
+	}
 	type row struct {
 		cells []string
 		total bool
@@ -153,9 +183,9 @@ func costTable(u *ui.UI, rep meter.Report) {
 	}
 	var rows []row
 	for _, g := range rep.Groups {
-		rows = append(rows, row{cells: cells(g.Key, g.Totals)})
+		rows = append(rows, row{cells: append(cells(g.Key, g.Totals), gpuCells(g.GPU, g.TotalCostUSD)...)})
 	}
-	rows = append(rows, row{cells: cells("total", rep.Total), total: true})
+	rows = append(rows, row{cells: append(cells("total", rep.Total), gpuCells(&rep.GPU, rep.TotalCostUSD)...), total: true})
 	width := make([]int, len(head))
 	for i, h := range head {
 		width[i] = utf8.RuneCountInString(h)
@@ -229,6 +259,9 @@ func writeFrontierOnlyCompact(u *ui.UI, rep meter.Report) {
 		total = "unknown · the model's price isn't known"
 	}
 	u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Total")), u.Accent(u.Bold(total)))
+	for _, w := range rep.Warnings {
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Warning")), w)
+	}
 	if rep.By == meter.ByNone {
 		u.Linef("")
 		u.Linef("  %s", u.Dim("--by model, session or day splits the requests · --json prints the report"))
