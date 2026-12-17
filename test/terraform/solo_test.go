@@ -147,6 +147,54 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
+	t.Run("an explicit Spot strategy", func(t *testing.T) {
+		// m7i and m6i are in every zone, where the module would choose
+		// capacity-optimized-prioritized: the profile's strategy wins.
+		p := m.plan(t, cpuVars(map[string]any{"spot_allocation_strategy": "price-capacity-optimized"}))
+		dist := at(t, p.one(t, "aws_autoscaling_group"), "mixed_instances_policy", 0, "instances_distribution", 0)
+		if got := at(t, dist, "spot_allocation_strategy"); got != "price-capacity-optimized" {
+			t.Errorf("spot_allocation_strategy = %v, want the profile's price-capacity-optimized", got)
+		}
+	})
+
+	t.Run("Strata on an L4, price-capacity-optimized", func(t *testing.T) {
+		types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}
+		p := m.plan(t, cpuVars(map[string]any{
+			"gpu_profile":              "budget-gpu",
+			"instance_types":           types,
+			"root_gb":                  120,
+			"spot_allocation_strategy": "price-capacity-optimized",
+			"engine":                   "strata",
+			"engine_image":             "ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:" + strings.Repeat("d", 64),
+			"engine_args":              []string{"FAMILY=qwen4-35b-a3b", "MODEL=UD-IQ4_XS", "CONTEXT=524288"},
+			"model_files":              []string{"UD-IQ4_XS/*-00001-of-00002.gguf", "UD-Q4_K_XL/*-00002-of-00002.gguf"},
+		}))
+		checkMixedZonesGroup(t, p, types)
+		script, files := userData(t, p)
+		checkBoot(t, script, files)
+		for _, want := range [][2]string{
+			{"/etc/vramless/boot.env", "VRAMLESS_ENGINE=strata"},
+			{"/etc/vramless/boot.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/boot.env", "VRAMLESS_ENGINE_KEY=/run/vramless/engine-key"},
+			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
+			{"/etc/vramless/agent.env", "VRAMLESS_ENGINE_KEY_FILE=/run/vramless/engine-key"},
+			{"/etc/vramless/engine.args", "FAMILY=qwen4-35b-a3b\nMODEL=UD-IQ4_XS\nCONTEXT=524288"},
+		} {
+			if !strings.Contains(files[want[0]], want[1]+"\n") {
+				t.Errorf("%s lacks %s", want[0], want[1])
+			}
+		}
+		if !strings.Contains(script, "mount -o noatime \"$store\" '/opt/vramless/models'") {
+			t.Error("user data doesn't mount the instance store for Strata's files")
+		}
+		engine := files["/usr/local/bin/vramless-engine"]
+		for _, want := range []string{"MODEL_PATH=/models/.strata-files", "API_KEY_FILE=/run/secrets/engine-key", "--env \"$a\""} {
+			if !strings.Contains(engine, want) {
+				t.Errorf("vramless-engine lacks %s for Strata", want)
+			}
+		}
+	})
+
 	t.Run("gpu with chaos and budget", func(t *testing.T) {
 		p := m.plan(t, cpuVars(map[string]any{
 			"stack":          "gpu",
@@ -236,6 +284,7 @@ func TestSoloPlan(t *testing.T) {
 			{"a branch as revision", "model_revision", "main"},
 			{"a line break in an argument", "engine_args", []string{"--a\nb"}},
 			{"an unknown engine", "engine", "tgi"},
+			{"an unknown Spot strategy", "spot_allocation_strategy", "cheapest"},
 			{"a comma in a file pattern", "model_files", []string{"a,b"}},
 			{"a quote in the agent URL", "agent_source", "https://example.com/'; true"},
 		} {

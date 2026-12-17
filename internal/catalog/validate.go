@@ -15,8 +15,10 @@ import (
 // Validate enforces the rules in PLAN.md, Contracts: Model catalog:
 //
 //   - a set revision is a commit SHA and a set image is pinned by digest;
-//   - the engine is vllm or llamacpp; a llamacpp model has files, and its
-//     args name one of them under /models with --model;
+//   - the engine is vllm, llamacpp or strata; a llamacpp model has files,
+//     and its args name one of them under /models with --model; a strata
+//     model has files, and its args are NAME=value settings that include
+//     MODEL and leave out the ones the instance sets (StrataReserved);
 //   - a model's context and max_output are set together, with max_output
 //     below context;
 //   - every gpu_profile exists;
@@ -47,6 +49,9 @@ func (c *Catalog) Validate(evalResults fs.FS) error {
 		}
 		if p.RootGB <= 0 {
 			add("gpu profile %q: root_gb must be positive", name)
+		}
+		if p.SpotAllocation != "" && !slices.Contains(SpotAllocations, p.SpotAllocation) {
+			add("gpu profile %q: spot_allocation %q: want one of %s", name, p.SpotAllocation, strings.Join(SpotAllocations, ", "))
 		}
 	}
 
@@ -120,8 +125,10 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	case EngineVLLM:
 	case EngineLlamaCpp:
 		errs = append(errs, m.validateLlamaCpp()...)
+	case EngineStrata:
+		errs = append(errs, m.validateStrata()...)
 	default:
-		add("engine %q: want vllm or llamacpp", m.Engine)
+		add("engine %q: want vllm, llamacpp or strata", m.Engine)
 	}
 	if m.MaxConcurrency < 1 {
 		add("max_concurrency must be at least 1")
@@ -187,6 +194,38 @@ func (m Model) validateLlamaCpp() []error {
 	}
 	return errs
 }
+
+// validateStrata checks what Strata's image needs: the files to copy to the
+// instance, and its settings as NAME=value, MODEL among them.
+func (m Model) validateStrata() []error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("model %q: "+format, append([]any{m.ID}, args...)...))
+	}
+	if len(m.Files) == 0 {
+		add("engine strata needs files: the patterns of the files to copy")
+	}
+	seen := map[string]bool{}
+	for _, a := range m.Args {
+		name, _, ok := strings.Cut(a, "=")
+		switch {
+		case !ok || !settingRE.MatchString(name):
+			add("args: %q is not a NAME=value setting of Strata's image", a)
+		case slices.Contains(StrataReserved, name):
+			add("args: %s is set on the instance", name)
+		case seen[name]:
+			add("args: %s is set twice", name)
+		}
+		seen[name] = true
+	}
+	if _, ok := m.Setting("MODEL"); !ok {
+		add("engine strata needs MODEL=<build> in args")
+	}
+	return errs
+}
+
+// settingRE is the name of an environment variable.
+var settingRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 func (f Fallback) validate(name string) []error {
 	var errs []error

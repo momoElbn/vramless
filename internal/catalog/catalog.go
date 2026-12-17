@@ -83,11 +83,19 @@ type Engine string
 const (
 	EngineVLLM     Engine = "vllm"     // reads the weights from S3
 	EngineLlamaCpp Engine = "llamacpp" // llama.cpp's server, reading GGUF files from the instance's disk
+	EngineStrata   Engine = "strata"   // Strata's container, reading its files from the instance's disk
 )
 
 // LlamaCppModels is where a llama.cpp model's files are inside its
 // container: the instance's copy of them, mounted read-only.
 const LlamaCppModels = "/models"
+
+// StrataContext is the Strata image's setting for the context it serves.
+const StrataContext = "CONTEXT"
+
+// StrataReserved are the Strata image's settings that Vramless sets on the
+// instance: the folder of the files, the port and the engine's key.
+var StrataReserved = []string{"MODEL_PATH", "PORT", "API_KEY", "API_KEY_FILE"}
 
 // FallbackOff means "no fallback" wherever a fallback name is expected.
 const FallbackOff = "off"
@@ -114,11 +122,13 @@ type Model struct {
 	// Args are the engine's arguments. The CLI adds the model's location
 	// and name for vLLM, and the name for llama.cpp, whose args name the
 	// model file under /models; --host and --port are added on the
-	// instance.
+	// instance. Strata's image takes its settings from the environment, so
+	// a Strata model's args are NAME=value settings (MODEL, FAMILY, CONTEXT,
+	// ...); the instance adds MODEL_PATH, PORT and the key.
 	Args []string `yaml:"args,omitempty"`
 	// Files are the patterns (path.Match, on the repository's paths) of the
-	// files to mirror; none means all of them. A llama.cpp model needs them:
-	// a GGUF repository holds every quantization.
+	// files to mirror; none means all of them. A llama.cpp or Strata model
+	// needs them: a GGUF repository holds every quantization.
 	Files          []string `yaml:"files,omitempty"`
 	MaxConcurrency int      `yaml:"max_concurrency"`
 	Fallback       string   `yaml:"fallback,omitempty"`
@@ -146,18 +156,42 @@ func (m Model) EngineName() Engine {
 
 // EngineTitle is the engine's name as people know it.
 func (m Model) EngineTitle() string {
-	if m.EngineName() == EngineLlamaCpp {
+	switch m.EngineName() {
+	case EngineLlamaCpp:
 		return "llama.cpp"
+	case EngineStrata:
+		return "Strata"
 	}
 	return "vLLM"
 }
 
-// ContextArg is the engine's argument that sets the context it serves.
+// LocalFiles reports whether the engine reads the model's files from the
+// instance's disk, where the agent copies them, rather than from S3.
+func (m Model) LocalFiles() bool {
+	e := m.EngineName()
+	return e == EngineLlamaCpp || e == EngineStrata
+}
+
+// ContextArg is the engine's argument that sets the context it serves:
+// a setting, for Strata.
 func (m Model) ContextArg() string {
-	if m.EngineName() == EngineLlamaCpp {
+	switch m.EngineName() {
+	case EngineLlamaCpp:
 		return "--ctx-size"
+	case EngineStrata:
+		return StrataContext
 	}
 	return "--max-model-len"
+}
+
+// Setting returns the value of a Strata model's NAME=value setting.
+func (m Model) Setting(name string) (string, bool) {
+	for _, a := range m.Args {
+		if v, ok := strings.CutPrefix(a, name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // MaxOutputFor is the most one answer may take from a context: a quarter of
@@ -169,7 +203,14 @@ func MaxOutputFor(context int) int { return min(context/4, 32768) }
 func (m Model) WithContext(context int) Model {
 	arg, value := m.ContextArg(), strconv.Itoa(context)
 	args := slices.Clone(m.Args)
-	if i := slices.Index(args, arg); i >= 0 && i+1 < len(args) {
+	if m.EngineName() == EngineStrata {
+		set := arg + "=" + value
+		if i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, arg+"=") }); i >= 0 {
+			args[i] = set
+		} else {
+			args = append(args, set)
+		}
+	} else if i := slices.Index(args, arg); i >= 0 && i+1 < len(args) {
 		args[i+1] = value
 	} else {
 		args = append(args, arg, value)
@@ -387,7 +428,15 @@ func (c *Catalog) HasProfile(g Geo) []string {
 type GPUProfile struct {
 	InstanceTypes []string `yaml:"instance_types"`
 	RootGB        int      `yaml:"root_gb"`
+	// SpotAllocation is the Auto Scaling group's Spot allocation strategy.
+	// Empty: the module chooses (capacity-optimized-prioritized, in the
+	// profile's order, when every type is offered in every zone, else
+	// price-capacity-optimized).
+	SpotAllocation string `yaml:"spot_allocation,omitempty"`
 }
+
+// SpotAllocations are the strategies a profile may name.
+var SpotAllocations = []string{"price-capacity-optimized", "capacity-optimized", "capacity-optimized-prioritized", "lowest-price"}
 
 // Parse decodes a catalog and fills its defaults: status candidate and
 // max_concurrency 1. Unknown keys are errors. Call Validate next.

@@ -248,7 +248,8 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 	m := d.model
 	// The engine's arguments, but --host and --port. vLLM is told where the
 	// weights are and the names it answers to; llama.cpp only the names, as
-	// its args name the model's file.
+	// its args name the model's file. Strata's are its image's settings,
+	// and it answers to any name.
 	names := []string{servedName(m)}
 	if servedName(m) != m.ID {
 		names = append(names, m.ID)
@@ -257,6 +258,7 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 	switch m.EngineName() {
 	case catalog.EngineLlamaCpp:
 		args = []string{"--alias", strings.Join(names, ",")}
+	case catalog.EngineStrata:
 	default:
 		args = append([]string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/", "--served-model-name"}, names...)
 	}
@@ -267,6 +269,7 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		GPUProfile:      m.GPUProfile,
 		InstanceTypes:   d.profile.InstanceTypes,
 		RootGB:          d.profile.RootGB,
+		SpotAllocation:  d.profile.SpotAllocation,
 		ModelRepo:       m.HFRepo,
 		ModelRevision:   m.Revision,
 		ServedName:      servedName(m),
@@ -624,7 +627,7 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 // before anything is applied: on its smaller GPU a longer context is slower,
 // so the context is chosen from a measurement (scripts/check-budget-model.sh).
 func budgetContext(u *ui.UI, d deployment) {
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on one L4 GPU (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Notef("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return
@@ -1024,7 +1027,7 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 	instance := u.Step(say("Starting the instance", "\nWaking the instance. The first start takes longest: the image and the weights are downloaded."))
 	var model *ui.Step // once the agent answers
 	engine, weights := d.model.EngineTitle(), "weights in S3"
-	if d.model.EngineName() == catalog.EngineLlamaCpp {
+	if d.model.LocalFiles() {
 		weights = "model on the instance's disk"
 	}
 

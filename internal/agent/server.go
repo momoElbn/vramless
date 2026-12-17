@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/momoElbn/vramless/internal/auth"
@@ -51,8 +53,10 @@ func (a *Agent) handler(clientAuth *auth.Solo, vllm *url.URL) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(vllm)
-			// vLLM runs without a key, on loopback: the key stops here.
+			// The engine runs on loopback: the client's key stops here, and
+			// the engine's own, if it takes one, goes instead.
 			pr.Out.Header.Del("Authorization")
+			a.engineAuth(pr.Out)
 		},
 		Transport:     a.transport,
 		FlushInterval: -1, // every event leaves as soon as it arrives
@@ -146,6 +150,10 @@ func (a *Agent) getVLLM(ctx context.Context, path string) (io.ReadCloser, error)
 	if err != nil {
 		return nil, err
 	}
+	// Strata's /metrics is JSON unless Prometheus' text is asked for; vLLM
+	// and llama.cpp send the text anyway.
+	req.Header.Set("Accept", "text/plain; version=0.0.4")
+	a.engineAuth(req)
 	resp, err := a.transport.RoundTrip(req)
 	if err != nil {
 		return nil, err
@@ -155,6 +163,22 @@ func (a *Agent) getVLLM(ctx context.Context, path string) (io.ReadCloser, error)
 		return nil, errors.New("vLLM answered " + resp.Status)
 	}
 	return resp.Body, nil
+}
+
+// engineAuth adds the engine's key to a request for it, when it takes one.
+// The file is read each time: the engine's script makes it once the agent
+// runs, and it is small.
+func (a *Agent) engineAuth(r *http.Request) {
+	if a.cfg.EngineKeyFile == "" {
+		return
+	}
+	key, err := os.ReadFile(a.cfg.EngineKeyFile)
+	if err != nil {
+		return // not made yet: the engine isn't started either
+	}
+	if k := strings.TrimSpace(string(key)); k != "" {
+		r.Header.Set("Authorization", "Bearer "+k)
+	}
 }
 
 // writeError sends an OpenAI error JSON.

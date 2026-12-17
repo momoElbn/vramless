@@ -1,5 +1,5 @@
 [Unit]
-Description=The model's engine (vLLM or llama.cpp) for Vramless
+Description=The model's engine (vLLM, llama.cpp or Strata) for Vramless
 After=docker.service vramless-agent.service
 Requires=docker.service
 

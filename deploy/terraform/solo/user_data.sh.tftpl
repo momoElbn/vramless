@@ -33,7 +33,7 @@ echo '${content}' | base64 --decode >'${path}'
 chmod 0755 /usr/local/bin/vramless-engine
 %{ if model_dir != "" ~}
 
-# llama.cpp reads the model from this instance's disk: the NVMe instance store
+# llama.cpp and Strata read the model from this instance's disk: the NVMe instance store
 # when there is one (it is wiped when the instance stops, which suits a copy),
 # else the root volume. Some GPU AMIs mount the store themselves.
 install -d -m 0755 '${model_dir}'

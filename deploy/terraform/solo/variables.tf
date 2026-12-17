@@ -75,6 +75,17 @@ variable "root_gb" {
   }
 }
 
+variable "spot_allocation_strategy" {
+  description = "The group's Spot allocation strategy. Empty: capacity-optimized-prioritized (in the profile's order) when every type is offered in every zone, else price-capacity-optimized."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "price-capacity-optimized", "capacity-optimized", "capacity-optimized-prioritized", "lowest-price"], var.spot_allocation_strategy)
+    error_message = "spot_allocation_strategy must be empty, price-capacity-optimized, capacity-optimized, capacity-optimized-prioritized or lowest-price."
+  }
+}
+
 variable "ami_ssm_parameters" {
   description = "Public SSM parameters that hold the latest AMI ID. Both are Amazon Linux 2023 with root device /dev/xvda."
   type        = object({ cpu = string, gpu = string })
@@ -117,13 +128,13 @@ variable "served_name" {
 }
 
 variable "engine" {
-  description = "The model's engine: vllm (reads the weights from S3) or llamacpp (reads them from the instance's disk)."
+  description = "The model's engine: vllm (reads the weights from S3), llamacpp or strata (both read them from the instance's disk)."
   type        = string
   default     = "vllm"
 
   validation {
-    condition     = contains(["vllm", "llamacpp"], var.engine)
-    error_message = "engine must be vllm or llamacpp."
+    condition     = contains(["vllm", "llamacpp", "strata"], var.engine)
+    error_message = "engine must be vllm, llamacpp or strata."
   }
 }
 

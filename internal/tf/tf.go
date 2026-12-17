@@ -50,6 +50,7 @@ type Vars struct {
 	GPUProfile      string   `json:"gpu_profile"`
 	InstanceTypes   []string `json:"instance_types"`
 	RootGB          int      `json:"root_gb"`
+	SpotAllocation  string   `json:"spot_allocation_strategy,omitempty"` // empty: the module chooses
 	ModelRepo       string   `json:"model_repo"`
 	ModelRevision   string   `json:"model_revision"`
 	ServedName      string   `json:"served_name"`

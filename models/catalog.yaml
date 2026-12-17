@@ -32,45 +32,38 @@ models:
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
-    # Unsloth's 4-bit GGUF, served by llama.cpp (Phase 9B, D18). vLLM keeps
-    # every weight on the GPU, and on an L4 the 4-bit builds of Qwen4 leave no
-    # room for the cache; llama.cpp keeps the experts that don't fit in host
-    # RAM and reads the n-gram table from disk.
+    # Unsloth's UD-IQ4_XS GGUF, served by Strata (Phase 9B, D18, D24). On an
+    # L4 llama.cpp keeps the experts that don't fit in RAM and computes them
+    # on the CPU; Strata runs this build from the GGUF files with every
+    # expert on the GPU, the n-gram table read from disk, and Qwen4's MTP
+    # layer as its drafter.
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
-    engine: llamacpp
-    # llama.cpp's CUDA 12 server image, build b13326 (0da2b846, 2026-12-15),
-    # which has Qwen4 (ggml-org/llama.cpp#33626).
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:975f38f9d9eebbd53c0c0eeb76f9c1589683ac2bc659173836c79fcd0c5b0f10
-    # The model (part 1, 23.0 GiB) and its IQ4_NL n-gram table (part 2,
-    # 10.7 GiB). MTP is in every quantization: no draft model to copy.
-    files: ["UD-Q4_K_XL/*"]
-    # Unsloth's llama-server command for UD-Q4_K_XL (unsloth.ai/docs/models/qwen4,
-    # 2026-12-08), for one session:
-    # - --load-mode mmap --lazy-mode on: the n-gram table stays on disk and its
-    #   rows are read when needed. Unsloth also sets -ot per_layer_token_embd=CPU,
-    #   left out: llama.cpp's --fit refuses any tensor override ("tensor_buft_overrides
-    #   already set by user, abort") and then puts every weight on the GPU, which
-    #   runs out of memory on an L4 (live, 2026-12-17). llama.cpp keeps the table,
-    #   an input layer, on the CPU by itself;
-    # - --spec-type draft-mtp --spec-draft-n-max 2: MTP drafting at the depth
-    #   Unsloth found fastest;
-    # - the sampling Qwen recommends for thinking mode;
-    # - --fit on: llama.cpp puts on the GPU what fits and keeps the other
-    #   experts in RAM for the CPU (its default, written out);
-    # - an 8-bit KV cache, --parallel 1 (max_concurrency), --metrics for the
-    #   agent's /agent/metrics, and no web page.
-    # --ctx-size is left to the context sweep (scripts/check-budget-model.sh);
-    # until then llama.cpp chooses it.
-    args: [--model, /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf,
-           --jinja, --parallel, "1", --fit, "on", --flash-attn, "on",
-           --cache-type-k, q8_0, --cache-type-v, q8_0,
-           --load-mode, mmap, --lazy-mode, "on",
-           --spec-type, draft-mtp, --spec-draft-n-max, "2",
-           --temp, "1.0", --top-p, "0.95", --top-k, "20", --min-p, "0.0",
-           --metrics, --no-webui]
+    engine: strata
+    # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU
+    # AMI's driver is newer than the 575 it needs.
+    image: ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e
+    # The files Strata's UD-IQ4_XS build reads, under the names it looks for
+    # (byte for byte those Strata pins at Unsloth's 252c8a4e): the model
+    # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB, the same bytes in every
+    # quantization; Strata names it after UD-Q4_K_XL's) and the MTP layer
+    # (1.9 GiB) its drafter is made from.
+    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
+            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf]
+    # Strata's image reads its settings from the environment
+    # (docs/DOCKER.md in Strata's repository):
+    # - FAMILY, MODEL: the build;
+    # - PARALLEL=1 (max_concurrency), an 8-bit KV cache;
+    # - DRAFTING=mtp: Qwen4's MTP layer drafts;
+    # - VISION=off: no picture reader; TUNE=skip: no 20-minute tuning on each
+    #   new instance.
+    # CONTEXT is left to the context sweep; until then Strata chooses the
+    # largest that fits.
+    args: [FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+           DRAFTING=mtp, VISION=off, TUNE=skip]
     max_concurrency: 1
 
   - id: dev-tiny
@@ -204,11 +197,14 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  # One small GPU: an L4 (g6, gr6) or a T4 (g4dn, 16 GB). llama.cpp computes
-  # on the CPU the experts the GPU can't hold. Each has an NVMe instance store
-  # for the model's files. Not every zone has every type (gr6 and g4dn aren't
-  # in ca-central-1d), so the order isn't a priority: each zone launches what
-  # it has, cheapest first among those with Spot capacity. Four types in three
-  # zones give more chances when Spot GPUs are scarce.
-  budget-gpu:     { instance_types: [g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge], root_gb: 120 }
+  # One L4 (24 GB) with more or less CPU and RAM: g6.2xlarge (8 vCPUs, 32 GiB),
+  # g6.4xlarge (16, 64 GiB), gr6.4xlarge (16, 128 GiB), g6.8xlarge (32, 128
+  # GiB). One GPU for every type, so speeds measured on one hold for the
+  # others while the model fits the GPU. Each has an NVMe instance store for
+  # the model's files. The order isn't a priority: price-capacity-optimized
+  # launches the cheapest type with Spot capacity in each zone (gr6 isn't in
+  # ca-central-1d). The T4 (g4dn, 16 GB) is left out: the model doesn't fit
+  # it, and on it llama.cpp ran at about half the L4's speed
+  # (bench/results/budget-context-2026-12-17.json).
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

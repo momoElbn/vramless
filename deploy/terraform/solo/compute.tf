@@ -25,10 +25,15 @@ locals {
     # instance to copy them (llama.cpp reads local files).
     VRAMLESS_MODEL_FILES = join(",", var.model_files)
     VRAMLESS_MODEL_DIR   = local.model_dir
+    # Optional: the file of the key the engine asks for (Strata serves
+    # nothing without one); vramless-engine makes it.
+    VRAMLESS_ENGINE_KEY_FILE = local.engine_key_file
   }
 
-  # llama.cpp reads the model from the instance's disk; vLLM streams it from S3.
-  model_dir = var.engine == "llamacpp" ? "/opt/vramless/models" : ""
+  # llama.cpp and Strata read the model from the instance's disk; vLLM
+  # streams it from S3.
+  model_dir       = contains(["llamacpp", "strata"], var.engine) ? "/opt/vramless/models" : ""
+  engine_key_file = var.engine == "strata" ? "/run/vramless/engine-key" : ""
 
   # /etc/vramless/boot.env, for the scripts and units below.
   boot_env = {
@@ -39,6 +44,7 @@ locals {
     VRAMLESS_ENGINE       = var.engine
     VRAMLESS_ENGINE_IMAGE = var.engine_image
     VRAMLESS_MODEL_DIR    = local.model_dir
+    VRAMLESS_ENGINE_KEY   = local.engine_key_file
   }
 
   # Files the boot script writes. Base64 keeps every value out of the script's
@@ -130,7 +136,7 @@ resource "aws_autoscaling_group" "gpu" {
       on_demand_base_capacity                  = 0
       on_demand_percentage_above_base_capacity = 0
       on_demand_allocation_strategy            = local.types_share_zones ? "prioritized" : "lowest-price"
-      spot_allocation_strategy                 = local.types_share_zones ? "capacity-optimized-prioritized" : "price-capacity-optimized"
+      spot_allocation_strategy                 = var.spot_allocation_strategy != "" ? var.spot_allocation_strategy : local.types_share_zones ? "capacity-optimized-prioritized" : "price-capacity-optimized"
     }
 
     launch_template {

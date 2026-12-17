@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -315,4 +317,41 @@ func TestUnhealthyVLLM(t *testing.T) {
 	// It was ready once, so the idle timer still turns the instance off.
 	a.clock.Advance(a.cfg.IdleTimeout)
 	eventually(t, "the scale-down", func() bool { return a.asg.count() == 1 })
+}
+
+// Strata serves nothing without a key and answers /health before its model is
+// loaded: the agent sends the engine's key, made on the instance, and waits
+// for "loaded": true.
+func TestEngineWithAKey(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "engine-key")
+	if err := os.WriteFile(keyFile, []byte("engine-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := startAgent(t, func(a *testAgent) {
+		a.cfg.EngineKeyFile = keyFile
+		a.vllm.health = `{"status":"ok","loaded":false,"service":"strata"}`
+	})
+	time.Sleep(50 * time.Millisecond) // many health checks
+	if st := a.health().State; st == Ready {
+		t.Fatal("ready before the engine's model is loaded")
+	}
+	a.vllm.mu.Lock()
+	a.vllm.health = `{"status":"ok","loaded":true,"service":"strata"}`
+	a.vllm.mu.Unlock()
+	a.ready()
+
+	readAll(t, openStream(t, a))
+	if _, _, body := a.request(http.MethodGet, "/agent/metrics", testKey); !strings.Contains(body, "vllm:num_requests_running 0") {
+		t.Errorf("metrics lack the engine's:\n%s", body)
+	}
+	a.vllm.mu.Lock()
+	defer a.vllm.mu.Unlock()
+	for _, h := range a.vllm.auth {
+		if h != "Bearer engine-secret" {
+			t.Fatalf("the engine was sent the Authorization header %q, want its own key", h)
+		}
+	}
+	if !strings.Contains(a.vllm.accept, "text/plain") {
+		t.Errorf("/metrics was asked for with Accept %q: Strata answers JSON unless text/plain is asked for", a.vllm.accept)
+	}
 }

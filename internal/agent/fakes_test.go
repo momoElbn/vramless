@@ -401,6 +401,8 @@ type fakeVLLM struct {
 	healthy bool
 	hold    chan struct{}
 	auth    []string // Authorization headers received
+	health  string   // /health's body, as Strata's says whether its model is loaded
+	accept  string   // the Accept header of the last /metrics request
 }
 
 const (
@@ -410,14 +412,18 @@ const (
 
 func (v *fakeVLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	v.mu.Lock()
-	healthy, hold := v.healthy, v.hold
+	healthy, hold, health := v.healthy, v.hold, v.health
 	v.auth = append(v.auth, r.Header.Get("Authorization"))
+	if r.URL.Path == "/metrics" {
+		v.accept = r.Header.Get("Accept")
+	}
 	v.mu.Unlock()
 	switch r.URL.Path {
 	case "/health":
 		if !healthy {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
+		_, _ = io.WriteString(w, health)
 	case "/metrics":
 		_, _ = io.WriteString(w, "vllm:num_requests_running 0\n")
 	case "/v1/models":

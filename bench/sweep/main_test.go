@@ -175,7 +175,7 @@ func TestWriteContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(cat)
-	if !strings.Contains(string(after), "context: 262144   # measured: "+filepath.ToSlash(result)) || !strings.Contains(string(after), `args: [--ctx-size, "262144", --model`) {
+	if !strings.Contains(string(after), "context: 262144   # measured: "+filepath.ToSlash(result)) || !strings.Contains(string(after), `args: [CONTEXT=262144, FAMILY=qwen4-35b-a3b`) {
 		t.Errorf("the catalog:\n%s", after)
 	}
 }
