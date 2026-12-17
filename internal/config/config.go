@@ -66,6 +66,16 @@ const (
 	ProviderOpenRouter Provider = "openrouter" // one key for many models, billed by OpenRouter
 )
 
+// GPUMode says whether a stack has a GPU of its own.
+type GPUMode string
+
+// GPU modes. An empty value is GPUOn, so that a stack with a GPU keeps its
+// config file as it was.
+const (
+	GPUOn  GPUMode = "on"
+	GPUOff GPUMode = "off" // the fourth mode: frontier models only (Phase 10D)
+)
+
 // HybridOff turns hybrid mode off.
 const HybridOff = "off"
 
@@ -98,8 +108,12 @@ type API struct {
 
 // Stack is one deployment: a region, a model and how the gateway treats it.
 type Stack struct {
-	Region      string     `yaml:"region"`
-	Mode        Mode       `yaml:"mode"`
+	Region string `yaml:"region"`
+	Mode   Mode   `yaml:"mode"`
+	// GPU is "off" for a stack with no GPU: its frontier model, the
+	// fallback's name, answers everything, and nothing but the gateway and
+	// the API key is made (D24). Empty or "on" is a stack with a GPU.
+	GPU         GPUMode    `yaml:"gpu,omitempty"`
 	Model       string     `yaml:"model"`
 	IdleTimeout Duration   `yaml:"idle_timeout"`
 	MaxUptime   Duration   `yaml:"max_uptime"`
@@ -121,6 +135,9 @@ type Stack struct {
 	Telemetry  Telemetry       `yaml:"telemetry"`
 	SessionGap Duration        `yaml:"session_gap"`
 }
+
+// NoGPU reports a frontier-only stack (gpu: off).
+func (s Stack) NoGPU() bool { return s.GPU == GPUOff }
 
 // Gateway configures the local OpenAI-compatible gateway.
 type Gateway struct {
@@ -321,6 +338,9 @@ func (s Stack) Validate() error {
 	if !slices.Contains([]Mode{ModeSolo, ModeTeam}, s.Mode) {
 		errs = append(errs, fmt.Errorf("mode %q: want solo or team", s.Mode))
 	}
+	if !slices.Contains([]GPUMode{"", GPUOn, GPUOff}, s.GPU) {
+		errs = append(errs, fmt.Errorf("gpu %q: want on or off", s.GPU))
+	}
 	if !nameRE.MatchString(s.Model) {
 		errs = append(errs, fmt.Errorf("model %q is not a catalog model ID", s.Model))
 	}
@@ -364,6 +384,15 @@ func (s Stack) Validate() error {
 	}
 	if s.ColdPolicy == ColdFallback && s.Fallback == FallbackOff {
 		errs = append(errs, errors.New("cold_policy fallback needs a fallback; set fallback to a catalog fallback, or cold_policy to wait or error"))
+	}
+	if s.NoGPU() {
+		// Nothing to fall back from, and nothing to plan apart from.
+		if s.Fallback == FallbackOff {
+			errs = append(errs, errors.New("gpu off: the fallback names the frontier model that answers everything, so it can't be off"))
+		}
+		if s.Hybrid != HybridOff {
+			errs = append(errs, errors.New("gpu off: hybrid mode splits work between a GPU and a frontier model; with no GPU, set hybrid to off"))
+		}
 	}
 	if err := validateListen(s.Gateway.Listen); err != nil {
 		errs = append(errs, err)

@@ -155,6 +155,7 @@ stacks:
     region: ca-central-1
     mode: solo                  # solo | team (shared ASG GPU)
     model: qwen4-35b
+    gpu: on                     # on | off (Phase 10D): off serves the fallback's frontier model only, with no GPU; omitted means on
     idle_timeout: 15m
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
@@ -174,6 +175,7 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
+- Phase 10D adds `gpu: on|off` after `model` (D25). With `off`, the stack has no GPU, Terraform state or bucket; `fallback` is the frontier model that answers every request (it can't be `off`), `hybrid` must be `off`, and `model`, `idle_timeout`, `max_uptime`, `cold_policy` and `wait_timeout` are kept but unused. The gateway serves the model as `vramless/<fallback>`.
 - `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`ergo`, D23). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
 - Phase 10A adds `provider: bedrock` after `fallback`: `bedrock` (the default) or `openrouter`, where the catalog's frontier models are reached; `routing` applies to Bedrock only. It also adds `apis.<name>` at the top level, the person's own OpenAI-compatible endpoints: `base_url` (HTTPS), `model`, `location` (where the provider processes requests, as the person states it), `context` and `max_output`, and optional prices with a date. An API's name can't be a catalog name or `off`; `fallback` and `hybrid` may name it, whatever `provider` says.
 - Phase 10A also adds `backups` after `provider`: a list of the catalog's frontier models that answer, through Bedrock, when the fallback is busy (D22). It needs `provider: bedrock` and a catalog fallback; a backup can't be the fallback, `off`, or listed twice, and the stack's `routing` must reach it (`up` and `serve` refuse it otherwise). No key, or an empty list, means none: the fallback alone, retried for a short while. `init` writes the catalog's backups that the routing reaches (`backup: <rank>`, in that order; today `kimi-k2.5`, `glm-5` and `deepseek-v3.2`) into a new Bedrock stack; `--backups` names others or `off`. They are not in the example above, which is what a stack without `init` gets.
@@ -933,7 +935,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Remaining (issue #23)**
 - A Spot placement score before the first launch (`ec2:GetSpotPlacementScores` isn't in the AWS client interface yet) so that the question can come before the wait, not after it.
-- The 4th mode, frontier models only with no GPU: Phase 10D.
+- The 4th mode, frontier models only with no GPU: Phase 10D (built).
 
 **Done when**
 - [x] `Cards` tests: side by side, wrapped at 40 columns, boxes of one height, silent in a pipe, without UTF-8 and with `--verbose`.
@@ -951,9 +953,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 10D — A fourth mode: frontier models only, no GPU (proposed)
+### Phase 10D — A fourth mode: frontier models only, no GPU
 
-**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. This is a proposal for the person to accept or change before it is built; it needs a decision in VRAMLESS.md (D24) first.
+**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. The decision is D25 in VRAMLESS.md (D24 is the budget tier's engine).
 
 **The questions it settles**
 - **Name and flag.** The mode is `gpu: off` in the stack's config; `init --gpu off` and `up --gpu off` set it. The tier question gains a fourth option, "Frontier only · no GPU, billed per token", shown on the setup cards as `Frontier` with its model and price.
@@ -964,18 +966,24 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Why a phase and not a flag.** The Terraform module, the preflight, the quota checks and the wake path all assume a GPU. Each needs a "no GPU" branch with its own tests, and `up`'s state machine (create, wake, wait, open) shortens to (check, start gateway, open).
 
 **Changes**
-- `VRAMLESS.md`: D24 (the fourth mode and what it leaves out); the modes table lists it.
+- `VRAMLESS.md`: D25 (the fourth mode and what it leaves out); the modes list names it.
 - `internal/config`: `gpu: on|off` per stack, with the validation above; the contract in this file.
 - `up`, `init`, `down`, `status`, `cost`: the branches above, each with golden files.
 - `internal/router`: a `frontier-only` policy that never calls the waker.
 - Docs: README, the product page's modes.
 
+**As built**
+- Config: `gpu: on|off` (empty means on, so existing files are unchanged). With `off`, `fallback` names the frontier model and can't be `off`, and `hybrid` must be `off`; `Validate` says so.
+- `up --gpu off [--fallback <model>] [--provider …]`, `init --gpu off`, and the tier question's fourth answer ("Frontier only"). `init` checks the credentials only (no instance types or GPU quota) and skips the question about what a frontier model is for. `up --gpu on` takes a stack back to a GPU; `up --gpu off` refuses while a GPU instance is running (`vramless down` first) and leaves the GPU's setup in place.
+- `up` makes the API key, connects opencode with one model, `vramless/<fallback>`, and starts the gateway. `serve`, `down`, `status`, `cost`, `logs` and `opencode` each have a no-GPU branch: `down` stops the gateway ("no GPU to turn off"), `down --remove` deletes the keys, `status` shows Gateway, Model and Today, `cost` has one Model card, no GPU line and an exact total, `logs` has no instance log.
+- Router: with no GPU the pool of the frontier model is the only backend; nothing calls the waker, and a refusal that reaches the person names the model and the provider's error.
+
 **Done when**
-- [ ] D24 is in VRAMLESS.md and the person has accepted it.
-- [ ] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
-- [ ] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
-- [ ] Golden files: the setup cards, `status`, `cost` and `down` in this mode.
-- [ ] `make lint test` is green.
+- [x] D25 is in VRAMLESS.md (the person asked for the phase after reading the proposal).
+- [x] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
+- [x] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
+- [x] Golden files: `status`, `cost` (with and without `--by model`) and `down` in this mode; the setup cards are the Model card of `up`.
+- [x] `make lint test` is green.
 
 **🟠 Live checks**
 - [ ] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).

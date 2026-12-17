@@ -85,6 +85,7 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 				return err
 			}
 			rep := meter.Summarize(stackName, filter.Since, until, grouping, prices, reqs, ups)
+			rep.NoGPU = stack.NoGPU()
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
@@ -244,6 +245,9 @@ func bedrockPrices(name string, route catalog.Route) meter.Prices {
 }
 
 func writeCost(w io.Writer, rep meter.Report) error {
+	if rep.NoGPU {
+		return writeFrontierOnlyCost(w, rep)
+	}
 	fmt.Fprintf(w, "Stack %s, %s to %s (UTC)\n\n", rep.Stack, rep.Since.Format("2006-01-02 15:04"), rep.Until.Format("2006-01-02 15:04"))
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
@@ -323,4 +327,39 @@ func money(v *float64) string {
 		return "unknown"
 	}
 	return fmt.Sprintf("$%.4f", *v)
+}
+
+// writeFrontierOnlyCost is the plain `cost` of a stack with no GPU: the table
+// without the GPU's columns, the model's price, and the total.
+func writeFrontierOnlyCost(w io.Writer, rep meter.Report) error {
+	fmt.Fprintf(w, "Stack %s, %s to %s (UTC), no GPU\n\n", rep.Stack, rep.Since.Format("2006-01-02 15:04"), rep.Until.Format("2006-01-02 15:04"))
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
+	row := func(key string, t meter.Totals) {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.PromptTokens, t.CompletionTokens, money(t.FrontierCostUSD))
+	}
+	label := "GROUP"
+	if rep.By != meter.ByNone {
+		label = strings.ToUpper(string(rep.By))
+	}
+	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tPROMPT TOK\tCOMPLETION TOK\tCOST\t\n", label)
+	for _, g := range rep.Groups {
+		row(g.Key, g.Totals)
+	}
+	row("total", rep.Total)
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(w)
+	switch p := rep.Prices; {
+	case p.Profile == "your API":
+		fmt.Fprintln(w, "Model: Vramless doesn't know your API's prices, so token costs are unknown; your provider's bill has them.")
+	case !p.Known():
+		fmt.Fprintf(w, "Model: no price is known for %s, so token costs are unknown.\n", p.Fallback)
+	case p.Profile == "OpenRouter":
+		fmt.Fprintf(w, "Model: %s on OpenRouter at %s in and %s out per 1M tokens, the median of its zero-retention providers now (an estimate).\n", p.Fallback, money(&p.InPer1M), money(&p.OutPer1M))
+	default:
+		fmt.Fprintf(w, "Model: %s on Bedrock at %s in and %s out per 1M tokens.\n", p.Fallback, money(&p.InPer1M), money(&p.OutPer1M))
+	}
+	_, err := fmt.Fprintf(w, "Total: %s\n", money(rep.Total.FrontierCostUSD))
+	return err
 }

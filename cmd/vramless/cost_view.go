@@ -14,6 +14,10 @@ import (
 // total that says what is missing from it. The plain output is writeCost.
 func writeCostCompact(u *ui.UI, rep meter.Report) {
 	u.Header(rep.Stack, "cost", spanLabel(rep))
+	if rep.NoGPU {
+		writeFrontierOnlyCompact(u, rep)
+		return
+	}
 	cards := []ui.Card{gpuCostCard(u, rep)}
 	if p := rep.Prices; p.Fallback != "" {
 		cards = append(cards, ui.Card{Title: "Fallback", Lines: []string{p.Fallback, countAndCost(rep.Total.FallbackRequests(), fallbackCost(rep.Total)), priceLine(p)}})
@@ -133,11 +137,17 @@ func failedNote(u *ui.UI, n int) string {
 // costTable lays the groups out in right-aligned columns, with the total last.
 func costTable(u *ui.UI, rep meter.Report) {
 	head := []string{strings.ToUpper(string(rep.By)), "REQUESTS", "FAILED", "GPU", "FALLBACK", "PLAN", "PROMPT TOK", "COMPLETION TOK", "FRONTIER COST"}
+	if rep.NoGPU {
+		head = []string{strings.ToUpper(string(rep.By)), "REQUESTS", "FAILED", "PROMPT TOK", "COMPLETION TOK", "COST"}
+	}
 	type row struct {
 		cells []string
 		total bool
 	}
 	cells := func(key string, t meter.Totals) []string {
+		if rep.NoGPU {
+			return []string{key, thousands(t.Requests), thousands(t.Failed), thousands(t.PromptTokens), thousands(t.CompletionTokens), usdPtr(t.FrontierCostUSD)}
+		}
 		return []string{key, thousands(t.Requests), thousands(t.Failed), thousands(t.GPURequests), thousands(t.FallbackRequests()),
 			thousands(t.HybridRequests), thousands(t.PromptTokens), thousands(t.CompletionTokens), usdPtr(t.FrontierCostUSD)}
 	}
@@ -199,4 +209,29 @@ func usdPtr(v *float64) string {
 		return "unknown"
 	}
 	return usd(*v)
+}
+
+// writeFrontierOnlyCompact is the compact `cost` of a stack with no GPU: one
+// card for the model, the table of requests, and a total that is exact once
+// the model's price is known.
+func writeFrontierOnlyCompact(u *ui.UI, rep meter.Report) {
+	t := rep.Total
+	u.Cards(ui.Card{Title: "Model", Lines: []string{rep.Prices.Fallback, countAndCost(t.Requests, t.FrontierCostUSD), priceLine(rep.Prices)}})
+	u.Linef("")
+	if len(rep.Groups) > 0 {
+		costTable(u, rep)
+	} else {
+		u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Requests")),
+			fmt.Sprintf("%s · %s tokens in, %s out%s", thousands(t.Requests), thousands(t.PromptTokens), thousands(t.CompletionTokens), failedNote(u, t.Failed)))
+	}
+	total := usdPtr(t.FrontierCostUSD)
+	if t.FrontierCostUSD == nil {
+		total = "unknown · the model's price isn't known"
+	}
+	u.Linef("  %s %s", u.Dim(fmt.Sprintf("%-9s", "Total")), u.Accent(u.Bold(total)))
+	if rep.By == meter.ByNone {
+		u.Linef("")
+		u.Linef("  %s", u.Dim("--by model, session or day splits the requests · --json prints the report"))
+	}
+	u.Linef("")
 }

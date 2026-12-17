@@ -84,6 +84,9 @@ type upOptions struct {
 	// wait, regular (the regular tier) or stop. Empty asks on a terminal and
 	// waits otherwise.
 	onCapacity string
+	// gpu is "off" for a stack with no GPU (Phase 10D), "on" to give it one
+	// back; empty keeps the stack as it is.
+	gpu string
 	// daysPerWeek and hoursPerDay answer the usage questions; 0 asks.
 	daysPerWeek, hoursPerDay int
 }
@@ -123,6 +126,7 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU (the fallback's name picks the model)")
 	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, regular (switch to the regular tier) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
@@ -156,6 +160,9 @@ type deployment struct {
 	// hybrid is the model that answers opencode's plan agent; nil with
 	// hybrid mode off.
 	hybrid *frontierUse
+	// frontierOnly is a stack with no GPU (Phase 10D): model, profile and
+	// hybrid are unset, and frontier is the model that answers everything.
+	frontierOnly bool
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
@@ -168,7 +175,7 @@ type deployment struct {
 	onCapacity func() (string, error)
 }
 
-func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
+func (d deployment) gpu() bool { return !d.frontierOnly && d.model.GPUProfile != cpuProfile }
 
 // prepare reads the config and applies the flags to the stack, creating it
 // when it is new.
@@ -207,6 +214,27 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if o.hybrid != "" {
 		s.Hybrid = o.hybrid
 	}
+	switch o.gpu {
+	case "":
+	case string(config.GPUOn):
+		s.GPU = ""
+	case string(config.GPUOff):
+		if o.model != "" || o.budget {
+			return d, errors.New("--model and --budget choose a GPU model; with --gpu off the frontier model is named by --fallback")
+		}
+		if o.hybrid != "" && o.hybrid != config.HybridOff {
+			return d, errors.New("--gpu off and --hybrid split the work between a GPU and a frontier model: they don't go together")
+		}
+		if o.fallback == config.FallbackOff {
+			return d, errors.New("--gpu off: the frontier model answers everything, so --fallback can't be off")
+		}
+		s.GPU, s.Hybrid = config.GPUOff, config.HybridOff
+		if s.Fallback == config.FallbackOff {
+			s.Fallback = config.Defaults().Fallback
+		}
+	default:
+		return d, fmt.Errorf("--gpu %q: use on or off", o.gpu)
+	}
 	d.cfg.Stacks[d.name] = s
 	if err := d.cfg.Validate(); err != nil {
 		return d, err
@@ -224,6 +252,12 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	d.dir = tf.StackDir(d.home, d.name)
 
 	if d.catalog, err = load(); err != nil {
+		return d, err
+	}
+	if d.stack.NoGPU() {
+		// No GPU model, profile or hybrid: the fallback's model answers all.
+		d.frontierOnly = true
+		d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack)
 		return d, err
 	}
 	if d.model, err = findModel(load, d.stack.Model); err != nil {
@@ -285,7 +319,7 @@ func resolveFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stac
 // needsSetup reports whether this up is the first of its stack and no flag
 // says what to serve: the person has not chosen anything yet.
 func needsSetup(env cloudEnv, o upOptions) bool {
-	if o.model != "" || o.budget || o.fallback != "" || o.hybrid != "" {
+	if o.model != "" || o.budget || o.fallback != "" || o.hybrid != "" || o.gpu != "" {
 		return false
 	}
 	path, err := config.DefaultPath()
@@ -448,6 +482,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	d, err := prepare(load, env, o, u.Details())
 	if err != nil {
 		return err
+	}
+	if d.frontierOnly {
+		return runUpFrontierOnly(ctx, cmd, env, o, d, u, guided)
 	}
 	d.onCapacity = capacityChoice(ctx, u, env, in, out, o, d)
 	// Every up opens with the headline, then small boxes for what it serves:
@@ -1431,6 +1468,9 @@ func lastFailure(ctx context.Context, clients *awsx.Clients, stack string, since
 func printClientSetup(u *ui.UI, d deployment) {
 	u.Linef("")
 	lines := []string{"base URL  " + gatewayBaseURL(d.stack.Gateway.Listen), "model     " + servedName(d.model)}
+	if d.frontierOnly {
+		lines[1] = "model     " + frontierServed(d) + " (no GPU)"
+	}
 	if d.hybrid != nil {
 		lines = append(lines, "planning  "+hybridServedName(d.hybrid.name)+" (hybrid: the frontier model, never the GPU)")
 	}
@@ -1468,7 +1508,7 @@ func frontierCheck(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deplo
 	case "Bedrock":
 		frontierStatement(ctx, u, clients, d.stack.Fallback, d.frontier, d.route)
 		if q := awsx.BedrockQuotaCheck(ctx, clients.In(d.route.Region), d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
-			q.Warning = true // the GPU still works; the fallback's requests would fail
+			q.Warning = !d.frontierOnly // the GPU still works; a fallback's requests would fail
 			showChecks(u, []awsx.Check{q})
 		}
 		backupStatement(u, d.frontier, d.backups)

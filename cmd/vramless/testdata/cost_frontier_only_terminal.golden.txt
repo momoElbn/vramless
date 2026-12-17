@@ -1,0 +1,14 @@
+
+  vramless  dev  ·  cost  ·  last 7 days
+
+  ╭─ Model ───────────────╮
+  │ ergo                  │
+  │ 2 requests · $2.00    │
+  │ $1 / $2 per 1M tokens │
+  ╰───────────────────────╯
+
+  Requests  2 · 1,000,000 tokens in, 500,000 out · 1 failed
+  Total     $2.00
+
+  --by model, session or day splits the requests · --json prints the report
+

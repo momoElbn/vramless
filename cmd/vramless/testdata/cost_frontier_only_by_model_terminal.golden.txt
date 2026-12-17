@@ -1,0 +1,15 @@
+
+  vramless  dev  ·  cost  ·  last 7 days
+
+  ╭─ Model ───────────────╮
+  │ ergo                  │
+  │ 2 requests · $2.00    │
+  │ $1 / $2 per 1M tokens │
+  ╰───────────────────────╯
+
+  MODEL          REQUESTS  FAILED  PROMPT TOK  COMPLETION TOK   COST
+  vramless/ergo         2       1   1,000,000         500,000  $2.00
+  total                 2       1   1,000,000         500,000  $2.00
+
+  Total     $2.00
+

@@ -91,6 +91,9 @@ Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another versi
 			if err != nil {
 				return err
 			}
+			if stack.NoGPU() {
+				return configureFrontierOnly(cmd, env, load, cfg, stackName, stack, project)
+			}
 			model, err := findModel(load, stack.Model)
 			if err != nil {
 				return fmt.Errorf("stack %q: %w", stackName, err)
@@ -154,7 +157,13 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 		Output:      model.MaxOutput,
 		Hybrid:      hybrid,
 	}
+	return applyProvider(ctx, env, p, project, out, errOut)
+}
 
+// applyProvider writes the vramless provider block into opencode's config.
+func applyProvider(ctx context.Context, env opencodeEnv, p opencode.Provider,
+	project bool, out, errOut io.Writer) (hybridNote string, err error) {
+	hybrid := p.Hybrid
 	v, err := opencode.DetectVersion(ctx, env.look, env.run)
 	switch {
 	case errors.Is(err, opencode.ErrNotInstalled):

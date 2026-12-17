@@ -1,0 +1,7 @@
+
+  vramless  dev  ·  ergo, no GPU  ·  ca-central-1
+
+  Gateway     running on http://127.0.0.1:4141/v1
+  Model       Amazon Ergo 1.0 · Bedrock · US
+  Today       0 requests · 0 tokens in, 0 out · $0.00
+

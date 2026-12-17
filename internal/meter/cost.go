@@ -235,6 +235,9 @@ type Report struct {
 	// GPU is for the whole span: the uptime table doesn't say which
 	// request an instance ran for. Phase 11 attributes it to sessions.
 	GPU GPU `json:"gpu"`
+	// NoGPU is set for a stack with no GPU (Phase 10D): every request is a
+	// frontier model's, and there is no GPU time to count.
+	NoGPU bool `json:"no_gpu,omitempty"`
 	// TotalCostUSD is the Bedrock cost plus the GPU cost; nil when either
 	// is incomplete (a missing price).
 	TotalCostUSD *float64 `json:"total_cost_usd"`

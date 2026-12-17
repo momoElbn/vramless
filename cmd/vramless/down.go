@@ -71,6 +71,9 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	u.Header(r.name, r.stack.Region)
 	if o.remove {
 		question := fmt.Sprintf("Delete the AWS setup of stack %s in %s (network, instance group, role, logs and API key)? The weights bucket is kept.", r.name, r.stack.Region)
+		if _, hasState, _ := tf.Deployed(r.dir); r.stack.NoGPU() && !hasState {
+			question = fmt.Sprintf("Delete the API key and the provider keys of stack %s? It has no GPU setup in AWS.", r.name)
+		}
 		if o.purge {
 			question = fmt.Sprintf("Delete the AWS setup of stack %s in %s AND the weights bucket with every model in it?", r.name, r.stack.Region)
 		}
@@ -109,6 +112,12 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the usage database was not updated: %v\n", err)
 		}
 	case errors.Is(err, awsx.ErrNotFound):
+		if !o.remove && r.stack.NoGPU() {
+			u.Linef("")
+			u.Notef("%s", say("No GPU to turn off · `vramless up` starts the gateway again",
+				"This stack has no GPU, so only the gateway ran: `vramless up` starts it again."))
+			return nil
+		}
 		if !o.remove {
 			u.Notef("Nothing is deployed for stack %s in %s.", r.name, r.stack.Region)
 			return nil
@@ -243,6 +252,8 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 		}
 		step.Done(say("Weights bucket deleted", "The bucket "+bucket.Name+" is deleted, with the weights."))
 		exists = false
+	} else if !destroyed && r.stack.NoGPU() && !hasState {
+		u.Donef("%s", say("API key deleted", "The API key is deleted from SSM."))
 	} else if !destroyed {
 		u.Notef("Nothing to delete: stack %s isn't set up in %s.", r.name, r.stack.Region)
 	}
