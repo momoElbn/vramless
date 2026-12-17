@@ -142,7 +142,7 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	// With a terminal and a no: skipped.
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
-	out, err = h.init("1\n2\n1\nn\n15m\n") // fallback, Bedrock, Kimi K3.1, no check
+	out, err = h.init("1\n1\n1\nn\n15m\n") // fallback, Bedrock, Kimi K3.1, no check
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -212,7 +212,7 @@ func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.cloud.Errors["Converse"] = throttled
-	out, err = h.init("1\n2\n1\ny\n\n15m\n") // fallback, Bedrock, Kimi K3.1, check, off
+	out, err = h.init("1\n1\n1\ny\n\n15m\n") // fallback, Bedrock, Kimi K3.1, check, off
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}

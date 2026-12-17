@@ -69,11 +69,11 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	h.env.frontier.openRouter = openrouter.Client{Site: or.srv.URL}
 	// Fallback and hybrid, OpenRouter, the pasted code, the fallback (the
 	// default), the hybrid (2: the second model), the idle timeout.
-	out, err := h.init("2\n1\nthe-code\n\n2\n15m\n")
+	out, err := h.init("2\n2\nthe-code\n\n2\n15m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Where should frontier models run?", "1. OpenRouter (recommended)", "2. Bedrock", "3. Your own API",
+	contains(t, out, "Where should frontier models run?", "1. Bedrock (recommended)", "2. OpenRouter", "3. Your own API",
 		"Open this page in a browser, authorize Vramless, and paste the code it shows:", or.srv.URL+"/auth?",
 		"code_challenge_method=S256", "ZDR endpoints only", "OpenRouter connected: key \"vramless-dev\"",
 		"The account has never bought credits", "Which frontier model answers while the GPU is off?", "1. Kimi K3.1 (kimi-k3.1, the default, open weights)",
@@ -91,7 +91,7 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	}
 
 	// Run again: the stored key is kept, without a new exchange.
-	out, err = h.init("1\n1\n\n1\n15m\n") // fallback, OpenRouter, keep, Kimi K3.1, timeout
+	out, err = h.init("1\n2\n\n1\n15m\n") // fallback, OpenRouter, keep, Kimi K3.1, timeout
 	if err != nil {
 		t.Fatalf("init again: %v\n%s", err, out)
 	}
@@ -108,7 +108,7 @@ func TestInitOpenRouterWithoutATerminal(t *testing.T) {
 	// --yes, nothing stored: frontier models go off, with the way back.
 	h := newHarness(t)
 	h.env.frontier.openRouter = openrouter.Client{Site: or.srv.URL}
-	out, err := h.init("", "--yes")
+	out, err := h.init("", "--yes", "--provider", "openrouter")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -116,7 +116,7 @@ func TestInitOpenRouterWithoutATerminal(t *testing.T) {
 	contains(t, h.configFile(), `fallback: "off"`)
 
 	// Asked for by name: an error.
-	if out, err := h.init("", "--yes", "--fallback", "kimi-k3.1"); err == nil || !strings.Contains(err.Error(), "--key-stdin") {
+	if out, err := h.init("", "--yes", "--provider", "openrouter", "--fallback", "kimi-k3.1"); err == nil || !strings.Contains(err.Error(), "--key-stdin") {
 		t.Errorf("init --fallback kimi-k3.1 = %v\n%s", err, out)
 	}
 

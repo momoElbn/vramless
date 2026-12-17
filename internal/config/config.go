@@ -62,8 +62,8 @@ type Provider string
 
 // Providers.
 const (
-	ProviderOpenRouter Provider = "openrouter" // the default
-	ProviderBedrock    Provider = "bedrock"    // in the stack's own AWS account
+	ProviderBedrock    Provider = "bedrock"    // the default: in the stack's own AWS account
+	ProviderOpenRouter Provider = "openrouter" // one key for many models, billed by OpenRouter
 )
 
 // HybridOff turns hybrid mode off.
@@ -139,7 +139,7 @@ func Defaults() Stack {
 		ColdPolicy:  ColdFallback,
 		WaitTimeout: Duration(10 * time.Minute),
 		Fallback:    "kimi-k3.1",
-		Provider:    ProviderOpenRouter,
+		Provider:    ProviderBedrock,
 		Hybrid:      HybridOff,
 		Routing:     catalog.RoutingAuto,
 		Gateway:     Gateway{Listen: "127.0.0.1:4141"},

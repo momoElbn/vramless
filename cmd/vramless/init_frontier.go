@@ -159,7 +159,7 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 		plan.provider = config.ProviderOpenRouter
 	case choiceBedrock:
 		plan.provider = config.ProviderBedrock
-		u.Notef("Bedrock: a new AWS account's Bedrock limits may throttle or refuse frontier models until AWS raises them; bench/results/bedrock-new-account-2026-12-16.json has what one such account got.")
+		u.Notef("Bedrock: on a new AWS account, Kimi K3.1 covers a cold start, but its limit runs out under steady use (a team, or hybrid mode all day) until AWS raises it; bench/results/bedrock-agentic-2026-12-16.json has what one such account got. OpenRouter or your own API suit heavier use.")
 	default:
 		return plan, fmt.Errorf("--provider %s: use openrouter, bedrock or api", choice)
 	}
@@ -310,8 +310,8 @@ func workflowOptions() []ui.Option {
 
 func providerOptions() []ui.Option {
 	return []ui.Option{
-		{Label: "OpenRouter (recommended): sign in with your browser, pay OpenRouter per request, only zero-retention providers", Value: choiceOpenRouter},
-		{Label: "Bedrock: everything stays in your AWS account; new accounts need higher Bedrock quotas first", Value: choiceBedrock},
+		{Label: "Bedrock (recommended): in your own AWS account, on your AWS bill", Value: choiceBedrock},
+		{Label: "OpenRouter: one key for many models; sign in with your browser, pay OpenRouter per request, only zero-retention providers", Value: choiceOpenRouter},
 		{Label: "Your own API: any OpenAI-compatible endpoint, with your key", Value: choiceAPI},
 	}
 }

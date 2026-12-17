@@ -9,7 +9,7 @@ stacks:
     cold_policy: wait
     wait_timeout: 10m
     fallback: "off"
-    provider: openrouter
+    provider: bedrock
     hybrid: "off"
     routing: auto
     gateway:

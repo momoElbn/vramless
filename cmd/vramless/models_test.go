@@ -92,14 +92,14 @@ func (h *harness) models(scores scoresLoader, args ...string) string {
 	return out
 }
 
-// TestModelsBoxes pins the boxes: through OpenRouter, the default, with
-// coding bars, cost levels and prices from OpenRouter; on Bedrock; without
+// TestModelsBoxes pins the boxes: through OpenRouter, with coding bars,
+// cost levels and prices from OpenRouter; on Bedrock, the default; without
 // any score file; and without AWS.
 func TestModelsBoxes(t *testing.T) {
 	h := newHarness(t)
 	h.withPrices()
 	h.env.frontier.openRouter = openrouter.Client{Site: newFakeOpenRouter(t).srv.URL}
-	golden(t, "models_scored.golden.txt", h.models(madeUpScores))
+	golden(t, "models_scored.golden.txt", h.models(madeUpScores, "--provider", "openrouter"))
 	golden(t, "models_bedrock.golden.txt", h.models(madeUpScores, "--provider", "bedrock"))
 
 	none := func() (*results.Frontier, error) { return nil, nil }
@@ -122,7 +122,7 @@ func TestModelsBoxes(t *testing.T) {
 
 	// OpenRouter unreachable: no prices, said so.
 	h.env.frontier.openRouter = openrouter.Client{Site: "http://127.0.0.1:1"}
-	contains(t, h.models(madeUpScores), "No prices or cost levels: OpenRouter's prices couldn't be read now.")
+	contains(t, h.models(madeUpScores, "--provider", "openrouter"), "No prices or cost levels: OpenRouter's prices couldn't be read now.")
 
 	h.env.aws = func(context.Context, string) (*awsx.Clients, error) { return nil, errors.New("no credentials") }
 	golden(t, "models_no_aws.golden.txt", h.models(madeUpScores, "--provider", "bedrock"))

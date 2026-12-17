@@ -27,13 +27,16 @@ Your GPU's prompts and code go only to machines in your own AWS account. The fro
 
 Then it asks where frontier models run:
 
-| | OpenRouter (recommended) | Amazon Bedrock | Your own API |
+| | Amazon Bedrock (recommended) | OpenRouter | Your own API |
 |---|---|---|---|
-| **What you need** | An [OpenRouter](https://openrouter.ai) account with credits | Bedrock limits high enough for frontier models: a new AWS account's usually aren't, until a support case raises them ([what one new account got](bench/results/bedrock-new-account-2026-12-16.json)) | Any OpenAI-compatible endpoint (HTTPS) and its key |
-| **Setup** | `init` opens your browser: sign in, click *Authorize*. No key to copy. | `init` checks the quota and, if you agree, makes one billed one-token call | `init` asks for the URL, the model, where it runs requests, and the key (not shown as you type) |
-| **Who bills you** | OpenRouter, from prepaid credits: a second bill next to AWS | AWS, on the same bill | Your provider |
-| **Where requests go** | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Bedrock in your account, which doesn't train on them or share them with the model's maker; `routing: country` keeps them in the stack's country | Wherever your provider runs them, under its terms |
-| **Spending limits** | You can set a cap for the Vramless key on the authorize page (or prefill one: `init --spending-cap <USD>`) | AWS Budgets | Your provider's |
+| **What you need** | The AWS account Vramless already uses. The default model is Kimi K3.1 | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
+| **Setup** | `init` checks the quota and, if you agree, makes one billed one-token call | `init` opens your browser: sign in, click *Authorize*. No key to copy. | `init` asks for the URL, the model, where it runs requests, and the key (not shown as you type) |
+| **Limits** | A new account's limit covers a developer's cold start but runs out under steady use, until AWS raises it ([what one new account got](bench/results/bedrock-agentic-2026-12-16.json)) | OpenRouter's, for each model; new accounts are limited for their first days | Your provider's |
+| **Who bills you** | AWS, on the same bill | OpenRouter, from prepaid credits: a second bill next to AWS | Your provider |
+| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; `routing: country` keeps them in the stack's country | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
+| **Spending limits** | AWS Budgets | You can set a cap for the Vramless key on the authorize page (or prefill one: `init --spending-cap <USD>`) | Your provider's |
+
+Bedrock suits one developer's fallback. For a team, or hybrid mode all day, use OpenRouter or your own API, or ask AWS to raise the account's Bedrock limits.
 
 The keys are stored only in SSM in your AWS account (`/vramless/<stack>/openrouter-key`, `/vramless/<stack>/api/<name>/key`), never in a file, a log or opencode's config. `vramless down --remove` deletes them; an OpenRouter key also has to be revoked at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
 
@@ -50,8 +53,8 @@ Choose a model with `vramless models`. Its Frontier box shows, for each model:
 When the frontier provider refuses a request (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
 
 ```sh
-bin/vramless init                         # the questions, with the browser for OpenRouter
-bin/vramless init --no-browser            # over SSH: open the link elsewhere, paste the code it shows
+bin/vramless init                         # the questions; Bedrock is the default
+bin/vramless init --provider openrouter --no-browser   # over SSH: open the link elsewhere, paste the code
 pbpaste | bin/vramless init --yes --provider api --api-name my-model --api-url https://api.example.com/v1 \
   --api-model their-model-name --api-location "where it runs" --fallback my-model --key-stdin
 bin/vramless models --sort coding

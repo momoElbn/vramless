@@ -52,9 +52,10 @@ func TestUpDryRun(t *testing.T) {
 		"doesn't use its requests to train any model", "$4.4 in, $22 out per 1M (catalog, 2026-12-15)")
 	contains(t, out, "While the GPU is off or busy, Kimi K3.1 answers through Bedrock")
 
-	// Through OpenRouter, the default for a new stack: no Bedrock call, and
-	// a warning while the key isn't stored.
+	// Through OpenRouter: no Bedrock call, and a warning while the key isn't
+	// stored.
 	h = newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, provider: openrouter}}\n")
 	out = h.mustUp("--dry-run", "--model", "dev-tiny")
 	contains(t, out, "Frontier model: Kimi K3.1 (kimi-k3.1) through OpenRouter, only from providers that keep nothing",
 		"the stack has no OpenRouter key, so its requests would fail", "Kimi K3.1 answers through OpenRouter, per token")
@@ -64,8 +65,12 @@ func TestUpDryRun(t *testing.T) {
 	if m := h.cloud.Mutations(); len(m) != 0 {
 		t.Errorf("a dry run changed AWS: %v", m)
 	}
-	// Neither the config, the service file nor opencode's config.
-	for name := range h.files() {
+	// Neither the config (as the test wrote it), the service file nor
+	// opencode's config.
+	for name, data := range h.files() {
+		if name == ".vramless/config.yaml" && data == "stacks: {dev: {model: dev-tiny, provider: openrouter}}\n" {
+			continue
+		}
 		if !strings.HasPrefix(name, ".vramless/stacks/dev/") {
 			t.Errorf("a dry run wrote %s", name)
 		}
@@ -434,7 +439,7 @@ func TestUpOpensOpencodeWhileTheModelStarts(t *testing.T) {
 	h := newHarness(t)
 	h.agentState = agent.Starting // never ready
 	out := h.mustUp("--model", "dev-tiny", "--yes")
-	contains(t, out, "Kimi K3.1 through OpenRouter answers until the model is ready", "Opening opencode")
+	contains(t, out, "Kimi K3.1 through Bedrock answers until the model is ready", "Opening opencode")
 	if len(h.launches) != 1 {
 		t.Errorf("opencode launched %d times, want once", len(h.launches))
 	}

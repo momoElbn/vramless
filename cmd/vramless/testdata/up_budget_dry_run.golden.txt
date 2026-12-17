@@ -4,9 +4,9 @@ Checking the account:
   ok    AWS credentials: account ********9012
   ok    instance types in ca-central-1: g6.4xlarge, g6.2xlarge
   ok    Spot vCPU quota (G and VT instances): 32 vCPUs, 8 needed
-Frontier model: Kimi K3.1 (kimi-k3.1) through OpenRouter, only from providers that keep nothing and don't collect data.
-  warn  OpenRouter: the stack has no OpenRouter key, so its requests would fail
-        vramless init
+Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in ca-central-1, us-east-1, us-east-2 or us-west-2.
+Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
+Bedrock data retention in ca-central-1: inherit (each model's own default; for most, abuse detection may keep flagged requests).
   The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then llama.cpp chooses it and opencode isn't told a limit.
 
 Planning the AWS setup (terraform plan)...
@@ -23,7 +23,7 @@ What AWS bills:
   It turns itself off after 15m without a request, and after 12h at the latest.
   The first start copies UD-Q4_K_XL/* of unsloth/Qwen4-35B-A3B-GGUF from Hugging Face into your bucket.
   Each start copies the model from the bucket to the instance's disk, where llama.cpp reads it.
-  While the GPU is off or busy, Kimi K3.1 answers through OpenRouter, per token (`vramless models` shows its cost level; `vramless status` what the key spent).
+  While the GPU is off or busy, Kimi K3.1 answers through Bedrock, per token: $4.4 in, $22 out per 1M (catalog, 2026-12-15).
 
 Steps:
   1. make the API key in SSM, if it has none
