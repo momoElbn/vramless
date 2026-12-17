@@ -138,6 +138,21 @@ func runLogs(ctx context.Context, out, errOut io.Writer, env cloudEnv, flag stri
 		return err
 	}
 
+	if r.stack.NoGPU() { // no instance, so no instance log: the gateway's is all there is
+		if !follow {
+			fmt.Fprintln(out, "\n(This stack has no GPU, so there is no instance log.)")
+			return nil
+		}
+		for {
+			if err := sleep(ctx, env.timing.step); err != nil {
+				return nil // Ctrl-C
+			}
+			if offset, err = tail(out, gatewayLog(r.dir), max(offset, 0)); err != nil {
+				return err
+			}
+		}
+	}
+
 	fmt.Fprintf(out, "\n== instance (CloudWatch log group %s, last %s)\n", group, since)
 	clients, err := env.awsClients(ctx, r.stack.Region)
 	if err != nil {

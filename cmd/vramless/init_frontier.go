@@ -119,7 +119,13 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 
 	// What frontier models do.
 	work := workflowOf(plan.fallback, plan.hybrid)
-	if o.fallback == "" && o.hybrid == "" && ask.interactive {
+	if o.noGPU {
+		work = workFallback // the frontier model answers everything: that is the question
+		plan.hybrid = config.HybridOff
+		if plan.fallback == config.FallbackOff {
+			plan.fallback = config.Defaults().Fallback
+		}
+	} else if o.fallback == "" && o.hybrid == "" && ask.interactive {
 		var err error
 		if work, err = ask.selectOne("Should a frontier model help your GPU model?", workflowOptions(), work); err != nil {
 			return plan, err
@@ -147,7 +153,7 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 	}
 
 	// Which ones, and the provider's setup.
-	explicit := o.fallback != "" && o.fallback != config.FallbackOff
+	explicit := o.fallback != "" && o.fallback != config.FallbackOff || o.noGPU
 	switch choice {
 	case choiceAPI:
 		if err := ownAPI(ctx, in, u, ask, env, clients, cat, cfg, name, stack, o, &plan); err != nil {
@@ -252,7 +258,11 @@ func (p *frontierPlan) pickModels(ask *asker, cat *catalog.Catalog, clients *aws
 			fallback = o.fallback
 		} else {
 			var err error
-			if fallback, err = ask.selectOne("Which frontier model answers while the GPU is off?", options, fallback); err != nil {
+			question := "Which frontier model answers while the GPU is off?"
+			if o.noGPU {
+				question = "Which frontier model answers?"
+			}
+			if fallback, err = ask.selectOne(question, options, fallback); err != nil {
 				return err
 			}
 		}

@@ -341,3 +341,42 @@ func TestConfigured(t *testing.T) {
 		t.Error("Configured doesn't follow the file's stacks")
 	}
 }
+
+// gpu: off is a stack with a frontier model and nothing else (D24).
+func TestGPUOff(t *testing.T) {
+	c, err := Parse([]byte("stacks:\n  dev:\n    gpu: \"off\"\n    fallback: kimi-k3.1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Stacks["dev"]; !s.NoGPU() || s.Fallback != "kimi-k3.1" {
+		t.Errorf("stack = %+v", s)
+	}
+	// A stack with a GPU has no gpu key in its file.
+	d := Defaults()
+	out := mustSave(t, &Config{Stacks: map[string]Stack{"dev": d}})
+	if strings.Contains(out, "gpu:") {
+		t.Errorf("a stack with a GPU wrote gpu:\n%s", out)
+	}
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"no frontier model": {"gpu: \"off\"\n    fallback: \"off\"", "can't be off"},
+		"hybrid":            {"gpu: \"off\"\n    hybrid: ergo", "set hybrid to off"},
+		"unknown value":     {"gpu: maybe", "want on or off"},
+	} {
+		if _, err := Parse([]byte("stacks:\n  dev:\n    " + tc.yaml + "\n")); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func mustSave(t *testing.T, c *Config) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := Save(path, c); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}

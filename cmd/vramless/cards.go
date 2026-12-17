@@ -14,6 +14,9 @@ import (
 // with what a person needs to see: what it is, what it costs, where it runs.
 // Every sentence they leave out is in the plain output and `--verbose`.
 func upCards(d deployment) []ui.Card {
+	if d.frontierOnly { // no GPU: one card, the model that answers everything
+		return []ui.Card{frontierCard("Model", d.frontier.Name, d.via, d.route, d.via != "Bedrock" && d.via != "OpenRouter")}
+	}
 	cards := []ui.Card{modelCard(d.model)}
 	if h := d.hybrid; h != nil {
 		cards = append(cards, frontierCard("Plan agent", h.displayName(), h.via, h.route, h.api != nil))

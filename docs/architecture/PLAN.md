@@ -48,6 +48,7 @@ vramless/
 │   └── version/    # build version of both binaries (also the vramless:version tag)
 ├── deploy/
 │   ├── terraform/solo/          # embedded in the CLI (go:embed)
+│   ├── terraform/site/          # vramless.com: S3, CloudFront, ACM, Route 53, the deploy role (Phase 11; applied by the person, never by the CLI)
 │   ├── dev/                     # docker-compose for a local CPU backend
 │   └── observability/           # compose + dashboards
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
@@ -56,7 +57,7 @@ vramless/
 ├── evals/   (suites, runner, results/*.json)
 ├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
 ├── docs/    (architecture/, live-checks.md, spend.md, user docs)
-├── site/    (product page; full docs from Phase 17)
+├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
 ├── PLAN.md
 └── VRAMLESS.md
@@ -176,6 +177,7 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
+- Phase 10D adds `gpu: on|off` after `model` (D25); it is left out of the example above because omitting it means `on`, and the example is what the defaults are tested against. With `off`, the stack has no GPU, Terraform state or bucket; `fallback` is the frontier model that answers every request (it can't be `off`), `hybrid` must be `off`, and `model`, `idle_timeout`, `max_uptime`, `cold_policy` and `wait_timeout` are kept but unused. The gateway serves the model as `vramless/<fallback>`.
 - `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`ergo`, D23). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
 - Phase 10A adds `provider: bedrock` after `fallback`: `bedrock` (the default) or `openrouter`, where the catalog's frontier models are reached; `routing` applies to Bedrock only. It also adds `apis.<name>` at the top level, the person's own OpenAI-compatible endpoints: `base_url` (HTTPS), `model`, `location` (where the provider processes requests, as the person states it), `context` and `max_output`, and optional prices with a date. An API's name can't be a catalog name or `off`; `fallback` and `hybrid` may name it, whatever `provider` says.
 - Phase 10A also adds `backups` after `provider`: a list of the catalog's frontier models that answer, through Bedrock, when the fallback is busy (D22). It needs `provider: bedrock` and a catalog fallback; a backup can't be the fallback, `off`, or listed twice, and the stack's `routing` must reach it (`up` and `serve` refuse it otherwise). No key, or an empty list, means none: the fallback alone, retried for a short while. `init` writes the catalog's backups that the routing reaches (`backup: <rank>`, in that order; today `kimi-k2.5`, `glm-5` and `deepseek-v3.2`) into a new Bedrock stack; `--backups` names others or `off`. They are not in the example above, which is what a stack without `init` gets.
@@ -935,7 +937,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Remaining (issue #23)**
 - A Spot placement score before the first launch (`ec2:GetSpotPlacementScores` isn't in the AWS client interface yet) so that the question can come before the wait, not after it.
-- The 4th mode, frontier models only with no GPU: Phase 10D.
+- The 4th mode, frontier models only with no GPU: Phase 10D (built).
 
 **Done when**
 - [x] `Cards` tests: side by side, wrapped at 40 columns, boxes of one height, silent in a pipe, without UTF-8 and with `--verbose`.
@@ -953,9 +955,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 10D — A fourth mode: frontier models only, no GPU (proposed)
+### Phase 10D — A fourth mode: frontier models only, no GPU
 
-**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. This is a proposal for the person to accept or change before it is built; it needs a decision in VRAMLESS.md (D24) first.
+**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. The decision is D25 in VRAMLESS.md (D24 is the budget tier's engine).
 
 **The questions it settles**
 - **Name and flag.** The mode is `gpu: off` in the stack's config; `init --gpu off` and `up --gpu off` set it. The tier question gains a fourth option, "Frontier only · no GPU, billed per token", shown on the setup cards as `Frontier` with its model and price.
@@ -966,27 +968,33 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Why a phase and not a flag.** The Terraform module, the preflight, the quota checks and the wake path all assume a GPU. Each needs a "no GPU" branch with its own tests, and `up`'s state machine (create, wake, wait, open) shortens to (check, start gateway, open).
 
 **Changes**
-- `VRAMLESS.md`: D24 (the fourth mode and what it leaves out); the modes table lists it.
+- `VRAMLESS.md`: D25 (the fourth mode and what it leaves out); the modes list names it.
 - `internal/config`: `gpu: on|off` per stack, with the validation above; the contract in this file.
 - `up`, `init`, `down`, `status`, `cost`: the branches above, each with golden files.
 - `internal/router`: a `frontier-only` policy that never calls the waker.
 - Docs: README, the product page's modes.
 
+**As built**
+- Config: `gpu: on|off` (empty means on, so existing files are unchanged). With `off`, `fallback` names the frontier model and can't be `off`, and `hybrid` must be `off`; `Validate` says so.
+- `up --gpu off [--fallback <model>] [--provider …]`, `init --gpu off`, and the tier question's fourth answer ("Frontier only"). `init` checks the credentials only (no instance types or GPU quota) and skips the question about what a frontier model is for. `up --gpu on` takes a stack back to a GPU; `up --gpu off` refuses while a GPU instance is running (`vramless down` first) and leaves the GPU's setup in place.
+- `up` makes the API key, connects opencode with one model, `vramless/<fallback>`, and starts the gateway. `serve`, `down`, `status`, `cost`, `logs` and `opencode` each have a no-GPU branch: `down` stops the gateway ("no GPU to turn off"), `down --remove` deletes the keys, `status` shows Gateway, Model and Today, `cost` has one Model card, no GPU line and an exact total, `logs` has no instance log.
+- Router: with no GPU the pool of the frontier model is the only backend; nothing calls the waker, and a refusal that reaches the person names the model and the provider's error.
+
 **Done when**
-- [ ] D24 is in VRAMLESS.md and the person has accepted it.
-- [ ] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
-- [ ] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
-- [ ] Golden files: the setup cards, `status`, `cost` and `down` in this mode.
-- [ ] `make lint test` is green.
+- [x] D25 is in VRAMLESS.md (the person asked for the phase after reading the proposal).
+- [x] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
+- [x] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
+- [x] Golden files: `status`, `cost` (with and without `--by model`) and `down` in this mode; the setup cards are the Model card of `up`.
+- [x] `make lint test` is green.
 
 **🟠 Live checks**
-- [ ] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).
+- [x] `vramless up --gpu off` then a prompt through opencode answers from the frontier model with no EC2 instance in the account (`make cloud-leaks` lists nothing).
 
 ---
 
 ### Phase 11 — Cost per session and v0.1 release
 
-**Goal:** `vramless cost` matches the AWS bill, and solo mode is released.
+**Goal:** `vramless cost` matches the AWS bill, solo mode is released, and vramless.com is a multi-page product site on S3 and CloudFront.
 
 **Changes**
 - **Cost attribution:**
@@ -1000,18 +1008,30 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - `release.yml` on tags;
   - README quickstart;
   - tag `v0.1.0`.
-- **Product page:** one static page in `site/`, published by a GitHub Pages workflow, with the CLI's wordmark: what Vramless is and isn't, the overview diagram, install and quickstart, privacy, the repository link. No cost or speed figures (the check that ties numbers to result files comes in Phase 13). Turning on Pages and pointing vramless.com at it is the person's step.
+- **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
+  - **Pages:** Home; Product (the four modes: solo, team, hybrid, frontier only; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
+  - **Look:** the ad video's. Colors sampled from `vramless-apple-v5f-draft-1080x1080.mp4`: near-white pages with a cool blue wash (`#f6fafb` to `#e7f0f7`), ink `#1a1b1f`, the accent blue of the app icon and the highlighted words (about `#1668ec`), and a near-black terminal (`#1a1a1c`). Large, tight headlines with one accent-colored phrase ("Then vramless up."), frosted white cards with soft shadows, generous space, scroll-linked reveals and the app icon and wordmark of the video. Motion stops under `prefers-reduced-motion`. The page must score at least 95 on Lighthouse's performance, accessibility, best-practices and SEO on desktop and mobile.
+  - **Screenshots:** enhanced versions of the CLI's real output: images of `up`, `init`, `status`, `cost` and `models`, rendered by a script in the repository (`scripts/site-screens`) from the commands' golden files, set in a dark terminal window with a soft shadow, in the page's colors. They are never edited by hand and show nothing the CLI doesn't print. A test fails when a screenshot's text differs from its golden file.
+  - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the page names the file next to each figure. The check that ties every number on the page to a result file comes in Phase 13; until then, each number carries a `data-source` attribute with its file, and a test reads them.
+  - **Infrastructure (`deploy/terraform/site/`):** a private S3 bucket (encrypted, versioned, no public access, TLS only), a CloudFront distribution (HTTP/2 and 3, IPv6, `PriceClass_100`, managed caching policy), a response-headers policy with HSTS, a strict Content-Security-Policy (`'self'` only: fonts and scripts are self-hosted, so the page makes no third-party requests), `X-Content-Type-Options` and a referrer policy, an ACM certificate in us-east-1 for `vramless.com` and `www.vramless.com`, a Route 53 hosted zone with the A and AAAA records, a CloudFront Function that answers `www` with a 301 to the bare domain and rewrites `/about/` to `/about/index.html`, a real 404 page, and the GitHub OIDC deploy role that only the repository's `production` environment can assume and that can only write the bucket and invalidate this distribution. Every resource is tagged `vramless:site=true` and `vramless:version`, and not `vramless:stack` or `vramless:managed`: the stacks' tags mean "a GPU setup that bills until it is deleted", which `scripts/cloud-leaks.sh` lists, and the site is meant to stay up, so it has a tag of its own and `cloud-leaks` never lists it. A bootstrap stack makes the state bucket. The CLI never touches this stack and `vramless down` never deletes it.
+  - **Deploy (`.github/workflows/site.yml`):** on a push to `main` that changes `site/**`: build (`site/` to `dist/`, stamping the commit in a `<meta name="build">` tag), static checks (links and anchors, size budgets, one `<h1>` per page, titles and descriptions, link previews pointing at real files, CSP-compatible resources), HTML validation, browser tests on desktop and mobile, then deploy the exact tested build to S3 (HTML cached for 5 minutes with revalidation, other files for a day), invalidate CloudFront and smoke-test the live site (it serves this commit and sends the security headers). Pull requests run everything but the deploy. Changes to `deploy/terraform/site/` run format, validate, tflint and checkov, and never apply.
+  - **The person's steps** (nothing here is run by the CLI or by Claude without being asked): buy the domain; `terraform apply` the bootstrap and site stacks; set the registrar's nameservers to the zone's (the certificate can't validate before); set the repository variables the `github_variables_commands` output prints and create the `production` environment.
 
 **Done when**
 - [ ] Golden-file tests for cost attribution (overlapping sessions, idle tail, fallback-only session).
 - [ ] The release workflow builds all artefacts on a dry-run tag.
-- [ ] A test fails when the page's quickstart commands differ from the README's.
+- [ ] A test fails when the site's quickstart commands differ from the README's.
+- [ ] The site's static checks and browser tests pass on every page (desktop and mobile Chromium, served with the production CSP: no runtime error, no CSP violation, no third-party request), and every number on the site has a `data-source` that names a committed result file.
+- [ ] A test fails when a screenshot's text differs from its command's golden file.
+- [ ] `terraform validate`, tflint and checkov pass for `deploy/terraform/site/`, and a plan test shows a private bucket, the Origin Access Control, the security headers and the OIDC role limited to the `production` environment and the one bucket and distribution.
+- [ ] `site.yml` passes on a pull request without deploying, and deploys only from `main`.
 
 **🟠 Live checks**
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
 - [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
+- [ ] After the person buys the domain and applies `deploy/terraform/site/`, `https://vramless.com` serves the site over TLS, `www.vramless.com` answers 301 to it, every page loads, and the site workflow's smoke test passes on `main`. Lighthouse scores of at least 95 on the four categories, desktop and mobile, are committed to `bench/results/site-lighthouse-<date>.json`.
 
-**Cost cap:** $10.
+**Cost cap:** $10 of AWS spend for the cost reconciliation. The site is separate and ongoing: a Route 53 zone, and S3 and CloudFront at a low traffic cost, plus the domain's yearly price.
 
 ---
 

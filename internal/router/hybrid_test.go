@@ -171,3 +171,55 @@ func (f failingBackend) Chat(context.Context, *backend.Request) (backend.Stream,
 	return nil, f.err
 }
 func (failingBackend) Health(context.Context) error { return nil }
+
+// A frontier-only stack (Phase 10D) has no GPU: the frontier model answers
+// every request, nothing is woken, and a model it doesn't serve is unknown.
+func TestFrontierOnlyNeverWakesAnything(t *testing.T) {
+	frontier := mock.New(mock.Config{})
+	r := newRouter(t, Config{Models: []string{}, Hybrid: frontier, HybridModels: []string{hybridModel}, HybridName: "bedrock"})
+	for range 3 {
+		ans, err := r.Open(t.Context(), hybridReq(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ans.Backend != "bedrock" || ans.FallbackReason != "" || ans.ColdWait != 0 {
+			t.Errorf("answer %+v", ans)
+		}
+		_ = ans.Stream.Close()
+	}
+	if got := len(frontier.Requests()); got != 3 {
+		t.Errorf("the frontier model got %d requests, want 3", got)
+	}
+	var unknown *UnknownModelError
+	if _, err := r.Open(t.Context(), chatReq(false), nil); !errors.As(err, &unknown) || len(unknown.Served) != 1 || unknown.Served[0] != hybridModel {
+		t.Errorf("a model it doesn't serve: %v", err)
+	}
+}
+
+// The refusal of a frontier-only stack's model doesn't send the person to a
+// GPU that isn't there.
+func TestFrontierOnlyRefusalNamesItsCause(t *testing.T) {
+	refused := failingBackend{&backend.HTTPError{StatusCode: http.StatusTooManyRequests, Body: []byte(`{"error":{"message":"slow down"}}`)}}
+	r := newRouter(t, Config{Models: []string{}, Hybrid: refused, HybridModels: []string{hybridModel}})
+	_, err := r.Open(t.Context(), hybridReq(), nil)
+	var re *RefusedError
+	if !errors.As(err, &re) {
+		t.Fatalf("err = %v, want a RefusedError", err)
+	}
+	if strings.Contains(re.Msg, "build agent") || strings.Contains(re.Msg, "GPU") {
+		t.Errorf("the message sends the person to a GPU: %s", re.Msg)
+	}
+}
+
+func TestNewChecksFrontierOnly(t *testing.T) {
+	gpu := mock.New(mock.Config{})
+	for name, cfg := range map[string]Config{
+		"nothing at all":            {},
+		"names without a GPU":       {Models: []string{"m"}, Hybrid: gpu, HybridModels: []string{hybridModel}},
+		"a frontier model, no name": {Models: []string{}, Hybrid: gpu},
+	} {
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s: New succeeded", name)
+		}
+	}
+}

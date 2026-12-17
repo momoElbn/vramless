@@ -30,9 +30,14 @@ type initOptions struct {
 	yes                                    bool
 	// budget picks the budget tier's model, as `up --budget` does.
 	budget bool
+	// gpu is "off" for a stack with no GPU (Phase 10D), "on" for one with;
+	// empty asks, with the tier question's fourth answer.
+	gpu string
 	// fromUp is set when the first `up` of a stack runs this setup: the
 	// headline and the next step are up's.
 	fromUp bool
+	// noGPU is decided while init runs: the stack has no GPU.
+	noGPU bool
 }
 
 func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
@@ -42,9 +47,10 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 		Short: "Check your AWS account and choose your settings",
 		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
 and opencode, say how to fix what fails, then ask which tier to use (regular,
-budget or a small trial on a CPU), whether a frontier model helps it (a
-fallback while the GPU is off, hybrid planning, both or neither), and where
-frontier models run (OpenRouter, Bedrock or your own OpenAI-compatible API).
+budget, a small trial on a CPU, or frontier models only with no GPU), whether
+a frontier model helps it (a fallback while the GPU is off, hybrid planning,
+both or neither), and where frontier models run (OpenRouter, Bedrock or your
+own OpenAI-compatible API).
 The GPU turns itself off after 15 minutes without a request; --idle-timeout
 changes that. The answers go into
 ~/.vramless/config.yaml; provider keys go into SSM, never into a file.
@@ -68,6 +74,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU and nothing in AWS but the gateway's key")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that plans in hybrid mode, your API's name, or off")
@@ -116,6 +123,17 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 			return errors.New("--budget selects its own model: give --budget or --model, not both")
 		}
 		o.model = budgetModel
+	}
+	switch o.gpu {
+	case "", string(config.GPUOn), string(config.GPUOff):
+	default:
+		return fmt.Errorf("--gpu %q: use on or off", o.gpu)
+	}
+	if o.gpu == string(config.GPUOff) && (o.model != "" || o.budget) {
+		return errors.New("--model and --budget choose a GPU model; with --gpu off the frontier model is named by --fallback")
+	}
+	if o.gpu == string(config.GPUOff) && (o.hybrid != "" && o.hybrid != config.HybridOff || o.fallback == config.FallbackOff) {
+		return errors.New("--gpu off: the frontier model answers everything, so --fallback can't be off and --hybrid doesn't apply")
 	}
 	terminal := env.terminal(in)
 	if err := needFlags(o, terminal, len(deployable) > 1); err != nil {
@@ -167,9 +185,15 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		return err
 	}
 	checking := u.Step(say("Checking your setup", "Checking the account:"))
-	_, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
-		InstanceTypes: cat.GPUProfiles[probeModel.GPUProfile].InstanceTypes, GPU: probeModel.GPUProfile != cpuProfile,
-	})
+	var checks []awsx.Check
+	if o.gpu == string(config.GPUOff) {
+		_, cred := awsx.Credentials(ctx, clients, false) // no instance types or GPU quota to check
+		checks = []awsx.Check{cred}
+	} else {
+		_, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
+			InstanceTypes: cat.GPUProfiles[probeModel.GPUProfile].InstanceTypes, GPU: probeModel.GPUProfile != cpuProfile,
+		})
+	}
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
 	checking.Hide()
 
@@ -193,11 +217,14 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 
 	ask := &asker{ctx: ctx, p: env.ask(in, out), interactive: terminal && !o.yes}
 
-	// The model.
+	// The model, or no GPU at all.
 	model := o.model
-	if model == "" {
+	noGPU := o.gpu == string(config.GPUOff)
+	if model == "" && !noGPU {
 		def := stack.Model
-		if m, ok := modelByID(cat, def); !ok || !m.Enabled() || (gpuNotReady && m.GPUProfile != cpuProfile) {
+		if stack.NoGPU() && o.gpu == "" {
+			def = gpuOffChoice
+		} else if m, ok := modelByID(cat, def); !ok || !m.Enabled() || (gpuNotReady && m.GPUProfile != cpuProfile) {
 			def = firstCPU(deployable).ID
 			if gpuNotReady {
 				u.Linef("")
@@ -206,16 +233,29 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 		u.Linef("")
 		if len(deployable) == 1 {
+			// Nothing to choose between (and so no tier question): --gpu off
+			// still asks for no GPU.
 			model = deployable[0].ID
 			if !u.Pretty() {
 				fmt.Fprintf(out, "Model: %s, the only one that can be deployed yet.\n", model)
 			}
 		} else {
-			if model, err = ask.selectOne("Which tier?", modelOptions(deployable), def); err != nil {
+			options := modelOptions(deployable)
+			if o.gpu == "" {
+				options = append(options, ui.Option{Label: "Frontier only · no GPU, nothing running while you're idle · billed per token", Value: gpuOffChoice})
+			}
+			if model, err = ask.selectOne("Which tier?", options, def); err != nil {
 				return err
 			}
 		}
+		if model == gpuOffChoice {
+			model, noGPU = "", true
+		}
 	}
+	if noGPU {
+		model = stack.Model // not used: the stack keeps what it had
+	}
+	o.noGPU = noGPU
 
 	// The frontier models: what they do, where they run, which ones.
 	plan, err := chooseFrontier(ctx, in, u, ask, env, cat, clients, cfg, name, stack, o, terminal)
@@ -223,6 +263,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		return err
 	}
 	fallback := plan.fallback
+	if noGPU && fallback == config.FallbackOff {
+		return errors.New("a stack with no GPU needs a frontier model: run `vramless init` again and pick one, or choose a GPU tier")
+	}
 
 	// The idle timeout is the stack's (15 minutes for a new one); a flag
 	// changes it. It isn't asked.
@@ -232,6 +275,10 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 
 	stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout = model, fallback, plan.hybrid, config.Duration(idle)
 	stack.Provider = plan.provider
+	stack.GPU = ""
+	if noGPU {
+		stack.GPU, stack.Hybrid = config.GPUOff, config.HybridOff
+	}
 	if plan.apiName != "" {
 		if cfg.APIs == nil {
 			cfg.APIs = map[string]config.API{}
@@ -250,7 +297,8 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	via := frontierVia(stack, plan)
 	if u.Pretty() {
-		if chosen, ok := modelByID(cat, model); ok {
+		chosen, ok := modelByID(cat, model)
+		if ok || noGPU {
 			if cards, err := setupCards(cat, cfg, stack, chosen); err == nil {
 				u.Cards(cards...)
 			}
@@ -282,6 +330,11 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		return nil
 	}
 	fmt.Fprintf(out, "\nSaved %s\n", path)
+	if noGPU {
+		fmt.Fprintf(out, "  no GPU: frontier model %s through %s answers everything\n", stack.Fallback, via)
+		fmt.Fprintf(out, "\nNext: %s\n", u.Accent(nextAfterInit(name)))
+		return nil
+	}
 	fmt.Fprintf(out, "  model %s, fallback %s, hybrid %s, idle timeout %s\n", stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout)
 	if stack.Fallback != config.FallbackOff || stack.Hybrid != config.HybridOff {
 		fmt.Fprintf(out, "  frontier models through %s\n", via)
@@ -317,7 +370,7 @@ func needFlags(o initOptions, terminal, askModel bool) error {
 		return nil
 	}
 	var missing []string
-	if o.model == "" && askModel {
+	if o.model == "" && askModel && o.gpu != string(config.GPUOff) {
 		missing = append(missing, "--model")
 	}
 	if o.fallback == "" {
@@ -433,6 +486,9 @@ func firstCPU(ms []catalog.Model) catalog.Model {
 	return ms[0]
 }
 
+// gpuOffChoice is the tier question's answer for a stack with no GPU.
+const gpuOffChoice = "gpu-off"
+
 func modelOptions(ms []catalog.Model) []ui.Option {
 	out := make([]ui.Option, len(ms))
 	for i, m := range ms {
@@ -473,12 +529,12 @@ func fallbackNames(c *catalog.Catalog) string {
 // setupCards are the cards of a setup: the tier's model and the frontier
 // models that help it, as `up` shows them.
 func setupCards(cat *catalog.Catalog, cfg *config.Config, stack config.Stack, model catalog.Model) ([]ui.Card, error) {
-	d := deployment{model: model, stack: stack, catalog: cat}
+	d := deployment{model: model, stack: stack, catalog: cat, cfg: cfg, frontierOnly: stack.NoGPU()}
 	var err error
 	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(cat, cfg, stack); err != nil {
 		return nil, err
 	}
-	if stack.Hybrid != config.HybridOff {
+	if stack.Hybrid != config.HybridOff && !stack.NoGPU() {
 		h, err := resolveHybrid(cat, cfg, stack)
 		if err != nil {
 			return nil, err

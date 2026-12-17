@@ -104,9 +104,15 @@ request.`,
 			if err != nil {
 				return err
 			}
-			model, err := findModel(load, stack.Model)
-			if err != nil {
-				return fmt.Errorf("stack %q: %w", stackName, err)
+			noGPU := stack.NoGPU()
+			var model catalog.Model // the GPU's; none for a frontier-only stack
+			if noGPU && local {
+				return errors.New("stack has gpu: off, so there is no GPU backend for --backend-url to replace")
+			}
+			if !noGPU {
+				if model, err = findModel(load, stack.Model); err != nil {
+					return fmt.Errorf("stack %q: %w", stackName, err)
+				}
 			}
 			logger := telemetry.NewLogger(cmd.ErrOrStderr(), slog.LevelInfo)
 			// The backend is the URL given, started by hand, or the stack's GPU.
@@ -154,7 +160,15 @@ request.`,
 				return fmt.Errorf("usage database: %w", err)
 			}
 			defer usage.Close()
-			if !local {
+			switch {
+			case !local && noGPU:
+				// The frontier model answers everything: the router gets it
+				// as the model it serves, with no GPU behind it.
+				if hybrid, hybridName, err = frontierBackend(cmd.Context(), load, cfg, stackName, stack, clients, logger); err != nil {
+					return err
+				}
+				b, states = nil, nil
+			case !local:
 				uptime := &uptimeRecorder{store: usage, stack: stackName, clients: clients, logger: logger, now: env.now}
 				if gpu, err = asg.New(asg.Config{
 					ASG: clients.ASG, EC2: clients.EC2, SSM: clients.SSM, Stack: stackName,
@@ -186,11 +200,22 @@ request.`,
 					logger.Warn("flush traces", slog.String("error", err.Error()))
 				}
 			}()
-			served := []string{servedName(model)}
-			var hybridModels []string
-			if hybrid != nil {
-				hybridModels = []string{hybridServedName(stack.Hybrid)}
-				served = append(served, hybridModels...)
+			var served, hybridModels []string
+			var routerModels []string
+			var maxConcurrency int
+			switch {
+			case noGPU:
+				hybridModels = []string{hybridServedName(stack.Fallback)}
+				served = hybridModels
+				routerModels = []string{}
+			default:
+				served = []string{servedName(model)}
+				routerModels = modelNames(model)
+				maxConcurrency = model.MaxConcurrency
+				if hybrid != nil {
+					hybridModels = []string{hybridServedName(stack.Hybrid)}
+					served = append(served, hybridModels...)
+				}
 			}
 			rt, err := router.New(router.Config{
 				GPU:            b,
@@ -202,10 +227,10 @@ request.`,
 				Explain:        explainRefusal,
 				Classify:       openrouter.Refusal,
 				States:         states,
-				Models:         modelNames(model),
+				Models:         routerModels,
 				ColdPolicy:     stack.ColdPolicy,
 				WaitTimeout:    time.Duration(stack.WaitTimeout),
-				MaxConcurrency: model.MaxConcurrency,
+				MaxConcurrency: maxConcurrency,
 				Logger:         logger,
 			})
 			if err != nil {
@@ -231,7 +256,10 @@ request.`,
 				return fmt.Errorf("gateway: %w", err)
 			}
 			target := backendURL
-			if !local {
+			switch {
+			case noGPU:
+				target = "frontier model " + stack.Fallback + ", no GPU"
+			case !local:
 				target = awsx.GroupName(stackName) + " in " + stack.Region
 			}
 			logger.Info("gateway listening",

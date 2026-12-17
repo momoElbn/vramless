@@ -184,3 +184,35 @@ func wait(t *testing.T, what string, done func() bool) {
 		}
 	}
 }
+
+// Phase 10D: a stack with gpu off serves its frontier model alone. There is
+// no group in the account, nothing is woken, and the model is the only one
+// listed.
+func TestServeFrontierOnly(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {gpu: \"off\", fallback: ergo}}\n")
+	h.cloud.Update(func() { h.cloud.Params[awsx.APIKeyParam("dev")] = "k" })
+
+	addr, stop := serveStack(t, h)
+	base := "http://" + addr + "/v1"
+	models := fetch(t, "k", http.MethodGet, base+"/models", "")
+	if !strings.Contains(models, `"vramless/ergo"`) || strings.Contains(models, "dev-tiny") || strings.Contains(models, "qwen4") {
+		t.Errorf("models: %s", models)
+	}
+	body := fetch(t, "k", http.MethodPost, base+"/chat/completions", `{"model":"vramless/ergo","max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`)
+	if !strings.Contains(body, `"chat.completion"`) {
+		t.Errorf("answer = %s", body)
+	}
+	if h.cloud.BedrockAnswers != 1 {
+		t.Errorf("Bedrock answered %d times, want once", h.cloud.BedrockAnswers)
+	}
+	for _, call := range h.cloud.Calls() {
+		if strings.Contains(call, "SetDesiredCapacity") || strings.Contains(call, "DescribeAutoScalingGroups") || strings.Contains(call, "RunInstances") {
+			t.Errorf("a frontier-only stack called %s", call)
+		}
+	}
+	log := stop()
+	if !strings.Contains(log, "no GPU") {
+		t.Errorf("the log doesn't say there is no GPU:\n%s", log)
+	}
+}

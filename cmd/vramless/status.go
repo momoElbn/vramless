@@ -62,10 +62,14 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	}
 	u := env.output(out)
 	u.SetVerbose(verbose)
+	modelLabel := r.stack.Model
+	if r.stack.NoGPU() {
+		modelLabel = r.stack.Fallback + ", no GPU"
+	}
 	if u.Pretty() {
-		u.Header(r.name, r.stack.Model, r.stack.Region)
+		u.Header(r.name, modelLabel, r.stack.Region)
 	} else {
-		fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, r.stack.Model)
+		fmt.Fprintf(out, "Stack %s in %s, model %s\n\n", r.name, r.stack.Region, modelLabel)
 	}
 
 	var found problems
@@ -81,7 +85,9 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	if err != nil {
 		return err
 	}
-	if m, err := findModel(load, r.stack.Model); err != nil {
+	if r.stack.NoGPU() {
+		// no GPU model to find or compare with what is deployed
+	} else if m, err := findModel(load, r.stack.Model); err != nil {
 		found.add(err.Error(), "vramless up --model <model>")
 	} else if hasState && deployed.ModelRepo != "" && (deployed.ModelRepo != m.HFRepo || deployed.ModelRevision != m.Revision) {
 		found.add(fmt.Sprintf("the deployed stack serves %s, not the config's %s", deployed.ServedName, m.ID), "vramless up")
@@ -102,12 +108,16 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		found.add(err.Error(), "check your AWS configuration, then `aws sso login` (or `aws configure`)")
 	}
 	if err != nil {
-		row("GPU", "unknown")
+		if !r.stack.NoGPU() {
+			row("GPU", "unknown")
+		}
 		clients = nil
 	}
 
-	isDeployed := false
-	if clients != nil {
+	// A stack with no GPU has nothing in AWS to ask about: it is "deployed"
+	// once its gateway is meant to run.
+	isDeployed := r.stack.NoGPU()
+	if clients != nil && !r.stack.NoGPU() {
 		if isDeployed, err = gpuStatus(ctx, u, env, clients, r, gatewayUp, row, &found); err != nil {
 			return err
 		}
@@ -128,7 +138,9 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		}
 	}
 
-	if u.Pretty() {
+	if r.stack.NoGPU() {
+		row("Model", "%s", fallbackLine(ctx, load, clients, r, &found, u.Pretty()))
+	} else if u.Pretty() {
 		row("Fallback", "%s", fallbackLine(ctx, load, clients, r, &found, true))
 		if r.stack.Hybrid != config.HybridOff {
 			row("Plan agent", "%s", hybridLine(ctx, load, clients, r, &found, true))
@@ -333,6 +345,20 @@ func today(ctx context.Context, u *ui.UI, env cloudEnv, load catalogLoader, r st
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if r.stack.NoGPU() {
+		// No GPU time to count: the requests, their tokens and what they cost.
+		cost := "unknown"
+		if prices, err := frontierPrices(ctx, load, r.cfg, r.stack, env.frontier.openRouter); err == nil {
+			cost = money(meter.Summarize(r.name, midnight, now, meter.ByNone, prices, reqs, nil).Total.FrontierCostUSD)
+		}
+		t := meter.Summarize(r.name, midnight, now, meter.ByNone, meter.Prices{}, reqs, nil).Total
+		if u.Pretty() {
+			row("Today", "%s · %s tokens in, %s out · %s", plural(t.Requests, "request"), thousands(t.PromptTokens), thousands(t.CompletionTokens), shortMoney(cost))
+		} else {
+			row("Today", "%d request(s), %s prompt and %s completion tokens (%s)", t.Requests, thousands(t.PromptTokens), thousands(t.CompletionTokens), cost)
+		}
+		return nil
+	}
 	rep := meter.Summarize(r.name, midnight, now, meter.ByNone, meter.Prices{}, reqs, ups)
 	cost := money(&rep.GPU.CostUSD)
 	if rep.GPU.UnpricedHours > 0 {
@@ -491,7 +517,9 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 	}
 	when := "while the GPU is off or busy"
 	onlyWhen := ""
-	if stack.ColdPolicy != config.ColdFallback {
+	if stack.NoGPU() {
+		when = "every request (the stack has no GPU)"
+	} else if stack.ColdPolicy != config.ColdFallback {
 		when = fmt.Sprintf("only when the GPU is busy or fails (cold_policy: %s)", stack.ColdPolicy)
 		onlyWhen = " · only when the GPU is busy or fails"
 	}

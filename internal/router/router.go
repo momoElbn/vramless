@@ -61,12 +61,14 @@ const (
 
 // Config is what the router needs.
 type Config struct {
-	// GPU is the self-hosted backend. Required.
+	// GPU is the self-hosted backend. Required, except for a frontier-only
+	// stack (Phase 10D): with GPU nil, Hybrid answers every request, nothing
+	// is woken, and Models and States may be empty.
 	GPU backend.Backend
 	// Fallback takes requests the GPU can't. Nil means no fallback: the
 	// fallback cold policy then answers like the error policy.
 	Fallback backend.Backend
-	// States reports and wakes the GPU. Required.
+	// States reports and wakes the GPU. Required with a GPU.
 	States wake.StateSource
 	// Models are the names the stack's model is served under (its
 	// served_name and catalog ID). Other models get ErrUnknownModel.
@@ -224,12 +226,19 @@ type Router struct {
 
 // New returns a Router and starts watching the GPU's state.
 func New(cfg Config) (*Router, error) {
+	if cfg.GPU == nil && cfg.Hybrid != nil && len(cfg.Models) == 0 {
+		// Frontier only: the GPU's state is never read, and the router
+		// holds one that never changes.
+		cfg.States = wake.Static(wake.Cold)
+	}
 	switch {
-	case cfg.GPU == nil:
+	case cfg.GPU == nil && cfg.Hybrid == nil:
 		return nil, errors.New("router: no GPU backend")
+	case cfg.GPU == nil && len(cfg.Models) > 0:
+		return nil, errors.New("router: model names for a GPU that isn't there")
 	case cfg.States == nil:
 		return nil, errors.New("router: no state source")
-	case len(cfg.Models) == 0:
+	case cfg.GPU != nil && len(cfg.Models) == 0:
 		return nil, errors.New("router: no model names")
 	case cfg.Hybrid != nil && len(cfg.HybridModels) == 0:
 		return nil, errors.New("router: a hybrid backend without its model's names")
@@ -395,6 +404,10 @@ func (r *Router) openHybrid(ctx context.Context, req *backend.Request) (*Answer,
 			}
 			r.log.LogAttrs(ctx, slog.LevelWarn, "the hybrid model's provider refused a request",
 				slog.String("backend", r.hybridName), slog.Int("status", he.StatusCode), slog.String("cause", cause))
+			if r.gpu == nil {
+				return nil, &RefusedError{Cause: cause, HTTP: he,
+					Msg: fmt.Sprintf("the model %s didn't answer (HTTP %d): %s", req.Model, he.StatusCode, what)}
+			}
 			return nil, &RefusedError{Cause: cause, HTTP: he,
 				Msg: fmt.Sprintf("the hybrid model %s didn't answer (HTTP %d): %s. The request wasn't sent to another model; switch to the build agent to use the GPU's", req.Model, he.StatusCode, what)}
 		}
