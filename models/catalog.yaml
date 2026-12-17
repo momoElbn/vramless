@@ -32,38 +32,44 @@ models:
 
   - id: qwen4-35b-budget # selected by --budget
     status: candidate
-    # Unsloth's UD-IQ4_XS GGUF, served by Strata (Phase 9B, D18, D24). On an
-    # L4 llama.cpp keeps the experts that don't fit in RAM and computes them
-    # on the CPU; Strata runs this build from the GGUF files with every
-    # expert on the GPU, the n-gram table read from disk, and Qwen4's MTP
-    # layer as its drafter.
-    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
-    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+    # ISTA-DASLab's GSQ-RCO IQ3_XXS GGUF (about 3.25 bits a weight), served
+    # by Strata (Phase 9B, D18, D24): every expert fits the L4, the n-gram
+    # table is read from disk, and Qwen4's MTP layer drafts. Measured on the
+    # same L4 against Unsloth's UD-IQ4_XS on Strata
+    # (bench/results/budget-strata-2026-12-17.json) and llama.cpp's
+    # UD-Q4_K_XL (bench/results/budget-context-2026-12-17.json). Its quality
+    # isn't measured by Vramless yet: status stays candidate until
+    # evals/results has it.
+    hf_repo: ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
+    revision: 57c1c9fe6aeb68330d48cbe970f17e514896ba88
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
     engine: strata
     # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU
     # AMI's driver is newer than the 575 it needs.
     image: ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e
-    # The files Strata's UD-IQ4_XS build reads, under the names it looks for
-    # (byte for byte those Strata pins at Unsloth's 252c8a4e): the model
-    # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB, the same bytes in every
-    # quantization; Strata names it after UD-Q4_K_XL's) and the MTP layer
-    # (1.9 GiB) its drafter is made from.
-    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
-            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
-            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf]
+    # The model (14.5 GiB, MTP inside) and the Q8_0 n-gram table (20.3 GiB),
+    # byte for byte those Strata pins. Strata looks for the table under
+    # Unsloth's UD-Q6_K_XL name; links give it that name, and the one that
+    # pairs with the model's own -00001-of-00002.
+    files: [Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf, ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf]
+    links: { Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf,
+             Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf }
     # Strata's image reads its settings from the environment
     # (docs/DOCKER.md in Strata's repository):
+    # - CONTEXT: 262,144, the context Qwen4 was trained on. 1,048,576 ran as
+    #   fast (both files above), but beyond 256K Strata adds rope scaling it
+    #   calls experimental and warns that answers may get less reliable;
+    #   VRAMLESS_CONTEXT=1048576 serves it;
     # - FAMILY, MODEL: the build;
     # - PARALLEL=1 (max_concurrency), an 8-bit KV cache;
     # - DRAFTING=mtp: Qwen4's MTP layer drafts;
     # - VISION=off: no picture reader; TUNE=skip: no 20-minute tuning on each
     #   new instance.
-    # CONTEXT is left to the context sweep; until then Strata chooses the
-    # largest that fits.
-    args: [FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+    args: [CONTEXT=262144, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8,
            DRAFTING=mtp, VISION=off, TUNE=skip]
+    context: 262144   # measured: bench/results/budget-strata-gsq-2026-12-17.json
+    max_output: 32768
     max_concurrency: 1
 
   - id: dev-tiny
@@ -204,7 +210,6 @@ gpu_profiles:
   # the model's files. The order isn't a priority: price-capacity-optimized
   # launches the cheapest type with Spot capacity in each zone (gr6 isn't in
   # ca-central-1d). The T4 (g4dn, 16 GB) is left out: the model doesn't fit
-  # it, and on it llama.cpp ran at about half the L4's speed
-  # (bench/results/budget-context-2026-12-17.json).
+  # it (llama.cpp's speed on it: bench/results/budget-context-2026-12-17.json).
   budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

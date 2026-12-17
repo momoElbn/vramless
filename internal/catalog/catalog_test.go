@@ -126,6 +126,7 @@ func TestInvalidFixtures(t *testing.T) {
 		"strata-without-model":        `model "packed": engine strata needs MODEL=<build> in args`,
 		"strata-reserved-setting":     `model "packed": args: PORT is set on the instance`,
 		"strata-not-a-setting":        `model "packed": args: "--jinja" is not a NAME=value setting`,
+		"strata-bad-link":             `model "packed": links: "../escape.gguf" -> "Q4/Big-Q4-00002-of-00002.gguf": want a file name`,
 		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
 		"llamacpp-model-not-in-files": `model "gguf": --model /models/Q8/Big-Q4-00001-of-00002.gguf is not under /models/ or not one of the files`,
 		"bad-files-pattern":           `model "gguf": files: "../etc/*" is not a pattern`,

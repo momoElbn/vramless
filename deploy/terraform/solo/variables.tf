@@ -75,6 +75,17 @@ variable "root_gb" {
   }
 }
 
+variable "engine_links" {
+  description = "Strata only: more names for the model's files, as local name => the repository's path of one of them. Strata finds a build's files by the names it pins."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name, p in var.engine_links : can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*$", name)) && can(regex("^[A-Za-z0-9._/-]+$", p)) && !strcontains(p, "..")])
+    error_message = "engine_links must map file names to repository paths."
+  }
+}
+
 variable "spot_allocation_strategy" {
   description = "The group's Spot allocation strategy. Empty: capacity-optimized-prioritized (in the profile's order) when every type is offered in every zone, else price-capacity-optimized."
   type        = string

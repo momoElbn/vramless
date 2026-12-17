@@ -316,6 +316,38 @@ func TestSetInstanceTypesKeepsThePolicy(t *testing.T) {
 	}
 }
 
+// A group whose types aren't offered in the same zones allows them in one
+// attribute-based override: DescribeGroup reads them, and the types `up`
+// sets for a copy are undone as they were.
+func TestRestoreAllowedInstanceTypes(t *testing.T) {
+	ctx := context.Background()
+	cloud := deployed(t)
+	name := awsx.GroupName("dev")
+	cloud.Update(func() {
+		g := cloud.Groups[name]
+		g.Types, g.Allowed = []string{"g6.2xlarge", "gr6.4xlarge"}, true
+	})
+	g, err := awsx.DescribeGroup(ctx, cloud, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.InstanceTypes, []string{"g6.2xlarge", "gr6.4xlarge"}) {
+		t.Errorf("InstanceTypes = %q", g.InstanceTypes)
+	}
+	if err := awsx.SetInstanceTypes(ctx, cloud, g, []string{"m7i.xlarge"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := cloud.Group(name); got.Allowed || !slices.Equal(got.Types, []string{"m7i.xlarge"}) {
+		t.Errorf("for the copy: %+v", got)
+	}
+	if err := awsx.RestoreInstanceTypes(ctx, cloud, g); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := cloud.Group(name); !got.Allowed || !slices.Equal(got.Types, []string{"g6.2xlarge", "gr6.4xlarge"}) {
+		t.Errorf("restored: %+v", got)
+	}
+}
+
 func TestTerminated(t *testing.T) {
 	ctx := context.Background()
 	cloud := deployed(t)

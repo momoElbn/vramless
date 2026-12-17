@@ -53,6 +53,7 @@ locals {
     "/etc/vramless/agent.env"                         = join("", [for k, v in local.agent_env : "${k}=${v}\n"])
     "/etc/vramless/boot.env"                          = join("", [for k, v in local.boot_env : "${k}=${v}\n"])
     "/etc/vramless/engine.args"                       = join("", [for a in var.engine_args : "${a}\n"])
+    "/etc/vramless/engine.links"                      = join("", [for name, p in var.engine_links : "${name} ${p}\n"])
     "/usr/local/bin/vramless-engine"                  = file("${path.module}/files/vramless-engine.sh")
     "/etc/systemd/system/vramless-agent.service"      = file("${path.module}/files/vramless-agent.service")
     "/etc/systemd/system/vramless-engine.service"     = file("${path.module}/files/vramless-engine.service")

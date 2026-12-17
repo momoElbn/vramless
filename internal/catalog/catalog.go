@@ -129,9 +129,13 @@ type Model struct {
 	// Files are the patterns (path.Match, on the repository's paths) of the
 	// files to mirror; none means all of them. A llama.cpp or Strata model
 	// needs them: a GGUF repository holds every quantization.
-	Files          []string `yaml:"files,omitempty"`
-	MaxConcurrency int      `yaml:"max_concurrency"`
-	Fallback       string   `yaml:"fallback,omitempty"`
+	Files []string `yaml:"files,omitempty"`
+	// Links give a Strata model's files other names: local name -> the
+	// repository's path of one of the files. Strata finds a build's files by
+	// the names it pins, which another repository's copy may not have.
+	Links          map[string]string `yaml:"links,omitempty"`
+	MaxConcurrency int               `yaml:"max_concurrency"`
+	Fallback       string            `yaml:"fallback,omitempty"`
 
 	// The token limits clients are told about: the context the server is
 	// started with, and the most one answer may take from it. Set together;

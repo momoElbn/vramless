@@ -130,6 +130,9 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	default:
 		add("engine %q: want vllm, llamacpp or strata", m.Engine)
 	}
+	if len(m.Links) > 0 && m.EngineName() != EngineStrata {
+		add("links are for engine strata")
+	}
 	if m.MaxConcurrency < 1 {
 		add("max_concurrency must be at least 1")
 	}
@@ -220,6 +223,11 @@ func (m Model) validateStrata() []error {
 	}
 	if _, ok := m.Setting("MODEL"); !ok {
 		add("engine strata needs MODEL=<build> in args")
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.Links)) {
+		if p := m.Links[name]; name == "" || strings.ContainsAny(name, "/\\ \t\n") || strings.HasPrefix(name, ".") || !m.Wants(p) || strings.ContainsAny(p, " \t\n") {
+			add("links: %q -> %q: want a file name -> one of the files", name, p)
+		}
 	}
 	return errs
 }

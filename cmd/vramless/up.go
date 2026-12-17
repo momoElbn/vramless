@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -276,6 +277,7 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		Engine:          string(m.EngineName()),
 		EngineImage:     m.Image,
 		ModelFiles:      m.Files,
+		EngineLinks:     m.Links,
 		EngineArgs:      append(args, m.Args...),
 		AgentSHA256:     agentSHA,
 		IdleTimeout:     d.stack.IdleTimeout.String(),
@@ -297,6 +299,39 @@ func chaosNote(u *ui.UI, stack, region string) {
 // mirrorMarker is the object written once a model's weights are all mirrored.
 func mirrorMarker(m catalog.Model) string {
 	return "models/" + m.HFRepo + "/" + m.Revision + ".complete"
+}
+
+// weightsMirrored reports whether the bucket holds the files the model uses:
+// the revision's marker exists and, when the model uses part of the
+// repository, its list has a file for each pattern. A marker written for
+// other files of the repository doesn't count.
+func weightsMirrored(ctx context.Context, bucket awsx.Bucket, m catalog.Model) (bool, error) {
+	data, err := bucket.Get(ctx, mirrorMarker(m))
+	if errors.Is(err, awsx.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || len(m.Files) == 0 {
+		return err == nil, err
+	}
+	var list struct {
+		Files []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+	}
+	if json.Unmarshal(data, &list) != nil {
+		return false, nil // the agent mirrors again what it can't read
+	}
+	for _, p := range m.Files {
+		if !slices.ContainsFunc(list.Files, func(f struct {
+			Path string `json:"path"`
+		}) bool {
+			ok, _ := path.Match(p, f.Path)
+			return ok
+		}) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // accountFile records which account a stack's Terraform state belongs to.
@@ -434,7 +469,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 	mirrored := false
 	if exists {
-		if mirrored, err = bucket.Has(ctx, mirrorMarker(d.model)); err != nil {
+		if mirrored, err = weightsMirrored(ctx, bucket, d.model); err != nil {
 			return err
 		}
 	}
@@ -627,7 +662,11 @@ func sayer(u *ui.UI) func(pretty, plain string) string {
 // before anything is applied: on its smaller GPU a longer context is slower,
 // so the context is chosen from a measurement (scripts/check-budget-model.sh).
 func budgetContext(u *ui.UI, d deployment) {
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B at 4-bit on one L4 GPU (%s), served by %s", strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	build := "quantized"
+	if b, ok := d.model.Setting("MODEL"); ok {
+		build = b
+	}
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one L4 GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Notef("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return
@@ -862,7 +901,7 @@ func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Cl
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		off := awsx.SetDesired(cleanup, clients.ASG, name, 0)
-		restore := awsx.SetInstanceTypes(cleanup, clients.ASG, group, group.InstanceTypes)
+		restore := awsx.RestoreInstanceTypes(cleanup, clients.ASG, group)
 		if cleanupErr := errors.Join(off, restore); cleanupErr != nil {
 			err = errors.Join(err, fmt.Errorf("%w; run `vramless down`, then `vramless up` again", cleanupErr))
 		}
@@ -884,7 +923,7 @@ func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Cl
 	})
 	start, noCapacity := env.now(), false
 	for polls := 0; ; polls++ {
-		done, err := bucket.Has(deadline, mirrorMarker(d.model))
+		done, err := weightsMirrored(deadline, bucket, d.model)
 		if err != nil {
 			return err
 		}

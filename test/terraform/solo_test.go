@@ -167,7 +167,8 @@ func TestSoloPlan(t *testing.T) {
 			"engine":                   "strata",
 			"engine_image":             "ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:" + strings.Repeat("d", 64),
 			"engine_args":              []string{"FAMILY=qwen4-35b-a3b", "MODEL=UD-IQ4_XS", "CONTEXT=524288"},
-			"model_files":              []string{"UD-IQ4_XS/*-00001-of-00002.gguf", "UD-Q4_K_XL/*-00002-of-00002.gguf"},
+			"model_files":              []string{"m-IQ3_XXS-00001-of-00002.gguf", "ngram/m-Q8_0.gguf"},
+			"engine_links":             map[string]string{"m-IQ3_XXS-00002-of-00002.gguf": "ngram/m-Q8_0.gguf"},
 		}))
 		checkMixedZonesGroup(t, p, types)
 		script, files := userData(t, p)
@@ -179,6 +180,7 @@ func TestSoloPlan(t *testing.T) {
 			{"/etc/vramless/agent.env", "VRAMLESS_MODEL_DIR=/opt/vramless/models"},
 			{"/etc/vramless/agent.env", "VRAMLESS_ENGINE_KEY_FILE=/run/vramless/engine-key"},
 			{"/etc/vramless/engine.args", "FAMILY=qwen4-35b-a3b\nMODEL=UD-IQ4_XS\nCONTEXT=524288"},
+			{"/etc/vramless/engine.links", "m-IQ3_XXS-00002-of-00002.gguf ngram/m-Q8_0.gguf"},
 		} {
 			if !strings.Contains(files[want[0]], want[1]+"\n") {
 				t.Errorf("%s lacks %s", want[0], want[1])
@@ -285,6 +287,7 @@ func TestSoloPlan(t *testing.T) {
 			{"a line break in an argument", "engine_args", []string{"--a\nb"}},
 			{"an unknown engine", "engine", "tgi"},
 			{"an unknown Spot strategy", "spot_allocation_strategy", "cheapest"},
+			{"a link out of the model's folder", "engine_links", map[string]string{"x.gguf": "../etc/passwd"}},
 			{"a comma in a file pattern", "model_files", []string{"a,b"}},
 			{"a quote in the agent URL", "agent_source", "https://example.com/'; true"},
 		} {
@@ -617,7 +620,7 @@ func userData(t *testing.T, p *plan) (string, map[string]string) {
 func checkBoot(t *testing.T, script string, files map[string]string) {
 	t.Helper()
 	for _, path := range []string{
-		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/engine.args",
+		"/etc/vramless/agent.env", "/etc/vramless/boot.env", "/etc/vramless/engine.args", "/etc/vramless/engine.links",
 		"/usr/local/bin/vramless-engine",
 		"/etc/systemd/system/vramless-agent.service", "/etc/systemd/system/vramless-engine.service",
 		"/etc/systemd/system/vramless-scale-down.service",

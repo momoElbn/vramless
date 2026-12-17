@@ -66,6 +66,10 @@ case $VRAMLESS_ENGINE in
     while IFS= read -r -d '' f; do
       ln -sf "/models/${f#"$VRAMLESS_MODEL_DIR"/}" "$files/${f##*/}"
     done < <(find "$VRAMLESS_MODEL_DIR" \( -path "$files" -o -path "$data" \) -prune -o -type f -print0)
+    # The catalog's links: names Strata looks for that the copies don't have.
+    while read -r name file; do
+      [[ -n $name ]] && ln -sf "/models/$file" "$files/$name"
+    done </etc/vramless/engine.links
     hardware+=(--volume "$VRAMLESS_MODEL_DIR:/models:ro" --volume "$data:/data"
       --volume "$key:/run/secrets/engine-key:ro"
       --env MODEL_PATH=/models/.strata-files --env API_KEY_FILE=/run/secrets/engine-key --env PORT=8000

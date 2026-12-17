@@ -43,26 +43,27 @@ const (
 // Vars are the module's inputs. The CLI sets them from the config and the
 // model catalog.
 type Vars struct {
-	Stack           string   `json:"stack"`
-	Region          string   `json:"region"`
-	VramlessVersion string   `json:"vramless_version"`
-	ClientCIDR      string   `json:"client_cidr"`
-	GPUProfile      string   `json:"gpu_profile"`
-	InstanceTypes   []string `json:"instance_types"`
-	RootGB          int      `json:"root_gb"`
-	SpotAllocation  string   `json:"spot_allocation_strategy,omitempty"` // empty: the module chooses
-	ModelRepo       string   `json:"model_repo"`
-	ModelRevision   string   `json:"model_revision"`
-	ServedName      string   `json:"served_name"`
-	Engine          string   `json:"engine,omitempty"` // empty: vllm, the module's default
-	EngineImage     string   `json:"engine_image"`
-	EngineArgs      []string `json:"engine_args"`
-	ModelFiles      []string `json:"model_files"`
-	AgentSHA256     string   `json:"agent_sha256"`
-	IdleTimeout     string   `json:"idle_timeout"`
-	MaxUptime       string   `json:"max_uptime"`
-	CreateBucket    bool     `json:"create_bucket"`
-	EnableChaos     bool     `json:"enable_chaos"`
+	Stack           string            `json:"stack"`
+	Region          string            `json:"region"`
+	VramlessVersion string            `json:"vramless_version"`
+	ClientCIDR      string            `json:"client_cidr"`
+	GPUProfile      string            `json:"gpu_profile"`
+	InstanceTypes   []string          `json:"instance_types"`
+	RootGB          int               `json:"root_gb"`
+	SpotAllocation  string            `json:"spot_allocation_strategy,omitempty"` // empty: the module chooses
+	ModelRepo       string            `json:"model_repo"`
+	ModelRevision   string            `json:"model_revision"`
+	ServedName      string            `json:"served_name"`
+	Engine          string            `json:"engine,omitempty"` // empty: vllm, the module's default
+	EngineImage     string            `json:"engine_image"`
+	EngineArgs      []string          `json:"engine_args"`
+	ModelFiles      []string          `json:"model_files"`
+	EngineLinks     map[string]string `json:"engine_links,omitempty"` // Strata: local name -> the repository's path
+	AgentSHA256     string            `json:"agent_sha256"`
+	IdleTimeout     string            `json:"idle_timeout"`
+	MaxUptime       string            `json:"max_uptime"`
+	CreateBucket    bool              `json:"create_bucket"`
+	EnableChaos     bool              `json:"enable_chaos"`
 }
 
 // Plan is what an apply would do, by resource address.

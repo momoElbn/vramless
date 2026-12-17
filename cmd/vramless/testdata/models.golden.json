@@ -39,7 +39,7 @@
         "gr6.4xlarge",
         "g6.8xlarge"
       ],
-      "context": 0,
+      "context": 262144,
       "spot_low": null,
       "spot_high": null
     }

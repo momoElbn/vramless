@@ -5,6 +5,7 @@
 package awsfake
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -52,7 +53,10 @@ type Group struct {
 	Desired         int32
 	TemplateVersion string
 	Types           []string
-	Instances       []Instance
+	// Allowed: the group lists Types as the allowed types of one
+	// attribute-based override, not an override each.
+	Allowed   bool
+	Instances []Instance
 
 	// scaleIn counts the reads left before a scale-in to 0 takes effect.
 	scaleIn int
@@ -302,8 +306,14 @@ func (c *Cloud) DescribeAutoScalingGroups(ctx context.Context, in *autoscaling.D
 		lt := &asgtypes.LaunchTemplate{LaunchTemplateSpecification: &asgtypes.LaunchTemplateSpecification{
 			LaunchTemplateId: aws.String("lt-" + name), LaunchTemplateName: aws.String(name), Version: aws.String(g.TemplateVersion),
 		}}
-		for _, t := range g.Types {
-			lt.Overrides = append(lt.Overrides, asgtypes.LaunchTemplateOverrides{InstanceType: aws.String(t)})
+		if g.Allowed {
+			lt.Overrides = []asgtypes.LaunchTemplateOverrides{{InstanceRequirements: &asgtypes.InstanceRequirements{
+				AllowedInstanceTypes: slices.Clone(g.Types),
+			}}}
+		} else {
+			for _, t := range g.Types {
+				lt.Overrides = append(lt.Overrides, asgtypes.LaunchTemplateOverrides{InstanceType: aws.String(t)})
+			}
 		}
 		a := asgtypes.AutoScalingGroup{
 			AutoScalingGroupName: aws.String(name),
@@ -385,9 +395,18 @@ func (c *Cloud) terminate(g *Group) {
 // UpdateAutoScalingGroup implements awsx.AutoScaling: the instance types.
 func (c *Cloud) UpdateAutoScalingGroup(ctx context.Context, in *autoscaling.UpdateAutoScalingGroupInput, _ ...func(*autoscaling.Options)) (*autoscaling.UpdateAutoScalingGroupOutput, error) {
 	var types []string
+	var allowed, bad bool
 	if p := in.MixedInstancesPolicy; p != nil && p.LaunchTemplate != nil {
 		for _, o := range p.LaunchTemplate.Overrides {
-			types = append(types, aws.ToString(o.InstanceType))
+			switch {
+			case o.InstanceRequirements != nil:
+				allowed = true
+				types = append(types, o.InstanceRequirements.AllowedInstanceTypes...)
+			case aws.ToString(o.InstanceType) == "":
+				bad = true
+			default:
+				types = append(types, aws.ToString(o.InstanceType))
+			}
 		}
 	}
 	done, err := c.begin(ctx, "UpdateAutoScalingGroup", strings.Join(types, ","))
@@ -405,7 +424,10 @@ func (c *Cloud) UpdateAutoScalingGroup(ctx context.Context, in *autoscaling.Upda
 			return nil, apiError("ValidationError", "give the launch template's ID or its name, not both")
 		}
 	}
-	g.Types = types
+	if bad { // as AWS does
+		return nil, apiError("ValidationError", "Value '' at 'mixedInstancesPolicy.launchTemplate.overrides.1.member.instanceType' failed to satisfy constraint")
+	}
+	g.Types, g.Allowed = types, allowed
 	return &autoscaling.UpdateAutoScalingGroupOutput{}, nil
 }
 
@@ -726,6 +748,25 @@ func (c *Cloud) HeadObject(ctx context.Context, in *s3.HeadObjectInput, _ ...fun
 		return nil, apiError("NotFound", "no object %s", key)
 	}
 	return &s3.HeadObjectOutput{Metadata: o.Metadata}, nil
+}
+
+// GetObject implements awsx.S3.
+func (c *Cloud) GetObject(ctx context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	key := aws.ToString(in.Key)
+	done, err := c.begin(ctx, "GetObject", key)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := b[key]
+	if !ok {
+		return nil, apiError("NoSuchKey", "no object %s", key)
+	}
+	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(o.Data)), Metadata: o.Metadata}, nil
 }
 
 // PutObject implements awsx.S3.
