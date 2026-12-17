@@ -19,7 +19,7 @@ const pages = files.filter((f) => f.endsWith(".html"));
 const name = (f) => "/" + relative(dist, f).replace(/index\.html$/, "");
 
 // ---- required files and size budgets ------------------------------------------
-for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "how-it-works/index.html", "install/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/og-image.png"]) {
+for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "how-it-works/index.html", "install/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png"]) {
   if (!existsSync(join(dist, f))) bad(f, "missing from the build");
 }
 const size = (f) => statSync(join(dist, f)).size;
@@ -85,6 +85,12 @@ for (const [page, src] of html) {
     const norm = (s) => s.split("\n").map((l) => l.replace(/\s+$/, "")).join("\n").trim();
     if (norm(shown) !== norm(goldenText(m[1]))) bad(page, `the terminal for ${m[1]} differs from the golden file`);
   }
+
+  // the sources of the figures stay in the markup (data-source) and in the repository; the pages don't link them
+  // (open-source.html points at the folder once)
+  if (!page.includes("open-source") && /href="[^"]*bench\/results/.test(src)) bad(page, "links a result file; the figures keep it in data-source only");
+  const topbar = src.match(/<nav id="menu"[^>]*>\s*<ul>[\s\S]*?<\/ul>/);
+  if (topbar && topbar[0].includes('href="/install/"')) bad(page, "the top bar lists Install: the Get started button is that page");
 
   // numbers: a measured figure names the file it comes from
   const body = src.replace(/<figure class="terminal"[\s\S]*?<\/figure>/g, "");

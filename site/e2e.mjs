@@ -54,6 +54,91 @@ await test("the menu opens on a phone", async () => {
   await ctx.close();
 });
 
+await test("the top bar has no Install link, only the Get started button", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/");
+  assert.equal(await page.locator("#menu ul a", { hasText: "Install" }).count(), 0);
+  assert.equal(await page.locator("#menu a.btn", { hasText: "Get started" }).getAttribute("href"), "/install/");
+  await ctx.close();
+});
+
+await test("the box under the pointer glows blue and follows it", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/product/");
+  const card = page.locator(".card").first();
+  await card.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1200);
+  const box = await card.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.move(box.x + 60, box.y + 50);
+  await page.waitForTimeout(500);
+  const glow = await card.evaluate((el) => ({ shadow: getComputedStyle(el).boxShadow, spot: getComputedStyle(el, "::after").opacity, mx: el.style.getPropertyValue("--mx") }));
+  assert.match(glow.shadow, /22, 104, 236/, "no blue glow: " + glow.shadow);
+  assert.equal(glow.spot, "1");
+  assert.ok(glow.mx.endsWith("px"), "the spotlight doesn't follow the pointer");
+  await ctx.close();
+});
+
+await test("the numbers count up and the terminal prints itself", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/");
+  const first = page.locator(".stat .big span").first();
+  await first.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(2200);
+  assert.equal((await first.textContent()).trim(), "1,048,576", "the figure doesn't end on its real value");
+  await page.locator(".terminal").first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(".terminal.go").count(), 1, "the terminal never started printing");
+  await ctx.close();
+});
+
+await test("the stat boxes keep their size while the numbers count", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/");
+  const cards = page.locator(".stat");
+  await cards.first().scrollIntoViewIfNeeded();
+  const sizes = new Set();
+  for (let i = 0; i < 14; i++) {
+    const boxes = await cards.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+    sizes.add(boxes.join(","));
+    await page.waitForTimeout(150);
+  }
+  assert.equal(sizes.size, 1, "the boxes changed size while counting: " + [...sizes].join(" | "));
+  await ctx.close();
+});
+
+await test("the four modes light up in turn and the default one stays lit", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop });
+  const page = await ctx.newPage();
+  await page.goto(base + "/product/");
+  await page.locator("[data-tour]").scrollIntoViewIfNeeded();
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) {
+    const lit = await page.locator("[data-tour] > .card.lit .kicker").allTextContents();
+    assert.ok(lit.length <= 1, "more than one card is lit");
+    lit.forEach((t) => seen.add(t.trim().split(" ")[0]));
+    await page.waitForTimeout(200);
+  }
+  assert.deepEqual([...seen].sort(), ["Frontier", "Hybrid", "Solo", "Team"]);
+  assert.match((await page.locator("[data-tour] > .card.lit .kicker").allTextContents()).join(), /Solo/, "the default doesn't stay lit");
+  await ctx.close();
+});
+
+await test("a command block has a Copy button that copies the commands", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.desktop, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await ctx.newPage();
+  await page.goto(base + "/install/");
+  await page.locator("#quickstart").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Copy the commands" }).first().click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(copied, /^brew install momoelbn\/tap\/vramless\nvramless init\nvramless up$/);
+  await ctx.close();
+});
+
 await test("everything shows with reduced motion", async () => {
   const ctx = await browser.newContext({ reducedMotion: "reduce" });
   const page = await ctx.newPage();

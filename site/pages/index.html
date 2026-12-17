@@ -53,7 +53,7 @@ path: /
 <section class="wrap reveal" id="tested">
   <div class="section-head">
     <h2>Tested on a real <span class="blue">AWS account.</span></h2>
-    <p>Every figure here was measured on the maintainer's own account, and each names the file it comes from.</p>
+    <p>Every figure here was measured on the maintainer's own account. The raw results are public in the repository.</p>
   </div>
   <div class="grid g4">
     <div class="card stat">
@@ -82,7 +82,7 @@ path: /
       <div class="foot"><span data-source="bench/results/coldstart-2026-12-15.json">562 s</span> billed for <span data-source="bench/results/coldstart-2026-12-15.json">549 s</span> of uptime</div>
     </div>
   </div>
-  <p class="source">Live checks on the maintainer's account in ca-central-1, December 15–16, 2026, in <a href="https://github.com/momoElbn/vramless/tree/main/bench/results">bench/results</a>. A cold GPU takes minutes to boot (about <span data-source="bench/results/phase9-live-2026-12-15.json" data-derived="boots.0.boot_s.ready, 550.8 s">9 minutes</span> on its first boot), which is what the frontier fallback is for.</p>
+  <p class="source">Live checks on the maintainer's account in ca-central-1, December 15–16, 2026. A cold GPU takes minutes to boot (about <span data-source="bench/results/phase9-live-2026-12-15.json" data-derived="boots.0.boot_s.ready, 550.8 s">9 minutes</span> on its first boot), which is what the frontier fallback is for.</p>
 </section>
 
 <section class="band reveal" id="modes">
@@ -91,8 +91,8 @@ path: /
       <h2>Four ways to <span class="blue">run it.</span></h2>
       <p>One CLI, one gateway, the same opencode setup. Pick the one that fits the work.</p>
     </div>
-    <div class="grid g4">
-      <div class="card sel"><div class="kicker">Solo</div><h3>One GPU, yours.</h3><p>A Spot GPU that scales between zero and one. The default.</p><ul><li>Off when idle</li><li>Frontier fallback while it wakes</li></ul></div>
+    <div class="grid g4" data-tour>
+      <div class="card sel"><div class="kicker">Solo <span class="pill">Default</span></div><h3>One GPU, yours.</h3><p>A Spot GPU that scales between zero and one.</p><ul><li>Off when idle</li><li>Frontier fallback while it wakes</li></ul></div>
       <div class="card"><div class="kicker">Hybrid</div><h3>Plan on a frontier model.</h3><p>opencode's plan agent uses a frontier model. The build agent stays on your GPU.</p><ul><li>Planning never wakes the GPU</li><li>Billed per token</li></ul></div>
       <div class="card"><div class="kicker">Frontier only</div><h3>No GPU at all.</h3><p>The same gateway and key, with every request on a frontier model.</p><ul><li>Nothing runs, nothing bills idle</li><li>No GPU quota to request</li></ul></div>
       <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU, a few people.</h3><p>A shared GPU with a key and a quota for each person.</p><ul><li>Off when everyone is idle</li><li>No Kubernetes</li></ul></div>

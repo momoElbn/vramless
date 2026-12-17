@@ -75,5 +75,5 @@ path: /how-it-works/
     <div class="card"><h3>It covers.</h3><p>New requests go to the frontier fallback at once, and Auto Scaling launches a replacement instance.</p></div>
     <div class="card"><h3>It was tested.</h3><p>In a live test with AWS's own interruption simulator, nothing hung, no stream ended without its finish marker, and the replacement came up on its own (<span data-source="bench/results/spot-reclaim-2026-12-16.json">241 s</span> from notice to ready, on a small CPU instance).</p></div>
   </div>
-  <p class="source">Result: <a href="https://github.com/momoElbn/vramless/blob/main/bench/results/spot-reclaim-2026-12-16.json">bench/results/spot-reclaim-2026-12-16.json</a>. The gateway itself adds <span data-source="bench/results/gateway-overhead-2026-12-13.json">80</span> microseconds at the median to a request (<a href="https://github.com/momoElbn/vramless/blob/main/bench/results/gateway-overhead-2026-12-13.json">gateway-overhead-2026-12-13.json</a>).</p>
+  <p class="source">The gateway itself adds <span data-source="bench/results/gateway-overhead-2026-12-13.json">80</span> microseconds at the median to a request.</p>
 </section>
