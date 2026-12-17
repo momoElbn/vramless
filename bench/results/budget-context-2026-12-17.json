@@ -1,0 +1,296 @@
+{
+  "date": "2026-12-17",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "qwen4-35b-budget",
+  "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF",
+  "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+  "engine": "llamacpp",
+  "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:975f38f9d9eebbd53c0c0eeb76f9c1589683ac2bc659173836c79fcd0c5b0f10",
+  "args": [
+    "--model",
+    "/models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "--jinja",
+    "--parallel",
+    "1",
+    "--fit",
+    "on",
+    "--flash-attn",
+    "on",
+    "--cache-type-k",
+    "q8_0",
+    "--cache-type-v",
+    "q8_0",
+    "--load-mode",
+    "mmap",
+    "--lazy-mode",
+    "on",
+    "--spec-type",
+    "draft-mtp",
+    "--spec-draft-n-max",
+    "2",
+    "--temp",
+    "1.0",
+    "--top-p",
+    "0.95",
+    "--top-k",
+    "20",
+    "--min-p",
+    "0.0",
+    "--metrics",
+    "--no-webui"
+  ],
+  "gpu_profile": "budget-gpu",
+  "vramless_version": "dev",
+  "prompt": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, in path order, then a request for a one-sentence summary",
+  "contexts": [
+    {
+      "context": 131072,
+      "served_context": 131072,
+      "instance_type": "g4dn.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 96.6,
+        "image": 143.5,
+        "ready": 376.7,
+        "weights": 214.1
+      },
+      "prefill": [
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 198627.593,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 100.27307736644627,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 0,
+          "wall_s": 198.84
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 114182.81,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 174.31695716719528,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 114.42
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 114640.991,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 173.62027165309485,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 115.05
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1579.084,
+          "predicted_ms": 15624.84,
+          "prompt_tokens_per_s": 39.896547618746055,
+          "predicted_tokens_per_s": 32.7043348923893,
+          "cached_tokens": 13,
+          "draft_accepted": 249,
+          "draft_tokens": 521,
+          "wall_s": 17.6
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1607.339,
+          "predicted_ms": 14810.053,
+          "prompt_tokens_per_s": 39.195216441584506,
+          "predicted_tokens_per_s": 34.50359023023078,
+          "cached_tokens": 13,
+          "draft_accepted": 263,
+          "draft_tokens": 495,
+          "wall_s": 16.69
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1612.516,
+          "predicted_ms": 15076.839,
+          "prompt_tokens_per_s": 39.06937977669679,
+          "predicted_tokens_per_s": 33.89304614846653,
+          "cached_tokens": 13,
+          "draft_accepted": 258,
+          "draft_tokens": 504,
+          "wall_s": 16.99
+        }
+      ],
+      "prefill_tokens_per_s": 173.62027165309485,
+      "decode_tokens_per_s": 33.89304614846653
+    },
+    {
+      "context": 1048576,
+      "served_context": 1048576,
+      "instance_type": "g4dn.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 89.2,
+        "image": 139.3,
+        "ready": 379.3,
+        "weights": 207
+      },
+      "prefill": [
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 323306.58,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 61.60406633233384,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 0,
+          "wall_s": 323.51
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 240324.217,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 82.82144949212505,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 240.85
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 3600.608,
+          "predicted_ms": 44219.486,
+          "prompt_tokens_per_s": 17.49704494352065,
+          "predicted_tokens_per_s": 11.555991401618734,
+          "cached_tokens": 13,
+          "draft_accepted": 253,
+          "draft_tokens": 513,
+          "wall_s": 48.23
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 3607.106,
+          "predicted_ms": 33343.011,
+          "prompt_tokens_per_s": 17.465524994275185,
+          "predicted_tokens_per_s": 15.32555053291378,
+          "cached_tokens": 13,
+          "draft_accepted": 287,
+          "draft_tokens": 446,
+          "wall_s": 37.33
+        }
+      ],
+      "prefill_tokens_per_s": null,
+      "decode_tokens_per_s": null,
+      "error": "request: 503 Service Unavailable: {\"error\":{\"code\":503,\"message\":\"server is shutting down\",\"type\":\"unavailable_error\"}}"
+    },
+    {
+      "context": 524288,
+      "served_context": 524288,
+      "instance_type": "gr6.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 95.1,
+        "image": 145.5,
+        "ready": 197.2,
+        "weights": 181.5
+      },
+      "prefill": [
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 42488.091,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 468.76664804733167,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 0,
+          "wall_s": 42.65
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 41979.839,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 474.13235672485547,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 42.5
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 41993.978,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 473.97272056483905,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 42.4
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 673.601,
+          "predicted_ms": 12023.268,
+          "prompt_tokens_per_s": 93.52717706773001,
+          "predicted_tokens_per_s": 42.500924041616635,
+          "cached_tokens": 13,
+          "draft_accepted": 266,
+          "draft_tokens": 490,
+          "wall_s": 12.96
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 672.153,
+          "predicted_ms": 11462.093,
+          "prompt_tokens_per_s": 93.72865999259098,
+          "predicted_tokens_per_s": 44.581735639381044,
+          "cached_tokens": 13,
+          "draft_accepted": 276,
+          "draft_tokens": 470,
+          "wall_s": 12.48
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 672.207,
+          "predicted_ms": 12959.778,
+          "prompt_tokens_per_s": 93.72113054460903,
+          "predicted_tokens_per_s": 39.42968776162678,
+          "cached_tokens": 13,
+          "draft_accepted": 245,
+          "draft_tokens": 531,
+          "wall_s": 13.89
+        }
+      ],
+      "prefill_tokens_per_s": 473.97272056483905,
+      "decode_tokens_per_s": 42.500924041616635
+    },
+    {
+      "context": 262144,
+      "served_context": 262144,
+      "instance_type": "g4dn.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 85.8,
+        "image": 131.8,
+        "ready": 355.9,
+        "weights": 203.3
+      },
+      "prefill": null,
+      "decode": null,
+      "prefill_tokens_per_s": null,
+      "decode_tokens_per_s": null,
+      "error": "request: 503 Service Unavailable: {\"error\":{\"code\":503,\"message\":\"server is shutting down\",\"type\":\"unavailable_error\"}}"
+    }
+  ]
+}

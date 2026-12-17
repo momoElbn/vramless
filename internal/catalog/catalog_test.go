@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -120,7 +121,12 @@ func TestInvalidFixtures(t *testing.T) {
 		// A model called in another Region.
 		"call-in-wrong-country": `fallback "sonnet": call_in.ca "us-east-1": want an AWS Region in ca`,
 		// The engine, and the files llama.cpp reads.
-		"unknown-engine":              `model "gguf": engine "tgi": want vllm or llamacpp`,
+		"unknown-engine": `model "gguf": engine "tgi": want vllm, llamacpp or strata`,
+		// Strata's settings.
+		"strata-without-model":        `model "packed": engine strata needs MODEL=<build> in args`,
+		"strata-reserved-setting":     `model "packed": args: PORT is set on the instance`,
+		"strata-not-a-setting":        `model "packed": args: "--jinja" is not a NAME=value setting`,
+		"strata-bad-link":             `model "packed": links: "../escape.gguf" -> "Q4/Big-Q4-00002-of-00002.gguf": want a file name`,
 		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
 		"llamacpp-model-not-in-files": `model "gguf": --model /models/Q8/Big-Q4-00001-of-00002.gguf is not under /models/ or not one of the files`,
 		"bad-files-pattern":           `model "gguf": files: "../etc/*" is not a pattern`,
@@ -277,5 +283,33 @@ func TestFallbackProviders(t *testing.T) {
 	}
 	if !bedrock.OnBedrock() || bedrock.OnOpenRouter() {
 		t.Error("a Bedrock-only model reports the wrong providers")
+	}
+}
+
+// A Strata model's args are the image's settings: the context is one of them.
+func TestStrataSettings(t *testing.T) {
+	m := Model{ID: "packed", Engine: EngineStrata, Args: []string{"MODEL=UD-IQ4_XS", "KV=int8"}}
+	if m.EngineTitle() != "Strata" || m.ContextArg() != "CONTEXT" || !m.LocalFiles() {
+		t.Errorf("engine %q, context arg %q, local files %v", m.EngineTitle(), m.ContextArg(), m.LocalFiles())
+	}
+	got := m.WithContext(262144)
+	if want := []string{"MODEL=UD-IQ4_XS", "KV=int8", "CONTEXT=262144"}; !reflect.DeepEqual(got.Args, want) {
+		t.Errorf("WithContext(262144).Args = %q, want %q", got.Args, want)
+	}
+	got = got.WithContext(1048576)
+	if want := []string{"MODEL=UD-IQ4_XS", "KV=int8", "CONTEXT=1048576"}; !reflect.DeepEqual(got.Args, want) {
+		t.Errorf("a second WithContext: Args = %q, want %q", got.Args, want)
+	}
+	if got.Context != 1048576 || got.MaxOutput != 32768 {
+		t.Errorf("context %d, max_output %d", got.Context, got.MaxOutput)
+	}
+	if v, ok := m.Setting("MODEL"); !ok || v != "UD-IQ4_XS" {
+		t.Errorf("Setting(MODEL) = %q, %v", v, ok)
+	}
+	if !slices.Equal(m.Args, []string{"MODEL=UD-IQ4_XS", "KV=int8"}) {
+		t.Errorf("WithContext changed the model's own args: %q", m.Args)
+	}
+	if (Model{Engine: EngineVLLM}).LocalFiles() {
+		t.Error("vLLM reads its weights from S3, not the instance's disk")
 	}
 }

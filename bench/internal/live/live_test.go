@@ -43,6 +43,48 @@ func TestParseMaxModelLen(t *testing.T) {
 	if n, err := ParseMaxModelLen(llama, "qwen4-35b-budget"); n != 262144 || err != nil {
 		t.Errorf("llama.cpp: %d, %v", n, err)
 	}
+	// Strata: one model, under its build's name.
+	strata := []byte(`{"object":"list","data":[{"id":"qwen4-35b-a3b-ud-iq4_xs","owned_by":"strata","max_model_len":524288,"meta":{"n_ctx":524288}}]}`)
+	if n, err := ParseMaxModelLen(strata, "qwen4-35b-budget"); n != 524288 || err != nil {
+		t.Errorf("Strata: %d, %v", n, err)
+	}
+}
+
+// A Strata model's context is its CONTEXT setting, added when it is missing
+// and replaced when it is there.
+func TestSetContextStrata(t *testing.T) {
+	file := `models:
+  - id: packed
+    hf_repo: Example/Big-GGUF
+    revision: 89abcdef0123456789abcdef0123456789abcdef
+    gpu_profile: gpu
+    engine: strata
+    image: ghcr.io/example/strata@sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef
+    files: ["Q4/*"]
+    args: [MODEL=UD-IQ4_XS, KV=int8]
+
+gpu_profiles:
+  gpu: { instance_types: [g6.4xlarge], root_gb: 120 }
+`
+	out, err := setContext(file, "packed", 524288, "bench/results/a.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "args: [CONTEXT=524288, MODEL=UD-IQ4_XS, KV=int8]") {
+		t.Errorf("the setting isn't added:\n%s", out)
+	}
+	again, err := setContext(out, "packed", 1048576, "bench/results/b.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Parse([]byte(again))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cat.Models[0]
+	if v, _ := m.Setting("CONTEXT"); v != "1048576" || m.Context != 1048576 || strings.Count(again, "CONTEXT=") != 1 {
+		t.Errorf("CONTEXT=%s, context %d:\n%s", v, m.Context, again)
+	}
 }
 
 // The answer of llama.cpp's server, cut to what Complete reads.
@@ -84,7 +126,8 @@ func TestSetContextOnTheCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for model, arg := range map[string]string{"qwen4-35b": "--max-model-len", "qwen4-35b-budget": "--ctx-size"} {
+	// The value follows the argument: "--max-model-len 12345", "CONTEXT=12345".
+	for model, arg := range map[string]string{"qwen4-35b": "--max-model-len ", "qwen4-35b-budget": "CONTEXT="} {
 		out, err := setContext(string(data), model, 12345, "bench/results/test.json")
 		if err != nil {
 			t.Fatalf("%s: %v", model, err)
@@ -104,7 +147,7 @@ func TestSetContextOnTheCatalog(t *testing.T) {
 				}
 				continue
 			}
-			if m.Context != 12345 || m.MaxOutput != 3086 || strings.Count(args, arg) != 1 || !strings.Contains(args, arg+" 12345") {
+			if m.Context != 12345 || m.MaxOutput != 3086 || strings.Count(args, arg) != 1 || !strings.Contains(args, arg+"12345") {
 				t.Errorf("%s: context %d, max_output %d, args %s", model, m.Context, m.MaxOutput, args)
 			}
 		}

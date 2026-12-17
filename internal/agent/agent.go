@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -287,6 +289,7 @@ func (a *Agent) watchVLLM(ctx context.Context) {
 		defer cancel()
 		body, err := a.getVLLM(check, "/health")
 		if err == nil {
+			err = loaded(body)
 			_ = body.Close()
 		}
 		if ctx.Err() != nil {
@@ -300,6 +303,22 @@ func (a *Agent) watchVLLM(ctx context.Context) {
 		}
 		return false
 	})
+}
+
+// loaded reads a /health answer: Strata's says whether the model is loaded,
+// vLLM's (empty) and llama.cpp's say nothing more than its 200.
+func loaded(body io.Reader) error {
+	var h struct {
+		Loaded *bool `json:"loaded"`
+	}
+	data, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(data, &h) == nil && h.Loaded != nil && !*h.Loaded {
+		return errors.New("the engine's model isn't loaded")
+	}
+	return nil
 }
 
 // watchIdle turns the instance off when its time has come.

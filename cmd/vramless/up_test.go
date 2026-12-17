@@ -507,14 +507,14 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
 
 	h = newHarness(t)
 	h.load = budget(20480, 5120)
-	contains(t, h.mustUp("--budget", "--dry-run"), "served by llama.cpp, with 20,480 tokens of context as measured and up to 5,120 per answer.")
+	contains(t, h.mustUp("--budget", "--dry-run"), "served by Strata, with 20,480 tokens of context as measured and up to 5,120 per answer.")
 }
 
 // The shipped budget model: what `up --budget --dry-run` says, pinned.
@@ -525,18 +525,62 @@ func TestUpBudgetDryRun(t *testing.T) {
 	golden(t, "up_budget_dry_run.golden.txt", strings.ReplaceAll(out, h.home, "$HOME"))
 }
 
-// llama.cpp is told the names it answers to, after the catalog's args, which
-// name its file; the files to copy and the engine go to Terraform.
+// Strata's args are its image's settings, passed as they are (it answers to
+// any name); the files to copy, the engine and the Spot strategy go to
+// Terraform.
 func TestUpBudgetVars(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
 	h.mustUp("--budget", "--dry-run")
 	v := h.planned
-	if args := v.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget" || args[2] != "--model" {
+	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=UD-IQ4_XS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
 	}
-	if v.Engine != "llamacpp" || !slices.Equal(v.ModelFiles, []string{"UD-Q4_K_XL/*"}) {
-		t.Errorf("engine %q, model_files %q", v.Engine, v.ModelFiles)
+	if v.Engine != "strata" || len(v.ModelFiles) != 4 || v.SpotAllocation != "price-capacity-optimized" {
+		t.Errorf("engine %q, model_files %q, spot allocation %q", v.Engine, v.ModelFiles, v.SpotAllocation)
+	}
+	// The engine reads the Q8_0 n-gram table, one of the files copied.
+	set, _ := budgetSetting(v.EngineArgs, "STRATA_SET")
+	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
+		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
+	}
+	if !slices.Equal(v.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}) {
+		t.Errorf("instance_types = %q", v.InstanceTypes)
+	}
+}
+
+func budgetSetting(args []string, name string) (string, bool) {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// llama.cpp is told the names it answers to, after the catalog's args, which
+// name its file.
+func TestUpLlamaCppVars(t *testing.T) {
+	h := newHarness(t)
+	h.load = func() (*catalog.Catalog, error) {
+		c, err := models.Load()
+		if err != nil {
+			return nil, err
+		}
+		for i := range c.Models {
+			if m := &c.Models[i]; m.ID == budgetModel {
+				m.Engine, m.Files, m.Links = catalog.EngineLlamaCpp, []string{"Q4/*"}, nil
+				m.Args = []string{"--model", "/models/Q4/m-00001-of-00002.gguf", "--jinja"}
+			}
+		}
+		return c, nil
+	}
+	h.mustUp("--budget", "--dry-run")
+	if args := h.planned.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget" || args[2] != "--model" {
+		t.Errorf("engine_args = %q", args)
+	}
+	if h.planned.Engine != "llamacpp" {
+		t.Errorf("engine %q", h.planned.Engine)
 	}
 }
 
@@ -551,8 +595,8 @@ func TestUpContextOverride(t *testing.T) {
 	if strings.Contains(out, "as measured") {
 		t.Errorf("a context for one run is called measured:\n%s", out)
 	}
-	if args := h.planned.EngineArgs; slices.Index(args, "--ctx-size") < 0 || args[slices.Index(args, "--ctx-size")+1] != "262144" {
-		t.Errorf("engine_args = %q, want --ctx-size 262144", args)
+	if args := h.planned.EngineArgs; !slices.Contains(args, "CONTEXT=262144") {
+		t.Errorf("engine_args = %q, want CONTEXT=262144", args)
 	}
 
 	t.Setenv("VRAMLESS_CONTEXT", "lots")

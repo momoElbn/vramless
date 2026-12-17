@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -44,6 +45,25 @@ func (b Bucket) Has(ctx context.Context, key string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// Get returns a small object's content (at most 1 MiB), or ErrNotFound.
+func (b Bucket) Get(ctx context.Context, key string) ([]byte, error) {
+	out, err := b.S3.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(b.Name), Key: aws.String(key), ExpectedBucketOwner: aws.String(b.Account),
+	})
+	if isMissing(err) {
+		return nil, fmt.Errorf("s3://%s/%s: %w", b.Name, key, ErrNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("s3://%s/%s: %w", b.Name, key, err)
+	}
+	defer out.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(out.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("s3://%s/%s: %w", b.Name, key, err)
+	}
+	return data, nil
 }
 
 func (b Bucket) head(ctx context.Context, key string) (*s3.HeadObjectOutput, error) {

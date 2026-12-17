@@ -69,7 +69,14 @@ func DescribeGroup(ctx context.Context, c AutoScaling, name string) (Group, erro
 			g.TemplateVersion = aws.ToString(s.Version)
 		}
 		for _, o := range p.LaunchTemplate.Overrides {
-			g.InstanceTypes = append(g.InstanceTypes, aws.ToString(o.InstanceType))
+			// An override names a type, or allows several (attribute-based
+			// selection, for types not offered in the same zones).
+			if t := aws.ToString(o.InstanceType); t != "" {
+				g.InstanceTypes = append(g.InstanceTypes, t)
+			}
+			if r := o.InstanceRequirements; r != nil {
+				g.InstanceTypes = append(g.InstanceTypes, r.AllowedInstanceTypes...)
+			}
 		}
 	}
 	for _, i := range a.Instances {
@@ -113,6 +120,20 @@ func SetInstanceTypes(ctx context.Context, c AutoScaling, g Group, types []strin
 	for _, t := range types {
 		lt.Overrides = append(lt.Overrides, asgtypes.LaunchTemplateOverrides{InstanceType: aws.String(t)})
 	}
+	return updatePolicy(ctx, c, g, lt)
+}
+
+// RestoreInstanceTypes gives g back the types it had when it was described,
+// overrides as they were: a list of types, or the allowed types of
+// attribute-based selection, which SetInstanceTypes can't express.
+func RestoreInstanceTypes(ctx context.Context, c AutoScaling, g Group) error {
+	if g.policy == nil || g.policy.LaunchTemplate == nil {
+		return fmt.Errorf("the group %s has no mixed instances policy", g.Name)
+	}
+	return updatePolicy(ctx, c, g, *g.policy.LaunchTemplate)
+}
+
+func updatePolicy(ctx context.Context, c AutoScaling, g Group, lt asgtypes.LaunchTemplate) error {
 	// The group is described with both the template's ID and its name, and
 	// an update with both is refused.
 	if s := lt.LaunchTemplateSpecification; s != nil && s.LaunchTemplateId != nil {

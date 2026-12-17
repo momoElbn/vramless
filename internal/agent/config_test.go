@@ -38,11 +38,17 @@ func TestConfigFromEnv(t *testing.T) {
 	if c.ModelFiles != nil || c.ModelDir != "" {
 		t.Errorf("files %q and dir %q without their variables", c.ModelFiles, c.ModelDir)
 	}
-	env["VRAMLESS_MODEL_FILES"], env["VRAMLESS_MODEL_DIR"] = "Q4/*,MTP/*.gguf", "/opt/vramless/models"
-	if c, err := ConfigFromEnv(func(k string) string { return env[k] }); err != nil || len(c.ModelFiles) != 2 || c.ModelFiles[1] != "MTP/*.gguf" || c.ModelDir != "/opt/vramless/models" {
-		t.Errorf("files %q, dir %q, %v", c.ModelFiles, c.ModelDir, err)
+	if c.EngineKeyFile != "" {
+		t.Errorf("engine key file %q without its variable", c.EngineKeyFile)
 	}
-	for name, bad := range map[string]string{"VRAMLESS_IDLE_TIMEOUT": "900", "VRAMLESS_MAX_UPTIME": "-1h", "VRAMLESS_MODEL_FILES": "Q4/[", "VRAMLESS_MODEL_DIR": "models"} {
+	env["VRAMLESS_MODEL_FILES"], env["VRAMLESS_MODEL_DIR"] = "Q4/*,MTP/*.gguf", "/opt/vramless/models"
+	env["VRAMLESS_ENGINE_KEY_FILE"] = "/run/vramless/engine-key"
+	if c, err := ConfigFromEnv(func(k string) string { return env[k] }); err != nil || len(c.ModelFiles) != 2 || c.ModelFiles[1] != "MTP/*.gguf" ||
+		c.ModelDir != "/opt/vramless/models" || c.EngineKeyFile != "/run/vramless/engine-key" {
+		t.Errorf("files %q, dir %q, key file %q, %v", c.ModelFiles, c.ModelDir, c.EngineKeyFile, err)
+	}
+	for name, bad := range map[string]string{"VRAMLESS_IDLE_TIMEOUT": "900", "VRAMLESS_MAX_UPTIME": "-1h", "VRAMLESS_MODEL_FILES": "Q4/[",
+		"VRAMLESS_MODEL_DIR": "models", "VRAMLESS_ENGINE_KEY_FILE": "engine-key"} {
 		env := validEnv()
 		env[name] = bad
 		if _, err := ConfigFromEnv(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), name) {

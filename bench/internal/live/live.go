@@ -323,8 +323,9 @@ func (s *Stack) MaxModelLen(ctx context.Context) (int, error) {
 }
 
 // ParseMaxModelLen reads the context model is served with from the engine's
-// /v1/models: vLLM's max_model_len, or llama.cpp's meta.n_ctx (llama.cpp
-// serves one model, under the first of its aliases).
+// /v1/models: vLLM's max_model_len, or, from an engine that serves one model
+// under a name of its own (llama.cpp under the first of its aliases, Strata
+// under its build's), that model's max_model_len or meta.n_ctx.
 func ParseMaxModelLen(body []byte, model string) (int, error) {
 	var list struct {
 		Data []struct {
@@ -344,8 +345,12 @@ func ParseMaxModelLen(body []byte, model string) (int, error) {
 			return m.MaxModelLen, nil
 		}
 	}
-	if len(list.Data) == 1 && list.Data[0].OwnedBy == "llamacpp" && list.Data[0].Meta.NCtx > 0 {
-		return list.Data[0].Meta.NCtx, nil
+	if len(list.Data) == 1 {
+		if one := list.Data[0]; one.MaxModelLen > 0 {
+			return one.MaxModelLen, nil
+		} else if one.Meta.NCtx > 0 {
+			return one.Meta.NCtx, nil
+		}
 	}
 	return 0, fmt.Errorf("the model list has no context for %s", model)
 }
@@ -385,6 +390,7 @@ func setContext(file, model string, context int, result string) (string, error) 
 		return "", fmt.Errorf("no model %s", model)
 	}
 	arg := before.Models[i].ContextArg()
+	strata := before.Models[i].EngineName() == catalog.EngineStrata
 	lines := strings.Split(file, "\n")
 	start := slices.Index(lines, "  - id: "+model)
 	if start < 0 {
@@ -412,7 +418,18 @@ func setContext(file, model string, context int, result string) (string, error) 
 		if strings.HasPrefix(trimmed, "args:") {
 			inArgs = true
 		}
-		if inArgs {
+		if inArgs && strata {
+			// Strata's setting: CONTEXT=<n>, quoted or not.
+			if i := strings.Index(l, arg+"="); i >= 0 {
+				rest := l[i+len(arg+"="):]
+				j := strings.IndexAny(rest, `",]`)
+				if j < 0 {
+					j = len(rest)
+				}
+				l = l[:i] + arg + "=" + n + rest[j:]
+				replaced = true
+			}
+		} else if inArgs {
 			for _, old := range []string{arg + ", auto", arg + `, "`} {
 				i := strings.Index(l, old)
 				if i < 0 {
@@ -433,10 +450,14 @@ func setContext(file, model string, context int, result string) (string, error) 
 			inArgs, argsEnd = false, len(kept)
 		}
 	}
-	if !replaced && argsEnd >= 0 && arg == "--ctx-size" {
-		// llama.cpp chose the context until now: the argument is added.
+	if !replaced && argsEnd >= 0 && (arg == "--ctx-size" || strata) {
+		// The engine chose the context until now: the argument is added.
 		at := slices.IndexFunc(kept, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "args: [") })
-		kept[at] = strings.Replace(kept[at], "args: [", "args: ["+arg+`, "`+n+`", `, 1)
+		set := arg + `, "` + n + `", `
+		if strata {
+			set = arg + "=" + n + ", "
+		}
+		kept[at] = strings.Replace(kept[at], "args: [", "args: ["+set, 1)
 		replaced = true
 	}
 	if !replaced || argsEnd < 0 {

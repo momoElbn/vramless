@@ -31,12 +31,15 @@ type Config struct {
 
 	// Optional.
 	ModelFiles []string // patterns of the repository's files to mirror; none means all
-	ModelDir   string   // where to copy the files on the instance, for llama.cpp; empty for vLLM
+	ModelDir   string   // where to copy the files on the instance, for llama.cpp and Strata; empty for vLLM
+	// EngineKeyFile holds the key the engine asks for (Strata), sent with
+	// every request the agent makes to it. Empty: the engine takes none.
+	EngineKeyFile string
 }
 
 // ConfigFromEnv reads the configuration through getenv. Every variable but
-// VRAMLESS_MODEL_FILES and VRAMLESS_MODEL_DIR is required: the agent turns a
-// paid instance off, so it guesses nothing.
+// VRAMLESS_MODEL_FILES, VRAMLESS_MODEL_DIR and VRAMLESS_ENGINE_KEY_FILE is
+// required: the agent turns a paid instance off, so it guesses nothing.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	var errs []error
 	str := func(name string) string {
@@ -85,6 +88,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.ModelDir = getenv("VRAMLESS_MODEL_DIR"); c.ModelDir != "" && !filepath.IsAbs(c.ModelDir) {
 		errs = append(errs, fmt.Errorf("VRAMLESS_MODEL_DIR must be an absolute path, not %q", c.ModelDir))
+	}
+	if c.EngineKeyFile = getenv("VRAMLESS_ENGINE_KEY_FILE"); c.EngineKeyFile != "" && !filepath.IsAbs(c.EngineKeyFile) {
+		errs = append(errs, fmt.Errorf("VRAMLESS_ENGINE_KEY_FILE must be an absolute path, not %q", c.EngineKeyFile))
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("agent config: %w", errors.Join(errs...))
