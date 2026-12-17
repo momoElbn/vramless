@@ -88,14 +88,15 @@ path: /
 <section class="band reveal" id="modes">
   <div class="wrap">
     <div class="section-head">
-      <h2>Four ways to <span class="blue">run it.</span></h2>
+      <h2>Five ways to <span class="blue">run it.</span></h2>
       <p>One CLI, one gateway, the same opencode setup. Pick the one that fits the work.</p>
     </div>
-    <div class="grid g4" data-tour>
+    <div class="grid g5" data-tour>
       <div class="card sel"><div class="kicker">Solo <span class="pill">Default</span></div><h3>One GPU, yours.</h3><p>A Spot GPU that scales between zero and one.</p><ul><li>Off when idle</li><li>Frontier fallback while it wakes</li></ul></div>
       <div class="card"><div class="kicker">Hybrid</div><h3>Plan on a frontier model.</h3><p>opencode's plan agent uses a frontier model. The build agent stays on your GPU.</p><ul><li>Planning never wakes the GPU</li><li>Billed per token</li></ul></div>
       <div class="card"><div class="kicker">Frontier only</div><h3>No GPU at all.</h3><p>The same gateway and key, with every request on a frontier model.</p><ul><li>Nothing runs, nothing bills idle</li><li>No GPU quota to request</li></ul></div>
-      <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU, a few people.</h3><p>A shared GPU with a key and a quota for each person.</p><ul><li>Off when everyone is idle</li><li>No Kubernetes</li></ul></div>
+      <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU, a whole team.</h3><p>A shared GPU with a key and a quota for each person.</p><ul><li>Off when everyone is idle</li><li>No load balancer, no Kubernetes</li></ul></div>
+      <div class="card"><div class="kicker">Scale <span class="pill grey">Coming</span></div><h3>A pool of GPUs.</h3><p>For a department: GPUs behind a load balancer that grow and shrink with traffic.</p><ul><li>Each person lands on a GPU that fits their context</li><li>No Kubernetes</li></ul></div>
     </div>
     <div class="actions"><a class="btn ghost" href="/product/">Compare the modes and models</a></div>
   </div>

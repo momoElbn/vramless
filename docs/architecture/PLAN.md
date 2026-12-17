@@ -1009,7 +1009,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - README quickstart;
   - tag `v0.1.0` (the person's step, with a token that can write the tap as the `HOMEBREW_TAP_TOKEN` secret).
 - **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
-  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home; Product (the four modes: solo, team, hybrid, frontier only; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
+  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home; Product (the five modes: solo, hybrid, frontier only, and, marked Coming, team and scale; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
   - **Look:** the ad video's. Colors sampled from `vramless-apple-v5f-draft-1080x1080.mp4`: near-white pages with a cool blue wash (`#f6fafb` to `#e7f0f7`), ink `#1a1b1f`, the accent blue of the app icon and the highlighted words (about `#1668ec`), and a near-black terminal (`#1a1a1c`). Large, tight headlines with one accent-colored phrase ("Then vramless up."), frosted white cards with soft shadows, generous space, scroll-linked reveals and the app icon and wordmark of the video. Motion: the page you go to fades in over the one you leave (cross-document view transitions, no JavaScript); blocks, cards and bars come in as they scroll into view, numbers count up, terminals print themselves; on a desktop the hero follows the pointer, the floating cards drift and the diagram's edges flow; the box under the pointer lifts and glows blue, and so does the current page in the top bar; command blocks have a Copy button. All of it stops under `prefers-reduced-motion`, and every page works without JavaScript. The top bar has no Install entry: the Get started button is that page. The page must score at least 95 on Lighthouse's performance, accessibility, best-practices and SEO on desktop and mobile.
   - **Screenshots:** the CLI's real output, set in a dark terminal window with a soft shadow in the page's colors: real HTML text, not images, so it is selectable and sharp. `site/build.mjs` fills each window from a golden file of the commands (`{{terminal <golden>|…}}`), and `site/check.mjs` fails when the text shown differs from its golden file. Only goldens without invented figures are used: the fixtures behind `cost`, `models` and the dev-tiny `init` and `up` have made-up numbers, so they stay off the site.
   - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the figure's file is in its `data-source` attribute and in the repository, not as a link on the page (the Open source page points at `bench/results/` once). The check that ties every number on the page to a result file comes in Phase 13; until then, each number carries a `data-source` attribute with its file, and `site/check.mjs` reads them (a figure that is derived from results, such as a difference, says so with `data-derived`). The prices the CLI prints inside its terminal windows come from the catalog and are the one exception.
@@ -1095,14 +1095,14 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 12 — Team mode on one shared GPU (Auto Scaling group, no Kubernetes)
 
-**Goal:** a small team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level.
+**Goal:** a team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level. A group too big for one GPU is Scale mode (Phase 13A).
 
 **How it works:** the solo stack, shared by several people.
 - Every member runs the normal local gateway on their laptop.
 - Each member's gateway can wake the GPU, and it adds that member's own /32 to the security group.
 - The agent on the GPU checks each member's key, enforces that member's quota, and writes usage rows to DynamoDB.
 - The agent's idle timer counts everyone's requests, so the GPU turns off only when the whole team is idle.
-- One GPU per stack (ASG max 1). With 1M context it serves about 4–5 people coding at the same time. A team that needs more turns on hybrid mode, which moves planning to Bedrock, or runs a second stack.
+- One GPU per stack (ASG max 1). The 96 GB GPU is meant to hold several people coding at once, each with a long context (the target is 5–10 people at 512k to 1M tokens each, with the weights at FP8 and the KV cache at the lowest precision the engine supports). **That number is not measured yet:** Phase 13B finds it, and until its result is committed no document gives one. A team that needs more than one GPU holds uses Scale mode (Phase 13A); hybrid mode, which moves planning to a frontier model, also takes load off the GPU.
 
 **Changes**
 - `deploy/terraform/solo` gains a `team = true` variable that adds:
@@ -1166,6 +1166,59 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live check:** all scenarios run once on g7e, with results and generated docs committed.
 
 **Cost cap:** $40.
+
+---
+
+### Phase 13A — Scale mode: a pool of GPUs behind a load balancer
+
+**Goal:** a department or a large team shares a pool of GPUs that grows and shrinks with traffic, and each person's requests land on a GPU that can hold their context. Team mode (Phase 12) is one GPU; this is the fifth way to run Vramless (D26). There is still no Kubernetes.
+
+**Needs:** Phase 12 (keys, quotas and usage in DynamoDB, the member role, per-person security group rules).
+
+**How it works**
+- **Context classes.** The stack's config lists the context sizes it serves, for example `scale.classes: [256k, 512k, 1M]`. Each class is its own Auto Scaling group (min 0, max `scale.max` per class) whose launch template sets the engine's `max-model-len` and sequence limit for that class, on the same instance type and weights. A person's class is their opencode context setting (`VRAMLESS_CONTEXT` or the model's), so a 1M session is never placed on a GPU configured for many short ones.
+- **Load balancer.** One Application Load Balancer in the stack's VPC (the first always-on cost; nothing else bills while the pool is at zero). Its listener forwards on the header `X-Vramless-Class`, which the gateway sets, to the class's target group, with cookie stickiness per session so the prefix cache stays warm. The listener's certificate is the stack's self-signed one imported into ACM, so the laptop keeps pinning its SHA-256 fingerprint as in solo mode. The ALB's security group allows only the members' /32 rules or `team_cidr`, as in Phase 12.
+- **Scaling.** Each agent publishes its KV-cache use and queue depth as CloudWatch metrics; a target-tracking policy per class scales out on them and scales in only after a cool-down. A scale-in is graceful: the agent stops accepting new streams (the target group's deregistration delay), finishes the ones running, and then lets the instance go. Spot reclaim keeps Phase 10's behaviour per instance.
+- **From zero.** A request to a class with no instance gets the ALB's 503; the gateway sets that class's desired capacity to 1 and answers from the fallback meanwhile, exactly as in solo mode. The idle timer is per class: the last instance of a class turns off after the idle timeout without a request.
+- **Quotas** are the per-key counters in DynamoDB, so a person's limit holds across instances.
+- **Cost.** `up`'s cost box and `vramless cost` show the load balancer's hourly price from the AWS Price List at run time (no number is written in the repository), the GPU hours per class, and the split per member from Phase 12. `vramless status` shows each class's instances, KV-cache use and queue.
+
+**Changes**
+- `deploy/terraform/solo` gains `scale = true` (requires `team = true`) with the ALB, listener rules, one target group and ASG per class, the metric policies and the imported certificate.
+- `internal/agent`: publishes the capacity metrics, drains on scale-in, reports its class on `/healthz`.
+- `internal/wake`: wakes a class's ASG; `internal/router`: picks the class from the session's context.
+- Commands: `vramless scale enable` (admin: turns a team stack into a scale stack), `scale classes`, `scale status`; `team join` works unchanged.
+
+**Done when**
+- [ ] Pure unit tests of the scaling decision (scale out on KV-cache use and queue, scale in only after the cool-down, never below the class's minimum), of the class choice from a context size, and of the drain (a stream running at scale-in finishes, a new one is refused).
+- [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; quotas hold across two agents sharing one DynamoDB table.
+- [ ] A plan test of `scale = true`: the ALB, the listener rule on `X-Vramless-Class` for every class, one ASG and target group per class, no NAT gateway, the ALB's security group limited to the members' addresses, tags on everything.
+- [ ] `terraform validate`, tflint and checkov pass with `scale = true`.
+- [ ] The website's Scale card changes from "Coming" to what is released, and the site's checks pass.
+
+**🟠 Live check:** with two laptops, a load generator drives a class from zero to two instances and back. A 1M-context session and a short-context session land on different classes; a scale-in drops no stream; the cost report names the load balancer separately. The run is recorded in Phase 13B's `scale-*.json`.
+
+**Cost cap:** $40.
+
+---
+
+### Phase 13B — Benchmarks for team and scale
+
+**Goal:** the numbers that team and scale mode need before any document gives one: how many people one GPU holds, and how fast and how cheaply a pool grows. Same harness, schema and rules as Phase 13.
+
+**Scenarios**
+- `team-capacity`: on one g7e.2xlarge (96 GB), with Qwen4 35B-A3B at FP8, N simultaneous coding sessions (the `single-agent` workload) at 512k and at 1M tokens of context each, with the KV cache at FP8 and at the lowest precision the engine supports. It finds the largest N for which TTFT p95 and per-session decode speed stay within thresholds that the result file records, and it records memory at that N. **Its result replaces the unmeasured "5–10 people" target** in PLAN.md, VRAMLESS.md and the site.
+- `scale-out`: a pool with three context classes under a ramp of sessions from zero: the time to add a GPU (cold, and with the weights already in S3), TTFT during the ramp, whether each session landed on its class, and how many requests the fallback answered while a class had no instance.
+- `scale-in`: sessions end and the pool shrinks: the number of streams cut off (must be zero), and the time until the last GPU is gone.
+- `scale-cost`: dollars per active session-hour at 1, 5, 10 and 20 sessions, with the load balancer's hours counted, against the same load on separate solo stacks.
+
+**Done when**
+- [ ] The scenarios are in the harness with unit tests of the thresholds' logic and the schema; `docs/benchmarks.md` regenerates from the result files and its CI check passes.
+- [ ] Once `team-capacity` is committed, the "5–10 people" target is replaced by its result everywhere, and the CI check that ties each number to a file passes.
+
+**🟠 Live check:** `team-capacity`, `scale-out`, `scale-in` and `scale-cost` each run once on the real stack; results and the regenerated docs are committed (`bench/results/team-capacity-<date>.json`, `scale-<date>.json`).
+
+**Cost cap:** $50.
 
 ---
 
@@ -1270,9 +1323,11 @@ Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.
 | 11B US regions | $10 |
 | 12 Team on ASG | $10 |
 | 13 Benchmarks | $40 |
+| 13A Scale mode | $40 |
+| 13B Team and scale benchmarks | $50 |
 | 14 Baked AMI | $10 |
 | 15 Observability | $5 |
 | 16 Evals | $20 |
-| **Total** | **≈ $168** |
+| **Total** | **≈ $258** |
 
 AWS credits can cover these. A Budget alert is the backstop.

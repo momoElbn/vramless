@@ -1,20 +1,21 @@
 ---
 title: Product · Modes, tiers and frontier models · Vramless
-description: Four ways to run Vramless (solo, hybrid, frontier only and, coming, team), two GPU tiers, and frontier models on Bedrock, OpenRouter or your own API.
+description: Five ways to run Vramless (solo, hybrid, frontier only and, coming, team and scale), two GPU tiers, and frontier models on Bedrock, OpenRouter or your own API.
 path: /product/
 ---
 <section class="hero wrap">
   <p class="eyebrow">Product</p>
-  <h1>One tool.<br><span class="blue">Four ways to run it.</span></h1>
+  <h1>One tool.<br><span class="blue">Five ways to run it.</span></h1>
   <p class="lede">The same CLI, the same local gateway and the same opencode setup, whether the model runs on a GPU you rent by the minute, on a frontier model you pay for by the token, or on both.</p>
 </section>
 
 <section class="wrap reveal">
-  <div class="grid g2" data-tour>
+  <div class="grid g2 five" data-tour>
     <div class="card sel"><div class="kicker">Solo <span class="pill">Default</span></div><h3>Your GPU, off when idle.</h3><p>A Spot GPU in your AWS account that scales between zero and one. The first request wakes it, and it turns itself off after 15 minutes without one. While it starts, or when AWS takes the Spot machine back, a frontier model answers so opencode keeps working.</p><ul><li>You pay for the minutes the GPU ran, plus cents a month to keep the weights in S3</li><li>Prompts stay in your account</li><li>Set up with <code>vramless init</code>, then <code>vramless up</code></li></ul></div>
     <div class="card"><div class="kicker">Hybrid</div><h3>A frontier model plans. Your GPU builds.</h3><p>opencode picks a model by agent. In hybrid mode the plan agent, where architecture and design happen, uses a frontier model, and the build agent keeps using your GPU. You always see which model answers, and planning never wakes the GPU.</p><ul><li>The frontier part is billed per token, on top of the GPU's minutes</li><li>Hybrid buys quality, not savings</li><li><code>vramless up --hybrid ergo</code></li></ul></div>
     <div class="card"><div class="kicker">Frontier only</div><h3>No GPU. Nothing to wake.</h3><p>The gateway, the key, the cost report and the opencode setup, with every request on one frontier model. <code>vramless up</code> creates only an API key in SSM, so there is no GPU quota to request, no Spot capacity to wait for and no cold start.</p><ul><li>Nothing runs or bills while you're idle</li><li>Billed per token, on Bedrock by default</li><li><code>vramless up --gpu off</code></li></ul></div>
-    <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU for a few people.</h3><p>The same setup shared by a small team: each person gets a key and a quota, and the GPU turns off when everyone is idle. There's no Kubernetes and no load balancer, so the idle cost stays at the solo level.</p><ul><li>Planned after the first release</li><li>Not in v0.1</li></ul></div>
+    <div class="card"><div class="kicker">Team <span class="pill grey">Coming</span></div><h3>One GPU for a whole team.</h3><p>The same setup shared by a group: each person gets a key and a quota, and the GPU turns off when everyone is idle. The 96 GB GPU is meant to hold several people coding at once, each with a long context; the benchmarks will say how many. There's no load balancer and no Kubernetes, so the idle cost stays at the solo level.</p><ul><li>Planned after the first release</li><li>Not in v0.1</li></ul></div>
+    <div class="card"><div class="kicker">Scale <span class="pill grey">Coming</span></div><h3>A pool of GPUs for a department.</h3><p>For bigger teams: an Auto Scaling pool of GPUs behind a load balancer. Each person is sent to a GPU that fits their context setting, and the pool adds and removes GPUs with the traffic, down to none. The load balancer is the one part that bills while everyone is idle. No Kubernetes.</p><ul><li>Planned after team mode</li><li>Not in v0.1</li></ul></div>
   </div>
 </section>
 

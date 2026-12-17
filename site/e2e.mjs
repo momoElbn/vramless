@@ -111,19 +111,19 @@ await test("the stat boxes keep their size while the numbers count", async () =>
   await ctx.close();
 });
 
-await test("the four modes light up in turn and the default one stays lit", async () => {
+await test("the five modes light up in turn and the default one stays lit", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop });
   const page = await ctx.newPage();
   await page.goto(base + "/product/");
   await page.locator("[data-tour]").scrollIntoViewIfNeeded();
   const seen = new Set();
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     const lit = await page.locator("[data-tour] > .card.lit .kicker").allTextContents();
     assert.ok(lit.length <= 1, "more than one card is lit");
     lit.forEach((t) => seen.add(t.trim().split(" ")[0]));
     await page.waitForTimeout(200);
   }
-  assert.deepEqual([...seen].sort(), ["Frontier", "Hybrid", "Solo", "Team"]);
+  assert.deepEqual([...seen].sort(), ["Frontier", "Hybrid", "Scale", "Solo", "Team"]);
   assert.match((await page.locator("[data-tour] > .card.lit .kicker").allTextContents()).join(), /Solo/, "the default doesn't stay lit");
   await ctx.close();
 });
