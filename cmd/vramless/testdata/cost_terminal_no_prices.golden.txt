@@ -1,0 +1,14 @@
+
+  vramless  dev  ·  cost  ·  last 7 days
+
+  ╭─ GPU ──╮  ╭─ Fallback ──────────╮  ╭─ Plan agent ────────╮
+  │ 2.00 h │  │ ergo                │  │ kimi-k3.1           │
+  │ $2.50  │  │ 1 request · unknown │  │ 1 request · unknown │
+  │        │  │ price unknown       │  │ price unknown       │
+  ╰────────╯  ╰─────────────────────╯  ╰─────────────────────╯
+
+  Requests  5 · 2 on the GPU · 1 from the fallback · 1 from the plan agent · 1 failed
+  Total     at least $2.50 · token costs can't be priced
+
+  --by model, session or day splits the requests · --json prints the report
+

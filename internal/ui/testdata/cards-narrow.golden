@@ -1,0 +1,10 @@
+  ╭─ Model ───────────────────╮
+  │ qwen4-35b-budget          │
+  │ 1M context · 4-bit IQ4_XS │
+  │ Strata                    │
+  ╰───────────────────────────╯
+  ╭─ Plan agent ──────────────╮
+  │ Amazon Ergo 1.0           │
+  │ $1.1 / $3.3 per 1M tokens │
+  │ Bedrock · US              │
+  ╰───────────────────────────╯

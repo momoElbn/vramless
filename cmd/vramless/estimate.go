@@ -135,6 +135,17 @@ func showCost(u *ui.UI, d deployment, mirrored bool, use *usage, prices pricing.
 			lines = append(lines, u.Dim("No estimate: "+priceErr.Error()))
 		}
 	}
+	if u.Pretty() {
+		// The cards above say what the frontier models cost and where they
+		// run, so the box keeps to what the GPU bills.
+		lines = append(lines, "",
+			fmt.Sprintf("Turns itself off after %s without a request (%s at most).", d.stack.IdleTimeout, d.stack.MaxUptime))
+		if !mirrored {
+			lines = append(lines, "The first start copies the model into your bucket.")
+		}
+		u.Box(title, lines...)
+		return
+	}
 	lines = append(lines, "",
 		fmt.Sprintf("It turns itself off after %s without a request, and after %s at the latest.", d.stack.IdleTimeout, d.stack.MaxUptime))
 	if !mirrored {
@@ -190,15 +201,24 @@ func hybridCostLine(h frontierUse) string {
 // errNoUsage is a cost shown without asking about usage.
 var errNoUsage = errors.New("no usage")
 
-// hourlyNote is one line on what starting the instance costs an hour, for an
-// up that only starts it. It says nothing when AWS gives no price.
-func hourlyNote(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deployment) {
+// hourlyNote says what starting the instance costs an hour, for an up that
+// only starts it, and returns the Spot range for the compact view, which
+// shows it next to the instance step instead of a sentence. It says nothing
+// when AWS gives no price.
+func hourlyNote(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deployment) string {
 	p, err := pricing.Now(ctx, clients, d.profile.InstanceTypes)
 	if err != nil {
-		return
+		return ""
 	}
-	u.Notef("Spot %s: %s an hour while it runs; it turns itself off after %s without a request.",
+	u.Detailf("Spot %s: %s an hour while it runs; it turns itself off after %s without a request.",
 		strings.Join(d.profile.InstanceTypes, " or "), moneyRange(p.SpotLow, p.SpotHigh), d.stack.IdleTimeout)
+	return spotRange(p)
+}
+
+// spotRange is the Spot price range of the instance types, per hour:
+// "Spot $0.37–$2.20/h".
+func spotRange(p pricing.Prices) string {
+	return "Spot " + moneyRange(p.SpotLow, p.SpotHigh) + "/h"
 }
 
 // moneyRange writes "$0.08–$0.09", or one amount when both round the same.

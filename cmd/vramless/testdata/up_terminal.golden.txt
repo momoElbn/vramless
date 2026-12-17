@@ -7,35 +7,32 @@
   ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚══════╝╚══════╝
   <tagline>
 
-  Setting up stack dev · dev-tiny · ca-central-1
+  ╭─ Model ─────╮  ╭─ Fallback ────────────────╮
+  │ dev-tiny    │  │ Amazon Ergo 1.0           │
+  │ 32K context │  │ $1.1 / $3.3 per 1M tokens │
+  │ vLLM        │  │ Bedrock · US              │
+  ╰─────────────╯  ╰───────────────────────────╯
 
   ✓ Account ready
-  Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in us-east-1, us-east-2, us-west-1 or us-west-2.
-  Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
-  Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
-  When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
 
-  ╭─ Estimated cost ─────────────────────────────────────────────────────────────────────────────╮
-  │                                                                                              │
-  │  ≈ $4.82–$7.75 a month                                                                       │
-  │                                                                                              │
-  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle                                   │
-  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now                                    │
-  │  with its 40 GiB disk and public IPv4 address                                                │
-  │  Not in it: the weights in S3 and the logs. Spot prices change.                              │
-  │                                                                                              │
-  │  It turns itself off after 15m without a request, and after 12h at the latest.               │
-  │  The first start copies Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face into your         │
-  │  bucket.                                                                                     │
-  │  While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in,  │
-  │  $3.3 out per 1M (catalog, 2026-12-17).                                                      │
-  │                                                                                              │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+  ╭─ Estimated cost ─────────────────────────────────────────────────╮
+  │                                                                  │
+  │  ≈ $4.82–$7.75 a month                                           │
+  │                                                                  │
+  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle       │
+  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now        │
+  │  with its 40 GiB disk and public IPv4 address                    │
+  │  Not in it: the weights in S3 and the logs. Spot prices change.  │
+  │                                                                  │
+  │  Turns itself off after 15m without a request (12h at most).     │
+  │  The first start copies the model into your bucket.              │
+  │                                                                  │
+  ╰──────────────────────────────────────────────────────────────────╯
 
   ✓ AWS setup ready
   ✓ opencode connected
   ✓ Gateway on 127.0.0.1:4141
-  ✓ Instance started
+  ✓ Instance started  Spot $0.10–$0.20/h
   ✓ Model ready
 
   ╭─ Ready ─────────────────────────────────────────╮

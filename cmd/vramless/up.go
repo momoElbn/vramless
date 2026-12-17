@@ -23,6 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -79,6 +80,10 @@ type upOptions struct {
 	budget, chaos          bool
 	yes, noCode, dryRun    bool
 	verbose                bool
+	// onCapacity says what to do when AWS has no Spot capacity for the GPU:
+	// wait, regular (the regular tier) or stop. Empty asks on a terminal and
+	// waits otherwise.
+	onCapacity string
 	// daysPerWeek and hoursPerDay answer the usage questions; 0 asks.
 	daysPerWeek, hoursPerDay int
 }
@@ -118,6 +123,7 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, regular (switch to the regular tier) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
@@ -153,6 +159,13 @@ type deployment struct {
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
+	// spot is the Spot price range of the profile's instance types, as the
+	// compact view shows it next to the instance step; empty when AWS gave
+	// no price.
+	spot string
+	// onCapacity is asked once, when AWS fails to start the GPU: "wait",
+	// "regular" or "stop".
+	onCapacity func() (string, error)
 }
 
 func (d deployment) gpu() bool { return d.model.GPUProfile != cpuProfile }
@@ -219,26 +232,8 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if !d.model.Enabled() {
 		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
 	}
-	if d.stack.Fallback != config.FallbackOff {
-		a, isAPI := d.cfg.APIs[d.stack.Fallback]
-		switch {
-		case isAPI:
-			d.frontier, d.via = catalog.Fallback{Name: a.Model}, "your API "+d.stack.Fallback
-		case d.stack.Provider == config.ProviderOpenRouter:
-			fb, ok := d.catalog.Fallbacks[d.stack.Fallback]
-			if !ok || !fb.OnOpenRouter() {
-				return d, fmt.Errorf("fallback %q isn't offered through OpenRouter: use %s, an API of yours, or off", d.stack.Fallback, strings.Join(d.catalog.OnOpenRouter(), ", "))
-			}
-			d.frontier, d.via = fb, "OpenRouter"
-		default:
-			if d.frontier, d.route, err = frontierRoute(d.catalog, d.stack); err != nil {
-				return d, err
-			}
-			if d.backups, err = backupRoutes(d.catalog, d.stack); err != nil {
-				return d, err
-			}
-			d.via = "Bedrock"
-		}
+	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack); err != nil {
+		return d, err
 	}
 	if d.stack.Hybrid != config.HybridOff {
 		h, err := resolveHybrid(d.catalog, d.cfg, d.stack)
@@ -257,6 +252,47 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	}
 	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
 	return d, nil
+}
+
+// resolveFallback finds the stack's fallback: the model, the inference
+// profile its routing picks on Bedrock, its backups there, and where it runs
+// (Bedrock, OpenRouter or your API <name>). All are unset with the fallback
+// off.
+func resolveFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stack) (fb catalog.Fallback, route catalog.Route, backups []backup, via string, err error) {
+	if stack.Fallback == config.FallbackOff {
+		return fb, route, nil, "", nil
+	}
+	a, isAPI := cfg.APIs[stack.Fallback]
+	switch {
+	case isAPI:
+		return catalog.Fallback{Name: a.Model}, route, nil, "your API " + stack.Fallback, nil
+	case stack.Provider == config.ProviderOpenRouter:
+		fb, ok := cat.Fallbacks[stack.Fallback]
+		if !ok || !fb.OnOpenRouter() {
+			return fb, route, nil, "", fmt.Errorf("fallback %q isn't offered through OpenRouter: use %s, an API of yours, or off", stack.Fallback, strings.Join(cat.OnOpenRouter(), ", "))
+		}
+		return fb, route, nil, "OpenRouter", nil
+	}
+	if fb, route, err = frontierRoute(cat, stack); err != nil {
+		return fb, route, nil, "", err
+	}
+	if backups, err = backupRoutes(cat, stack); err != nil {
+		return fb, route, nil, "", err
+	}
+	return fb, route, backups, "Bedrock", nil
+}
+
+// needsSetup reports whether this up is the first of its stack and no flag
+// says what to serve: the person has not chosen anything yet.
+func needsSetup(env cloudEnv, o upOptions) bool {
+	if o.model != "" || o.budget || o.fallback != "" || o.hybrid != "" {
+		return false
+	}
+	path, err := config.DefaultPath()
+	if err != nil {
+		return false
+	}
+	return !config.Configured(path, env.stackName(o.stack))
 }
 
 // envContext overrides the model's context for one run, as the budget
@@ -393,20 +429,34 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := validUsage(o); err != nil {
 		return err
 	}
+	switch o.onCapacity {
+	case "", "wait", "regular", "stop":
+	default:
+		return fmt.Errorf("--on-capacity %q: use wait, regular or stop", o.onCapacity)
+	}
+	// The first up of a stack, with no flag saying what to serve, runs the
+	// same guided setup as init: tier, frontier help and provider, with the
+	// recommended answer first, so that Enter all the way works.
+	guided := false
+	if !o.yes && !o.dryRun && env.terminal(in) && needsSetup(env, o) {
+		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fromUp: true}); err != nil {
+			return err
+		}
+		guided = true
+		u.Linef("")
+	}
 	d, err := prepare(load, env, o, u.Details())
 	if err != nil {
 		return err
 	}
-	// The first setup gets the headline, as a welcome; every later session
-	// the one-line header, so that the steps stay on screen.
-	// What was last applied is written by an apply and deleted by
-	// `down --remove`: without it, this up sets the stack up.
-	if applied, _, err := tf.Deployed(d.dir); err == nil && applied.Stack == "" && u.Pretty() {
+	d.onCapacity = capacityChoice(ctx, u, env, in, out, o, d)
+	// Every up opens with the headline, then small boxes for what it serves:
+	// the model and the frontier models that help it. The sentences that
+	// explain them are in the plain output and --verbose.
+	if u.Pretty() && !guided { // a guided setup showed them
 		u.Headline(version.Get().Short())
-		u.Notef("Setting up stack %s · %s · %s", d.name, d.model.ID, d.stack.Region)
+		u.Cards(upCards(d)...)
 		u.Linef("")
-	} else {
-		u.Header(d.name, d.model.ID, d.stack.Region)
 	}
 	u.Detailf("Stack %s in %s, model %s\n", d.name, d.stack.Region, d.model.ID)
 
@@ -513,10 +563,13 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			}
 			use = &got
 		}
+		if priceErr == nil {
+			d.spot = spotRange(prices)
+		}
 		u.Linef("")
 		showCost(u, d, mirrored, use, prices, priceErr)
 	} else if plan.Changes() || !running {
-		hourlyNote(ctx, u, clients, d)
+		d.spot = hourlyNote(ctx, u, clients, d)
 	}
 
 	if o.dryRun {
@@ -656,6 +709,26 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		wait = wakeOnly
 	}
 	if err := wait(ctx, u, env, clients, d); err != nil {
+		var sw errSwitchTier
+		switch {
+		case errors.As(err, &sw):
+			// Turned off first, so that the other tier starts from nothing.
+			if err := turnOff(ctx, env, clients, d.name); err != nil {
+				return err
+			}
+			u.Linef("")
+			u.Notef("Switching to the regular tier (%s).", sw.model)
+			next := o
+			next.model, next.budget, next.onCapacity = sw.model, false, "wait" // once
+			return runUp(ctx, cmd, load, env, next)
+		case errors.Is(err, errStopWaiting):
+			if err := turnOff(ctx, env, clients, d.name); err != nil {
+				return err
+			}
+			u.Linef("")
+			u.Donef("Stopped. Nothing is running or billed. Try again later: `vramless up`")
+			return nil
+		}
 		return err
 	}
 
@@ -702,14 +775,14 @@ func budgetContext(u *ui.UI, d deployment) {
 	}
 	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one L4 GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
-		u.Notef("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
+		u.Detailf("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return
 	}
 	if d.model.Context == 0 {
 		u.Alertf("%s. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then %s chooses it and opencode isn't told a limit.", what, d.model.EngineTitle())
 		return
 	}
-	u.Notef("%s, with %s tokens of context as measured and up to %s per answer.", what, thousands(d.model.Context), thousands(d.model.MaxOutput))
+	u.Detailf("%s, with %s tokens of context as measured and up to %s per answer.", what, thousands(d.model.Context), thousands(d.model.MaxOutput))
 }
 
 // thousands writes n with a comma between groups of three digits.
@@ -1120,6 +1193,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 		return err
 	}
 	instance := u.Step(say("Starting the instance", "\nWaking the instance. The first start takes longest: the image and the weights are downloaded."))
+	if d.spot != "" {
+		instance.Detail(d.spot)
+	}
 	var model *ui.Step // once the agent answers
 	engine, weights := d.model.EngineTitle(), "weights in S3"
 	if d.model.LocalFiles() {
@@ -1140,6 +1216,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 		return true
 	}
 	failures, noCapacity := 0, false
+	known := map[string]bool{} // instances this boot has seen, to notice one that leaves
+	lost := false
+	watch := start // failures to start an instance count from here
 	for {
 		st, err := src.Poll(deadline)
 		if err != nil {
@@ -1152,7 +1231,9 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				if happened(fmt.Sprintf("instance %s launched (%s, %s)", i.ID, i.Type, i.AZ)) {
 					where := i.Type + " · " + i.AZ
 					if model == nil {
-						instance.Detail(where)
+						if d.spot == "" {
+							instance.Detail(where)
+						}
 					} else {
 						model.Detail("on a new instance, " + where)
 					}
@@ -1161,8 +1242,15 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				if h == nil {
 					continue
 				}
+				if e := h.EngineExits; e != nil && e.Count >= engineExitLimit {
+					return engineCrashed(i.ID, e)
+				}
 				if happened("agent running") && model == nil {
-					instance.Done(say("Instance started", ""))
+					started := "Instance started"
+					if d.spot != "" && u.Pretty() {
+						started += "  " + u.Dim(d.spot)
+					}
+					instance.Done(say(started, ""))
 					model = u.Step(say("Getting the model ready", ""))
 				}
 				if h.Boot.Image != nil {
@@ -1187,6 +1275,25 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 					model.Detail("fetching the weights and the " + engine + " image")
 				}
 			}
+			// An instance that was there and is gone: AWS took the Spot
+			// instance back, or it failed. The group starts another.
+			present := map[string]bool{}
+			for _, i := range st.Instances {
+				present[i.ID] = true
+				known[i.ID] = true
+			}
+			for id := range known {
+				if present[id] {
+					continue
+				}
+				delete(known, id)
+				lost = true
+				cause := lostCause(deadline, clients, d.name, id)
+				u.Alertf("The instance %s went away while starting%s: another is starting.", id, cause)
+				happened("instance " + id + " lost")
+				noCapacity = false // a failure to start its replacement is new
+				watch = env.now()
+			}
 			switch {
 			case st.State == wake.Ready:
 				happened("model ready")
@@ -1198,10 +1305,17 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 				return nil
 			case st.State == wake.Cold:
 				return errors.New("the instance turned itself off while starting: see `vramless logs`")
-			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(start) > time.Minute:
-				if msg := lastFailure(deadline, clients, d.name, start); msg != "" {
+			case len(st.Instances) == 0 && !noCapacity && env.now().Sub(watch) > time.Minute:
+				if msg := lastFailure(deadline, clients, d.name, watch); msg != "" {
 					noCapacity = true
-					u.Alertf("AWS can't start an instance yet, and keeps trying: %s", msg)
+					again := ""
+					if lost {
+						again = " another"
+					}
+					u.Alertf("AWS can't start%s instance yet, and keeps trying: %s", again, msg)
+					if err := askOnCapacity(u, d); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -1211,6 +1325,92 @@ func wakeAndWait(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clie
 			}
 			return fmt.Errorf("the model wasn't ready within %s: see `vramless logs`; `vramless down` turns the instance off", env.timing.boot)
 		}
+	}
+}
+
+// engineExitLimit is how many failed exits of the engine end the wait: it is
+// restarted every few seconds, so a few exits in a row is a crash loop, not a
+// slow load.
+const engineExitLimit = 3
+
+// engineCrashed is the error for an engine that keeps exiting: what it said
+// last, and what to run next.
+func engineCrashed(instance string, e *agent.EngineExits) error {
+	msg := fmt.Sprintf("the model's engine keeps exiting on %s (%d times, last %s)", instance, e.Count, e.Status)
+	if e.Last != "" {
+		msg += ":\n  " + strings.ReplaceAll(strings.TrimSpace(e.Last), "\n", "\n  ")
+	}
+	return errors.New(msg + "\nSee `vramless logs`; `vramless down` stops the instance so that nothing more is billed")
+}
+
+// lostCause says, for an instance that left the group, what AWS recorded:
+// " (AWS took the Spot instance back)" when it says so, else its words.
+func lostCause(ctx context.Context, clients *awsx.Clients, stack, id string) string {
+	acts, err := awsx.Activities(ctx, clients.ASG, awsx.GroupName(stack))
+	if err != nil {
+		return ""
+	}
+	for _, a := range acts {
+		if !strings.Contains(a.Description, id) || a.Cause == "" {
+			continue
+		}
+		if strings.Contains(a.Cause, "terminated or stopped") || strings.Contains(strings.ToLower(a.Cause), "spot") {
+			return " (AWS took the Spot instance back)"
+		}
+		return " (" + a.Cause + ")"
+	}
+	return ""
+}
+
+// errSwitchTier asks up to start the regular tier's model instead;
+// errStopWaiting asks it to turn the GPU off and stop.
+type errSwitchTier struct{ model string }
+
+func (e errSwitchTier) Error() string { return "switch to the regular tier " + e.model }
+
+var errStopWaiting = errors.New("stopped waiting for Spot capacity")
+
+// askOnCapacity applies the choice made when AWS can't start the GPU: keep
+// waiting (nil), switch tier or stop.
+func askOnCapacity(u *ui.UI, d deployment) error {
+	if d.onCapacity == nil {
+		return nil
+	}
+	choice, err := d.onCapacity()
+	if err != nil {
+		return err
+	}
+	switch choice {
+	case "regular":
+		return errSwitchTier{model: config.Defaults().Model}
+	case "stop":
+		return errStopWaiting
+	}
+	u.Notef("Still trying. Ctrl-C stops waiting, and `vramless down` makes sure nothing is billed.")
+	return nil
+}
+
+// capacityChoice is how up decides what to do when Spot capacity is short:
+// --on-capacity, else a question on a terminal, else wait. The regular tier
+// is offered only to the budget model, which has one to go to.
+func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, in io.Reader, out io.Writer, o upOptions, d deployment) func() (string, error) {
+	budget := d.model.ID == budgetModel
+	return func() (string, error) {
+		switch {
+		case o.onCapacity == "regular" && !budget:
+			return "wait", nil // nothing to switch to
+		case o.onCapacity != "":
+			return o.onCapacity, nil
+		case !env.terminal(in) || o.yes:
+			return "wait", nil
+		}
+		options := []ui.Option{{Label: "Keep waiting · Spot capacity often comes back within minutes (recommended)", Value: "wait"}}
+		if budget {
+			options = append(options, ui.Option{Label: "Try the regular tier · " + config.Defaults().Model + " on a bigger GPU, which costs more, starts more reliably", Value: "regular"})
+		}
+		options = append(options, ui.Option{Label: "Stop · turn it off, nothing is billed", Value: "stop"})
+		u.Linef("")
+		return (&asker{ctx: ctx, p: env.ask(in, out), interactive: true}).selectOne("What now?", options, "wait")
 	}
 }
 
@@ -1274,14 +1474,14 @@ func frontierCheck(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deplo
 		backupStatement(u, d.frontier, d.backups)
 		return
 	case "OpenRouter":
-		u.Notef("Frontier model: %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data.", d.frontier.Name, d.stack.Fallback)
+		u.Detailf("Frontier model: %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data.", d.frontier.Name, d.stack.Fallback)
 		param := awsx.OpenRouterKeyParam(d.name)
 		if _, err := awsx.ReadSecret(ctx, clients.SSM, param); err != nil {
 			showChecks(u, []awsx.Check{{Name: "OpenRouter", Problem: "the stack has no OpenRouter key, so its requests would fail", Fix: "vramless init", Warning: true}})
 		}
 	default:
 		api := d.cfg.APIs[d.stack.Fallback]
-		u.Notef("Frontier model: %s through %s (%s), which runs requests in %s.", api.Model, d.via, api.BaseURL, api.Location)
+		u.Detailf("Frontier model: %s through %s (%s), which runs requests in %s.", api.Model, d.via, api.BaseURL, api.Location)
 		if _, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(d.name, d.stack.Fallback)); err != nil {
 			showChecks(u, []awsx.Check{{Name: "Your API", Problem: "its key isn't in SSM, so its requests would fail", Fix: "vramless init", Warning: true}})
 		}

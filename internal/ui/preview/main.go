@@ -23,7 +23,13 @@ func main() {
 // run draws the steps; pause waits a number of seconds, and tick is the time
 // between two redraws of the bar.
 func run(u *ui.UI, pause func(int), tick time.Duration) {
-	u.Header("dev", "dev-tiny", "ca-central-1", "preview")
+	u.Headline("preview")
+	u.Cards(
+		ui.Card{Title: "Model", Lines: []string{"qwen4-35b-budget", "1M context · 4-bit IQ4_XS", "Strata"}},
+		ui.Card{Title: "Plan agent", Lines: []string{"Amazon Ergo 1.0", "$1.1 / $3.3 per 1M tokens", "Bedrock · US"}},
+		ui.Card{Title: "Fallback", Lines: []string{"Kimi K3.1", "$4.4 / $22 per 1M tokens", "Bedrock · US"}},
+	)
+	u.Linef("")
 
 	step := u.Step("Checking your account")
 	pause(1)
@@ -41,9 +47,9 @@ func run(u *ui.UI, pause func(int), tick time.Duration) {
 
 	step = u.Step("Starting the instance")
 	pause(1)
-	step.Detail("m7i.xlarge · ca-central-1a")
+	step.Detail("Spot $0.37–$2.20/h")
 	pause(2)
-	step.Done("Instance started")
+	step.Done("Instance started  " + u.Dim("Spot $0.37–$2.20/h"))
 
 	step = u.Step("Getting the model ready")
 	step.Detail("fetching the weights and the vLLM image")

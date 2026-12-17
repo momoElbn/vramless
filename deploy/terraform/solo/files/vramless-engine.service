@@ -7,6 +7,11 @@ Requires=docker.service
 EnvironmentFile=/etc/vramless/boot.env
 ExecStart=/usr/local/bin/vramless-engine
 ExecStop=-/usr/bin/docker stop --time 60 engine
+# A failed exit is written where the agent reads it (its /healthz shows the
+# count and the last lines), so that a crash loop isn't taken for a slow load.
+# systemd's own $ is $$ and % is %%; sh reads the variables from the environment
+# it gives ExecStopPost.
+ExecStopPost=-/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || { mkdir -p /run/vramless; echo "$$(date +%%s) $$EXIT_CODE $$EXIT_STATUS" >> /run/vramless/engine-exits; journalctl -u vramless-engine.service -n 8 --no-pager -o cat > /run/vramless/engine-last; }'
 Restart=on-failure
 RestartSec=10
 # The first boot pulls a large image and waits for the weights.

@@ -355,3 +355,37 @@ func TestEngineWithAKey(t *testing.T) {
 		t.Errorf("/metrics was asked for with Accept %q: Strata answers JSON unless text/plain is asked for", a.vllm.accept)
 	}
 }
+
+// A crash-looping engine is told apart from a slow load: the engine's unit
+// records each failed exit, and /healthz counts them (#22).
+func TestHealthzReportsEngineExits(t *testing.T) {
+	a := startAgent(t).ready()
+	if e := a.health().EngineExits; e != nil {
+		t.Errorf("engine_exits = %+v before any failure", e)
+	}
+	_, _, body := a.request(http.MethodGet, "/healthz", "")
+	if !strings.Contains(body, `"engine_exits":null`) {
+		t.Errorf("healthz = %s, want engine_exits null", body)
+	}
+	dir := filepath.Dir(a.agent.cfg.WeightsReady)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, engineExitsFile), []byte("1765000000 exited 1\n1765000010 exited 1\n1765000020 exited 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, engineLastFile), []byte("cudaMalloc failed: out of memory\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := a.health().EngineExits
+	if e == nil || e.Count != 3 || e.Status != "exited 1" || e.Last != "cudaMalloc failed: out of memory" {
+		t.Errorf("engine_exits = %+v, want 3 exits and the last words", e)
+	}
+	// Long last words are cut from the front.
+	if err := os.WriteFile(filepath.Join(dir, engineLastFile), []byte(strings.Repeat("x", 5000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.health().EngineExits.Last; len(got) > maxLastBytes+len("…") {
+		t.Errorf("last = %d bytes, want at most %d", len(got), maxLastBytes)
+	}
+}

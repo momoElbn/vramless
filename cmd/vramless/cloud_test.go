@@ -67,6 +67,11 @@ type harness struct {
 	// entry per /healthz answer, "starting" each time. When it is used up the
 	// agent answers with agentState.
 	agentMirror []agent.Progress
+	// agentExits is what the agent says about the engine's failed exits.
+	agentExits *agent.EngineExits
+	// onHealth runs on each /healthz, with how many there were so far.
+	onHealth    func(n int)
+	healthz     int
 	applies     int
 	destroys    int
 	terraform   int // how often a workspace was opened
@@ -175,6 +180,17 @@ func (h *harness) serveAgent(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	state := h.agentState
 	var mirror *agent.Progress
+	exits := h.agentExits
+	if r.URL.Path == "/healthz" {
+		h.healthz++
+		if h.onHealth != nil {
+			n := h.healthz
+			h.mu.Unlock()
+			h.onHealth(n)
+			h.mu.Lock()
+			state = h.agentState
+		}
+	}
 	if r.URL.Path == "/healthz" && len(h.agentMirror) > 0 {
 		state, mirror = agent.Starting, &h.agentMirror[0]
 		h.agentMirror = h.agentMirror[1:]
@@ -185,7 +201,7 @@ func (h *harness) serveAgent(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	switch {
 	case r.URL.Path == "/healthz":
-		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny", Mirror: mirror})
+		_ = json.NewEncoder(w).Encode(agent.Health{State: state, Model: "dev-tiny", Mirror: mirror, EngineExits: exits})
 	case r.Header.Get("Authorization") != "Bearer "+h.apiKey():
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == "/agent/metrics":

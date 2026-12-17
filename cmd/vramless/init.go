@@ -28,6 +28,11 @@ type initOptions struct {
 	noBrowser, keyStdin                    bool
 	spendingCap                            float64
 	yes                                    bool
+	// budget picks the budget tier's model, as `up --budget` does.
+	budget bool
+	// fromUp is set when the first `up` of a stack runs this setup: the
+	// headline and the next step are up's.
+	fromUp bool
 }
 
 func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
@@ -36,10 +41,12 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 		Use:   "init",
 		Short: "Check your AWS account and choose your settings",
 		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
-and opencode, say how to fix what fails, then ask which model to use, whether
-a frontier model helps it (a fallback while the GPU is off, hybrid planning,
-both or neither), where frontier models run (OpenRouter, Bedrock or your own
-OpenAI-compatible API), and how long the GPU may idle. The answers go into
+and opencode, say how to fix what fails, then ask which tier to use (regular,
+budget or a small trial on a CPU), whether a frontier model helps it (a
+fallback while the GPU is off, hybrid planning, both or neither), and where
+frontier models run (OpenRouter, Bedrock or your own OpenAI-compatible API).
+The GPU turns itself off after 15 minutes without a request; --idle-timeout
+changes that. The answers go into
 ~/.vramless/config.yaml; provider keys go into SSM, never into a file.
 
 OpenRouter is connected in the browser: you sign in and authorize Vramless,
@@ -60,6 +67,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
+	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that plans in hybrid mode, your API's name, or off")
@@ -71,7 +79,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f.StringVar(&o.apiURL, "api-url", "", "with --provider api: its OpenAI base URL, https://…/v1")
 	f.StringVar(&o.apiModel, "api-model", "", "with --provider api: the provider's name for the model")
 	f.StringVar(&o.apiLocation, "api-location", "", "with --provider api: where the provider runs requests")
-	f.StringVar(&o.idleTimeout, "idle-timeout", "", "how long the GPU idles before it turns off, such as 15m")
+	f.StringVar(&o.idleTimeout, "idle-timeout", "", "how long the GPU idles before it turns off, such as 15m (default 15m, not asked)")
 	f.BoolVarP(&o.yes, "yes", "y", false, "take the default of every question, and allow the Bedrock call")
 	return cmd
 }
@@ -102,6 +110,12 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	deployable := deployableModels(cat)
 	if len(deployable) == 0 {
 		return errors.New("the catalog has no model that can be deployed yet")
+	}
+	if o.budget {
+		if o.model != "" && o.model != budgetModel {
+			return errors.New("--budget selects its own model: give --budget or --model, not both")
+		}
+		o.model = budgetModel
 	}
 	terminal := env.terminal(in)
 	if err := needFlags(o, terminal, len(deployable) > 1); err != nil {
@@ -193,22 +207,14 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		u.Linef("")
 		if len(deployable) == 1 {
 			model = deployable[0].ID
-			if u.Pretty() {
-				u.Donef("Model  %s", model+u.Dim(", the only one that can be deployed yet"))
-			} else {
+			if !u.Pretty() {
 				fmt.Fprintf(out, "Model: %s, the only one that can be deployed yet.\n", model)
 			}
 		} else {
-			if model, err = ask.selectOne("Which model?", modelOptions(deployable), def); err != nil {
+			if model, err = ask.selectOne("Which tier?", modelOptions(deployable), def); err != nil {
 				return err
 			}
-			if u.Pretty() {
-				u.Donef("Model  %s", model)
-			}
 		}
-	} else if u.Pretty() {
-		u.Linef("")
-		u.Donef("Model  %s", model)
 	}
 
 	// The frontier models: what they do, where they run, which ones.
@@ -218,21 +224,10 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	fallback := plan.fallback
 
-	// The idle timeout.
+	// The idle timeout is the stack's (15 minutes for a new one); a flag
+	// changes it. It isn't asked.
 	if o.idleTimeout == "" {
 		idle = stack.IdleTimeout.Std()
-		if ask.interactive {
-			answer, err := ask.p.Input(ctx, "How long may the GPU idle before it turns off?", stack.IdleTimeout.String(), func(s string) error {
-				_, err := parseIdle(s)
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			if idle, err = parseIdle(answer); err != nil {
-				return err
-			}
-		}
 	}
 
 	stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout = model, fallback, plan.hybrid, config.Duration(idle)
@@ -255,21 +250,18 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	via := frontierVia(stack, plan)
 	if u.Pretty() {
+		if chosen, ok := modelByID(cat, model); ok {
+			if cards, err := setupCards(cat, cfg, stack, chosen); err == nil {
+				u.Cards(cards...)
+			}
+		}
 		if fallback == config.FallbackOff {
-			u.Donef("Fallback  off %s", u.Dim("· requests wait for the GPU"))
-		} else {
-			u.Donef("Fallback  %s %s", fallback, u.Dim("· answers through "+via+" while the GPU is off"))
+			u.Linef("")
+			u.Donef("No fallback %s", u.Dim("· requests wait for the GPU"))
 		}
-		if len(stack.Backups) > 0 {
-			u.Donef("Backups  %s %s", strings.Join(stack.Backups, ", "), u.Dim("· answer through Bedrock when "+fallback+" is busy"))
-		}
-		if plan.hybrid != config.HybridOff {
-			u.Donef("Hybrid  %s %s", plan.hybrid, u.Dim("· plans through "+via))
-		}
-		u.Donef("Idle timeout  %s %s", stack.IdleTimeout, u.Dim("· then the GPU turns itself off"))
 	}
 	if plan.hybrid != config.HybridOff {
-		u.Notef("Hybrid: opencode's plan agent answers from %s through %s, billed per token, and never wakes the GPU; the build agent stays on the GPU. It needs opencode %s or later.", plan.hybrid, via, opencode.AgentModelsSince)
+		u.Detailf("Hybrid: opencode's plan agent answers from %s through %s, billed per token, and never wakes the GPU; the build agent stays on the GPU. It needs opencode %s or later.", plan.hybrid, via, opencode.AgentModelsSince)
 	}
 	cfg.Stacks[name] = stack
 	if err := cfg.Validate(); err != nil {
@@ -284,7 +276,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if u.Pretty() {
 		u.Linef("")
 		u.Donef("Saved %s", u.Dim(path))
-		u.Linef("\n  Next: %s\n", u.Accent(u.Bold(nextAfterInit(name))))
+		if !o.fromUp {
+			u.Linef("\n  Next: %s\n", u.Accent(u.Bold(nextAfterInit(name))))
+		}
 		return nil
 	}
 	fmt.Fprintf(out, "\nSaved %s\n", path)
@@ -328,9 +322,6 @@ func needFlags(o initOptions, terminal, askModel bool) error {
 	}
 	if o.fallback == "" {
 		missing = append(missing, "--fallback")
-	}
-	if o.idleTimeout == "" {
-		missing = append(missing, "--idle-timeout")
 	}
 	if len(missing) == 0 {
 		return nil
@@ -445,15 +436,29 @@ func firstCPU(ms []catalog.Model) catalog.Model {
 func modelOptions(ms []catalog.Model) []ui.Option {
 	out := make([]ui.Option, len(ms))
 	for i, m := range ms {
-		label := m.ID
-		if m.GPUProfile == cpuProfile {
-			label += " (small, on a CPU: to try Vramless)"
-		} else {
-			label += " (on a GPU)"
-		}
-		out[i] = ui.Option{Label: label, Value: m.ID}
+		out[i] = ui.Option{Label: tierLabel(m), Value: m.ID}
 	}
 	return out
+}
+
+// tierLabel is how the model question names a model: its tier, then what it
+// is, on one line.
+func tierLabel(m catalog.Model) string {
+	var facts []string
+	if m.Context > 0 {
+		facts = append(facts, contextLabel(m.Context)+" context")
+	}
+	if m.Quant != "" {
+		facts = append(facts, m.Quant)
+	}
+	facts = append(facts, m.EngineTitle())
+	switch m.GPUProfile {
+	case cpuProfile:
+		return "Trial · " + m.ID + " · small, on a CPU, to try Vramless"
+	case "budget-gpu":
+		return "Budget · " + m.ID + " · " + strings.Join(facts, " · ") + " · a smaller, cheaper GPU"
+	}
+	return "Regular · " + m.ID + " · " + strings.Join(facts, " · ") + " · on a GPU"
 }
 
 func fallbackNames(c *catalog.Catalog) string {
@@ -463,4 +468,22 @@ func fallbackNames(c *catalog.Catalog) string {
 	}
 	slices.Sort(names)
 	return strings.Join(names, ", ")
+}
+
+// setupCards are the cards of a setup: the tier's model and the frontier
+// models that help it, as `up` shows them.
+func setupCards(cat *catalog.Catalog, cfg *config.Config, stack config.Stack, model catalog.Model) ([]ui.Card, error) {
+	d := deployment{model: model, stack: stack, catalog: cat}
+	var err error
+	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(cat, cfg, stack); err != nil {
+		return nil, err
+	}
+	if stack.Hybrid != config.HybridOff {
+		h, err := resolveHybrid(cat, cfg, stack)
+		if err != nil {
+			return nil, err
+		}
+		d.hybrid = &h
+	}
+	return upCards(d), nil
 }

@@ -70,7 +70,7 @@ func TestInitWithoutATerminalNamesTheFlagsItNeeds(t *testing.T) {
 	if err == nil {
 		t.Fatalf("init without a terminal and without flags succeeded:\n%s", out)
 	}
-	for _, want := range []string{"no terminal to ask on", "--fallback", "--idle-timeout", "--yes"} {
+	for _, want := range []string{"no terminal to ask on", "--fallback", "--yes"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
@@ -85,8 +85,8 @@ func TestInitWithoutATerminalNamesTheFlagsItNeeds(t *testing.T) {
 	// With two models to choose from, --model is a needed flag too.
 	h.load = gpuCatalog(t)
 	_, err = h.init("", "--fallback", "off")
-	if err == nil || !strings.Contains(err.Error(), "--model") || !strings.Contains(err.Error(), "--idle-timeout") || strings.Contains(err.Error(), "--fallback") {
-		t.Errorf("error = %v, want --model and --idle-timeout, not --fallback", err)
+	if err == nil || !strings.Contains(err.Error(), "--model") || strings.Contains(err.Error(), "--idle-timeout") || strings.Contains(err.Error(), "--fallback") {
+		t.Errorf("error = %v, want --model, not --fallback or --idle-timeout (it isn't asked)", err)
 	}
 }
 
@@ -235,25 +235,31 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// Model (2: dev-tiny), no frontier model (4), idle timeout.
-	out, err := h.init("2\n4\n20m\n")
+	// The tier (2: dev-tiny), no frontier model (4). The idle timeout isn't
+	// asked: a new stack keeps its 15 minutes.
+	out, err := h.init("2\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Which model?", "qwen4-35b (on a GPU)", "dev-tiny (small, on a CPU: to try Vramless)",
+	contains(t, out, "Which tier?", "Regular · qwen4-35b", "on a GPU", "Trial · dev-tiny · small, on a CPU, to try Vramless",
 		"Should a frontier model help your GPU model?", "1. Fallback: a frontier model answers while your GPU starts or is busy (recommended)",
-		"4. Neither: every request waits for your GPU", "How long may the GPU idle before it turns off? [15m]:")
-	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 20m")
-
-	// A wrong duration asks again.
-	h = newHarness(t)
-	h.env.terminal = func(io.Reader) bool { return true }
-	out, err = h.init("4\nsoon\n1h\n") // no frontier model, then the timeout
-	if err != nil {
-		t.Fatalf("init: %v\n%s", err, out)
+		"4. Neither: every request waits for your GPU")
+	if strings.Contains(out, "How long may the GPU idle") {
+		t.Errorf("init asks about the idle timeout:\n%s", out)
 	}
-	contains(t, out, "write a duration with a unit")
-	contains(t, h.configFile(), "idle_timeout: 1h")
+	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 15m")
+}
+
+func TestInitBudgetFlagPicksTheBudgetModel(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	if _, err := h.init("", "--budget", "--fallback", "off", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, h.configFile(), "model: qwen4-35b-budget")
+	if _, err := h.init("", "--budget", "--model", "dev-tiny", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("--budget with --model: err = %v", err)
+	}
 }
 
 func TestInitOffersTheCPUModelWhileTheGPUQuotaIsPending(t *testing.T) {

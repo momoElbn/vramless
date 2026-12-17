@@ -1,0 +1,41 @@
+
+██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
+██║   ██║██╔══██╗██╔══██╗████╗ ████║██║     ██╔════╝██╔════╝██╔════╝
+██║   ██║██████╔╝███████║██╔████╔██║██║     █████╗  ███████╗███████╗
+╚██╗ ██╔╝██╔══██╗██╔══██║██║╚██╔╝██║██║     ██╔══╝  ╚════██║╚════██║
+ ╚████╔╝ ██║  ██║██║  ██║██║ ╚═╝ ██║███████╗███████╗███████║███████║
+  ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝╚══════╝╚══════╝
+  <tagline>
+
+  ╭─ Model ───────────────────╮  ╭─ Plan agent ──────────────╮  ╭─ Fallback ────────────────╮
+  │ qwen4-35b-budget          │  │ Amazon Ergo 1.0           │  │ Amazon Ergo 1.0           │
+  │ 1M context · 4-bit IQ4_XS │  │ $1.1 / $3.3 per 1M tokens │  │ $1.1 / $3.3 per 1M tokens │
+  │ Strata                    │  │ Bedrock · US              │  │ Bedrock · US              │
+  ╰───────────────────────────╯  ╰───────────────────────────╯  ╰───────────────────────────╯
+
+  ✓ Account ready
+
+  ╭─ What AWS bills ───────────────────────────────────────────────────────────────────────────╮
+  │                                                                                            │
+  │  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g6.8xlarge, its 120 GiB  │
+  │  disk and public IPv4 address                                                              │
+  │  while it's off: the weights in S3 and the logs                                            │
+  │  No estimate: AWS has no current Spot price for these instance types                       │
+  │                                                                                            │
+  │  Turns itself off after 15m without a request (12h at most).                               │
+  │  The first start copies the model into your bucket.                                        │
+  │                                                                                            │
+  ╰────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Steps:
+  1. make the API key in SSM, if it has none
+  2. terraform apply
+  3. upload vramless-agent to the models bucket
+  4. open port 443 to this machine's public address only
+  5. copy the model's weights into the bucket on a short-lived CPU instance
+  6. add the vramless provider to opencode's config
+  7. install and start the gateway (~/.config/systemd/user/vramless-gateway-dev.service)
+  8. wake the instance and wait for the model
+  9. open opencode
+
+  Dry run: nothing was created, started or changed in AWS.

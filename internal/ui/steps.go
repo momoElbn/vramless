@@ -154,7 +154,9 @@ func (u *UI) Box(title string, lines ...string) {
 	for _, l := range lines {
 		inner = max(inner, visibleLen(l)+4)
 	}
-	if limit > 0 {
+	// A table's row is kept whole, as wrapping would squeeze its columns, and
+	// the box grows to hold it.
+	if limit > 0 && !hasTable(lines, limit-4) {
 		inner = min(inner, limit)
 	}
 	edge := func(s string) string { return u.Accent(s) }
@@ -177,10 +179,26 @@ func (u *UI) Stop() {
 	}
 }
 
+// isTableRow is a line with columns: two spaces inside it, after its text
+// starts.
+func isTableRow(line string) bool {
+	return strings.Contains(strings.TrimLeft(line, " "), "  ")
+}
+
+// hasTable reports whether a line wider than width is a table row.
+func hasTable(lines []string, width int) bool {
+	for _, l := range lines {
+		if visibleLen(l) > width && isTableRow(l) {
+			return true
+		}
+	}
+	return false
+}
+
 // wrap breaks a line at spaces so that none is wider than width; width 0
 // keeps it whole. A line with colour codes is kept whole too.
 func wrap(line string, width int) []string {
-	if width <= 0 || visibleLen(line) <= width || strings.Contains(line, "\x1b") {
+	if width <= 0 || visibleLen(line) <= width || strings.Contains(line, "\x1b") || isTableRow(line) {
 		return []string{line}
 	}
 	var out []string

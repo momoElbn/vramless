@@ -123,19 +123,54 @@ func TestUpOnATerminal(t *testing.T) {
 	out := h.mustUp("--model", "dev-tiny", "--yes", "--no-code", "--days-per-week", "3", "--hours-per-day", "2")
 	got := seen(t, h, out)
 	golden(t, "up_terminal.golden.txt", got)
-	if !strings.Contains(got, "██╗") || strings.Contains(got, "vramless  dev") {
-		t.Error("the first setup doesn't open with the headline alone")
+	if !strings.Contains(got, "██╗") || strings.Contains(got, "vramless  dev  ·") {
+		t.Error("the first setup doesn't open with the headline")
 	}
 
-	// A later session: the one-line header, not the headline.
+	// A later session opens with the headline too (#23), then the cards, and
+	// the Spot range sits next to the instance step.
 	h.cloud.Update(func() { h.cloud.Groups["vramless-dev-gpu"].Desired = 0 })
 	again := seen(t, h, h.mustUp("--yes", "--no-code"))
-	if strings.Contains(again, "██╗") || !strings.Contains(again, "vramless  dev  ·  dev-tiny  ·  ca-central-1") {
-		t.Errorf("a later up opens with:\n%s", again)
+	if !strings.Contains(again, "██╗") || strings.Contains(again, "vramless  dev  ·") {
+		t.Errorf("a later up doesn't open with the headline:\n%s", again)
+	}
+	for _, want := range []string{"╭─ Model", "dev-tiny", "╭─ Fallback", "Bedrock · US", "Instance started  Spot $0.10–$0.20/h"} {
+		if !strings.Contains(again, want) {
+			t.Errorf("a later up lacks %q:\n%s", want, again)
+		}
+	}
+	// The notes the plain output keeps stay out of the compact view.
+	for _, note := range []string{"Bedrock doesn't use", "Frontier model:", "data retention", "is busy, the next request", "an hour while it runs"} {
+		if strings.Contains(again, note) {
+			t.Errorf("the compact view shows the note %q:\n%s", note, again)
+		}
 	}
 	for _, detail := range []string{"terraform", "s3://", "203.0.113.7", "Saved ", "launched"} {
 		if strings.Contains(got, detail) {
 			t.Errorf("the compact view shows %q", detail)
 		}
+	}
+}
+
+// The first plain `up` of a stack on a terminal runs the guided setup (#23):
+// the same questions as init, then goes on to create and start.
+func TestFirstUpOnATerminalIsGuided(t *testing.T) {
+	h := newHarness(t)
+	h.withPrices()
+	h.env.terminal = func(io.Reader) bool { return true }
+	// No frontier model (4), then the usage questions (3 days, 2 hours) and
+	// the confirmation.
+	out, err := h.run(newUpCmd(h.load, h.env), "4\n3\n2\ny\n", "--no-code")
+	if err != nil {
+		t.Fatalf("up: %v\n%s", err, out)
+	}
+	contains(t, out, "Should a frontier model help your GPU model?", "Saved ", "Create this and start the instance? [y/N]")
+	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`)
+
+	// A flag that says what to serve skips it; so does --yes.
+	h = newHarness(t)
+	h.env.terminal = func(io.Reader) bool { return true }
+	if out, err := h.run(newUpCmd(h.load, h.env), "", "--model", "dev-tiny", "--yes", "--no-code"); err != nil || strings.Contains(out, "Should a frontier model help") {
+		t.Errorf("a flag still asked: %v\n%s", err, out)
 	}
 }

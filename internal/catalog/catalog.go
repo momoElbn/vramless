@@ -114,6 +114,9 @@ type Model struct {
 	HFRepo     string `yaml:"hf_repo,omitempty"`
 	Revision   string `yaml:"revision,omitempty"` // a 40-character commit SHA
 	ServedName string `yaml:"served_name,omitempty"`
+	// Quant says what the weights are quantized to, as people write it
+	// ("FP8", "4-bit IQ4_XS"): shown on `up`'s model card, nothing reads it.
+	Quant      string `yaml:"quant,omitempty"`
 	GPUProfile string `yaml:"gpu_profile"`
 	// Engine is vllm unless set.
 	Engine Engine `yaml:"engine,omitempty"`

@@ -14,6 +14,7 @@ import (
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/ui/uitest"
+	"github.com/momoElbn/vramless/models"
 )
 
 // onATerminal makes the commands draw the compact view, as on a UTF-8
@@ -82,8 +83,11 @@ func TestStatusWithHybridOnATerminal(t *testing.T) {
 	_ = store.Close()
 	out := seen(t, h, h.status())
 	golden(t, "status_hybrid_terminal.golden.txt", out)
-	contains(t, out, "Hybrid    Kimi K3.1 answers opencode's plan agent, through Bedrock (us.moonshotai.kimi-k3.1)",
-		"3 request(s), 1 answered by the fallback (cold 1)", "Planning  2 hybrid request(s) today, 300,000 prompt and 30,000 completion tokens ($")
+	contains(t, out, "Plan agent  Kimi K3.1 · Bedrock · US", "3 requests · 1 from the fallback (cold 1)",
+		"Planning    2 requests · 300,000 tokens in, 30,000 out · $")
+	if strings.Contains(out, "us.moonshotai") {
+		t.Errorf("the compact status names the inference profile:\n%s", out)
+	}
 }
 
 // What was run on 2026-12-15: removing twice, then purging, said nothing on
@@ -124,4 +128,24 @@ func TestModelsOnATerminal(t *testing.T) {
 	}
 	contains(t, out, "🟢 Amazon Ergo 1.0 (ergo, default)", "🔴 Kimi K3.1 (kimi-k3.1)", "needs a quota increase",
 		"🟢 works on a new AWS account as it is", "🔴 needs a request to AWS first", "Sources: Epoch AI")
+}
+
+// `up --budget --hybrid` opens with the headline and one card each for the
+// model, the plan agent and the fallback, side by side (#23).
+func TestUpCardsOnATerminal(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load // the shipped catalog: the budget model is pinned there
+	h.withPrices()
+	h.env.screen = func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 100} }
+	out, err := h.up("--budget", "--hybrid", "ergo", "--dry-run", "--yes")
+	if err != nil {
+		t.Fatalf("up: %v\n%s", err, out)
+	}
+	got := seen(t, h, out)
+	golden(t, "up_cards_terminal.golden.txt", got)
+	for _, want := range []string{"╭─ Model", "qwen4-35b-budget", "1M context · 4-bit IQ4_XS", "Strata", "╭─ Plan agent", "Amazon Ergo 1.0", "╭─ Fallback"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the cards lack %q:\n%s", want, got)
+		}
+	}
 }

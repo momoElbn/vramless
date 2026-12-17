@@ -24,7 +24,7 @@ import (
 // defaultSince is how far back `vramless cost` looks without --since.
 const defaultSince = "7d"
 
-func newCostCmd(load catalogLoader, now func() time.Time, or openrouter.Client) *cobra.Command {
+func newCostCmd(load catalogLoader, now func() time.Time, or openrouter.Client, env cloudEnv) *cobra.Command {
 	var since, by string
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -89,6 +89,10 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
 				return enc.Encode(rep)
+			}
+			if u := env.output(cmd.OutOrStdout()); u.Pretty() {
+				writeCostCompact(u, rep)
+				return nil
 			}
 			return writeCost(cmd.OutOrStdout(), rep)
 		},

@@ -327,3 +327,17 @@ stacks:
 		t.Errorf("bedrock with routing country: %v", err)
 	}
 }
+
+func TestConfigured(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if Configured(path, "dev") {
+		t.Error("a missing file has a stack")
+	}
+	if err := os.WriteFile(path, []byte("stacks:\n  work:\n    model: dev-tiny\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !Configured(path, "work") || Configured(path, "dev") {
+		t.Error("Configured doesn't follow the file's stacks")
+	}
+}
