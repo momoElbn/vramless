@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-17",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "qwen4-35b-budget",
+  "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF",
+  "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+  "engine": "llamacpp",
+  "image": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:975f38f9d9eebbd53c0c0eeb76f9c1589683ac2bc659173836c79fcd0c5b0f10",
+  "args": [
+    "--model",
+    "/models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "--jinja",
+    "--parallel",
+    "1",
+    "--fit",
+    "on",
+    "--flash-attn",
+    "on",
+    "--cache-type-k",
+    "q8_0",
+    "--cache-type-v",
+    "q8_0",
+    "--load-mode",
+    "mmap",
+    "--lazy-mode",
+    "on",
+    "--spec-type",
+    "draft-mtp",
+    "--spec-draft-n-max",
+    "2",
+    "--temp",
+    "1.0",
+    "--top-p",
+    "0.95",
+    "--top-k",
+    "20",
+    "--min-p",
+    "0.0",
+    "--metrics",
+    "--no-webui"
+  ],
+  "gpu_profile": "budget-gpu",
+  "vramless_version": "dev",
+  "prompt": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, in path order, then a request for a one-sentence summary",
+  "contexts": [
+    {
+      "context": 1048576,
+      "served_context": 1048576,
+      "instance_type": "gr6.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 91.1,
+        "image": 125.1,
+        "ready": 193.2,
+        "weights": 176.8
+      },
+      "prefill": [
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 77959.918,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 255.47743649499475,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 0,
+          "wall_s": 78.2
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 76930.763,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 258.7261483419838,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 77.17
+        },
+        {
+          "prompt_tokens": 19917,
+          "output_tokens": 1,
+          "prompt_ms": 76888.016,
+          "predicted_ms": 0.001,
+          "prompt_tokens_per_s": 258.869990870879,
+          "predicted_tokens_per_s": 0,
+          "cached_tokens": 13,
+          "wall_s": 77.14
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1224.328,
+          "predicted_ms": 24960.507,
+          "prompt_tokens_per_s": 51.45679915839546,
+          "predicted_tokens_per_s": 20.472340565838667,
+          "cached_tokens": 13,
+          "draft_accepted": 250,
+          "draft_tokens": 521,
+          "wall_s": 26.48
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1217.529,
+          "predicted_ms": 21878.92,
+          "prompt_tokens_per_s": 51.744147367331706,
+          "predicted_tokens_per_s": 23.355814638016867,
+          "cached_tokens": 13,
+          "draft_accepted": 283,
+          "draft_tokens": 456,
+          "wall_s": 23.48
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 1228.374,
+          "predicted_ms": 23527.169,
+          "prompt_tokens_per_s": 51.287311519130164,
+          "predicted_tokens_per_s": 21.719570255137793,
+          "cached_tokens": 13,
+          "draft_accepted": 265,
+          "draft_tokens": 491,
+          "wall_s": 25.04
+        }
+      ],
+      "prefill_tokens_per_s": 258.7261483419838,
+      "decode_tokens_per_s": 21.719570255137793
+    }
+  ]
+}
