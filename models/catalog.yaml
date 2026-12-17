@@ -57,18 +57,16 @@ models:
              Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf: ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf }
     # Strata's image reads its settings from the environment
     # (docs/DOCKER.md in Strata's repository):
-    # - CONTEXT: 262,144, the context Qwen4 was trained on. 1,048,576 ran as
-    #   fast (both files above), but beyond 256K Strata adds rope scaling it
-    #   calls experimental and warns that answers may get less reliable;
-    #   VRAMLESS_CONTEXT=1048576 serves it;
+    # - CONTEXT: 1,048,576, as fast as 262,144 (both files above). Past 256K,
+    #   what Qwen4 was trained on, Strata adds rope scaling (D24);
     # - FAMILY, MODEL: the build;
     # - PARALLEL=1 (max_concurrency), an 8-bit KV cache;
     # - DRAFTING=mtp: Qwen4's MTP layer drafts;
     # - VISION=off: no picture reader; TUNE=skip: no 20-minute tuning on each
     #   new instance.
-    args: [CONTEXT=262144, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8,
+    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=GSQ-RCO-IQ3_XXS, PARALLEL=1, KV=int8,
            DRAFTING=mtp, VISION=off, TUNE=skip]
-    context: 262144   # measured: bench/results/budget-strata-gsq-2026-12-17.json
+    context: 1048576   # measured: bench/results/budget-strata-gsq-2026-12-17.json
     max_output: 32768
     max_concurrency: 1
 

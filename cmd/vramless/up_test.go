@@ -531,7 +531,7 @@ func TestUpBudgetVars(t *testing.T) {
 	h.load = models.Load
 	h.mustUp("--budget", "--dry-run")
 	v := h.planned
-	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=262144" || args[2] != "MODEL=GSQ-RCO-IQ3_XXS" || slices.Contains(args, "--alias") {
+	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=GSQ-RCO-IQ3_XXS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
 	}
 	if v.Engine != "strata" || len(v.ModelFiles) != 2 || v.SpotAllocation != "price-capacity-optimized" {
