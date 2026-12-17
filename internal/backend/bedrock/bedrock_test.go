@@ -15,9 +15,21 @@ import (
 	"github.com/momoElbn/vramless/models"
 )
 
-// frontier returns a frontier model from the embedded catalog.
+// sonnet is Claude Sonnet 5.5 as the catalog had it before D23 removed it:
+// the adapter still serves Anthropic's models, which take cache points, and
+// the fixtures were recorded from it.
+var sonnet = catalog.Fallback{
+	Name: "Claude Sonnet 5.5", BedrockModelID: "anthropic.claude-sonnet-5-5", Endpoint: catalog.EndpointConverse,
+	Profiles: map[catalog.Geo]string{"ca": "ca.anthropic.claude-sonnet-5-5", "us": "us.anthropic.claude-sonnet-5-5", "global": "global.anthropic.claude-sonnet-5-5"},
+	Context:  1000000, MaxOutput: 128000, CachePoints: true,
+}
+
+// frontier returns a frontier model from the embedded catalog, or sonnet.
 func frontier(t *testing.T, name string) catalog.Fallback {
 	t.Helper()
+	if name == "sonnet" {
+		return sonnet
+	}
 	c, err := models.Load()
 	if err != nil {
 		t.Fatal(err)

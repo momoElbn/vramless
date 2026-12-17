@@ -45,6 +45,9 @@ type Config struct {
 	// which is how the agent's self-signed certificate is trusted. Empty
 	// uses the system's CAs.
 	CertSHA256 string
+	// RootCAs, when set and CertSHA256 isn't, replaces the system's CAs
+	// (tests use it to trust their own server).
+	RootCAs *x509.CertPool
 }
 
 // Backend sends requests to an OpenAI-compatible server.
@@ -91,7 +94,7 @@ func New(cfg Config) (*Backend, error) {
 		Timeout:         30 * time.Second,
 		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: keepAliveIdle, Interval: keepAliveInterval, Count: keepAliveProbes},
 	}).DialContext
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: cfg.RootCAs}
 	if cfg.CertSHA256 != "" {
 		if u.Scheme != "https" {
 			return nil, fmt.Errorf("backend URL %q: a pinned certificate needs https://", cfg.BaseURL)

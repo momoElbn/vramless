@@ -31,6 +31,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/models"
 )
@@ -148,6 +149,8 @@ func newHarness(t *testing.T) *harness {
 		},
 		terminal:  func(io.Reader) bool { return false },
 		agentPort: agentPort,
+		// Never the real OpenRouter: tests that need it point it at a fake.
+		frontier: frontierEnv{openRouter: openrouter.Client{Site: "http://127.0.0.1:1"}},
 		timing: timing{
 			fast: 5 * time.Millisecond, slow: 10 * time.Millisecond, ip: 10 * time.Millisecond,
 			step: 2 * time.Millisecond, boot: 20 * time.Second, mirror: 20 * time.Second, gateway: 5 * time.Second,

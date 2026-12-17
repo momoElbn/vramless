@@ -16,6 +16,7 @@ import (
 	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 )
 
 func (h *harness) status() string {
@@ -29,6 +30,8 @@ func (h *harness) status() string {
 
 func TestStatus(t *testing.T) {
 	h := newHarness(t)
+	h.env.frontier.openRouter = openrouter.Client{Site: newFakeOpenRouter(t).srv.URL}
+	h.cloud.Params[awsx.OpenRouterKeyParam("dev")] = testORKey
 	contains(t, h.status(), "GPU:      not deployed", "isn't deployed", "Fix: vramless up", "Gateway:  not installed")
 
 	h.mustUp("--model", "dev-tiny", "--yes")
@@ -36,7 +39,7 @@ func TestStatus(t *testing.T) {
 	out := h.status()
 	contains(t, out, "Stack dev in ca-central-1, model dev-tiny", "GPU:      READY: i-", "m7i.xlarge, ca-central-1a",
 		"Idle:     turns off in 14m0s without a request", "Gateway:  running on http://127.0.0.1:4141/v1",
-		"Today:", "h of GPU time", "0 request(s), 0 answered by Bedrock")
+		"Today:", "h of GPU time", "0 request(s), 0 answered by the frontier model")
 	if strings.Contains(out, "Problems:") {
 		t.Errorf("a healthy stack has problems:\n%s", out)
 	}
@@ -139,15 +142,49 @@ func TestStatusShowsTheFallbacks(t *testing.T) {
 		}
 	}
 	_ = store.Close()
-	contains(t, h.status(), "Bedrock:  Kimi K3.1 answers while the GPU is off or busy, through us.moonshotai.kimi-k3.1",
-		"3 answered by Bedrock (cold 2, overload 1)")
+	// A config written before provider existed keeps Bedrock.
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny}}\n")
+	contains(t, h.status(), "Frontier: Amazon Ergo 1.0 answers while the GPU is off or busy, through Bedrock (us.amazon.ergo-1.0)",
+		"3 answered by the frontier model (cold 2, overload 1)")
+	// With backups, status names them and where they run.
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, backups: [kimi-k2.5, glm-5, deepseek-v3.2]}}\n")
+	contains(t, h.status(), "through Bedrock (us.amazon.ergo-1.0); when it is busy, Kimi K2.5 (us-east-1 only), then GLM 5 (us-east-1 only), then DeepSeek V3.2 (us-east-1 only)")
 
 	// Under cold_policy wait it only takes what a busy GPU can't; a quota
-	// of 0 (Sonnet's, in the fake as in the account) is a problem to fix.
-	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: sonnet, cold_policy: wait}}\n")
-	contains(t, h.status(), "Bedrock:  Claude Sonnet 5.5 answers only when the GPU is busy or fails (cold_policy: wait), through ca.anthropic.claude-sonnet-5-5",
-		"the fallback, Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)")
+	// of 0 is a problem to fix.
+	h.cloud.Quotas["L-B37A8021"] = 0
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: kimi-k3.1, cold_policy: wait}}\n")
+	contains(t, h.status(), "Frontier: Kimi K3.1 answers only when the GPU is busy or fails (cold_policy: wait), through Bedrock (us.moonshotai.kimi-k3.1)",
+		"the fallback, Kimi K3.1: the account's tokens-per-minute quota is 0 (L-B37A8021)")
 
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: \"off\", cold_policy: wait}}\n")
-	contains(t, h.status(), "Bedrock:  off (--fallback off)")
+	contains(t, h.status(), "Frontier: off (--fallback off)")
+}
+
+// Through OpenRouter, status shows the key's spending and today's refusals,
+// with what fixes them.
+func TestStatusShowsOpenRouter(t *testing.T) {
+	h := newHarness(t)
+	or := newFakeOpenRouter(t)
+	h.env.frontier.openRouter = openrouter.Client{Site: or.srv.URL}
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, provider: openrouter, fallback: kimi-k3.1}}\n")
+	contains(t, h.status(), "Frontier: Kimi K3.1 answers while the GPU is off or busy, through OpenRouter (zero-retention providers only)",
+		"Spend:    OpenRouter isn't connected", "the stack uses OpenRouter, and has no OpenRouter key")
+
+	h.cloud.Params[awsx.OpenRouterKeyParam("dev")] = testORKey
+	store, err := meter.OpenSQLite(filepath.Join(h.home, ".vramless", "usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Record(context.Background(), meter.Request{TS: time.Now().UTC(), Stack: "dev", Backend: meter.BackendGPU,
+		Status: 200, Duration: time.Second, FallbackRefused: openrouter.CauseCredits}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Record(context.Background(), meter.Request{TS: time.Now().UTC(), Stack: "dev", Backend: meter.BackendGPU,
+		Status: 200, Duration: time.Second, FallbackRefused: openrouter.CauseNewAccount}); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+	contains(t, h.status(), "Spend:    OpenRouter: $0.00 this month (UTC) · credits: https://openrouter.ai/settings/credits",
+		"2 refused by it (credits 1, new account 1)", "OpenRouter limits a new account for its first days", "OpenRouter's credits are used up: 1 request(s) today waited for the GPU instead", "add credits at")
 }

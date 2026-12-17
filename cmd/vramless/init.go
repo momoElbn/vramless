@@ -21,7 +21,13 @@ import (
 
 type initOptions struct {
 	stack, model, fallback, idleTimeout string
-	yes                                 bool
+	// The frontier models (Phase 10A): where they run, the hybrid model,
+	// and the person's own API.
+	provider, hybrid, backups              string
+	apiName, apiURL, apiModel, apiLocation string
+	noBrowser, keyStdin                    bool
+	spendingCap                            float64
+	yes                                    bool
 }
 
 func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
@@ -29,17 +35,23 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Check your AWS account and choose your settings",
-		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota,
-Bedrock and opencode, say how to fix what fails, then ask which model to use,
-whether to fall back to Bedrock while the GPU is off, and how long the GPU
-may idle. The answers go into ~/.vramless/config.yaml.
+		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
+and opencode, say how to fix what fails, then ask which model to use, whether
+a frontier model helps it (a fallback while the GPU is off, hybrid planning,
+both or neither), where frontier models run (OpenRouter, Bedrock or your own
+OpenAI-compatible API), and how long the GPU may idle. The answers go into
+~/.vramless/config.yaml; provider keys go into SSM, never into a file.
+
+OpenRouter is connected in the browser: you sign in and authorize Vramless,
+and its key is stored in SSM. Without a browser (an SSH session, or
+--no-browser) init shows a link and you paste the code the page gives.
 
 Every question has a flag, and --yes takes the default of each. Without a
 terminal nothing is asked: init names the flags that are missing. Run it again
 to change an answer or to repeat the checks.
 
 The Bedrock check makes one request of one token, which AWS bills; init asks
-before it does (--yes answers).`,
+before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runInit(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), load, env, o)
@@ -48,7 +60,17 @@ before it does (--yes answers).`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.StringVar(&o.fallback, "fallback", "", "frontier model on Bedrock that answers while the GPU is off (see `vramless models`), or off")
+	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
+	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
+	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that plans in hybrid mode, your API's name, or off")
+	f.StringVar(&o.backups, "backups", "", "with Bedrock: comma-separated frontier models that answer when the fallback is busy, or off (default: the catalog's backups)")
+	f.BoolVar(&o.noBrowser, "no-browser", false, "connect OpenRouter without opening a browser: open the link elsewhere and paste the code")
+	f.Float64Var(&o.spendingCap, "spending-cap", 0, "prefill a spending cap for the OpenRouter key, in USD (you can change it on OpenRouter's page)")
+	f.BoolVar(&o.keyStdin, "key-stdin", false, "read the OpenRouter key, or your API's key, from the first line of stdin")
+	f.StringVar(&o.apiName, "api-name", "", "with --provider api: a short name for your API")
+	f.StringVar(&o.apiURL, "api-url", "", "with --provider api: its OpenAI base URL, https://…/v1")
+	f.StringVar(&o.apiModel, "api-model", "", "with --provider api: the provider's name for the model")
+	f.StringVar(&o.apiLocation, "api-location", "", "with --provider api: where the provider runs requests")
 	f.StringVar(&o.idleTimeout, "idle-timeout", "", "how long the GPU idles before it turns off, such as 15m")
 	f.BoolVarP(&o.yes, "yes", "y", false, "take the default of every question, and allow the Bedrock call")
 	return cmd
@@ -88,10 +110,15 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if o.model != "" && !slices.ContainsFunc(deployable, func(m catalog.Model) bool { return m.ID == o.model }) {
 		return fmt.Errorf("--model %s: not a model that can be deployed; choose from %s", o.model, modelIDs(deployable))
 	}
-	if o.fallback != "" {
-		if _, ok := cat.Fallbacks[o.fallback]; !ok && o.fallback != config.FallbackOff {
-			return fmt.Errorf("--fallback %s: use %s or off", o.fallback, fallbackNames(cat))
+	for flag, v := range map[string]string{"--fallback": o.fallback, "--hybrid": o.hybrid} {
+		_, inCat := cat.Fallbacks[v]
+		_, isAPI := cfg.APIs[v]
+		if v != "" && !inCat && !isAPI && v != config.FallbackOff && (o.provider != choiceAPI || v != o.apiName) {
+			return fmt.Errorf("%s %s: use %s or off", flag, v, fallbackNames(cat))
 		}
+	}
+	if o.provider != "" && !slices.Contains([]string{choiceOpenRouter, choiceBedrock, choiceAPI}, o.provider) {
+		return fmt.Errorf("--provider %s: use openrouter, bedrock or api", o.provider)
 	}
 	var idle time.Duration
 	if o.idleTimeout != "" {
@@ -184,48 +211,12 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		u.Donef("Model  %s", model)
 	}
 
-	// The fallback, and the check that it answers.
-	fallback := o.fallback
-	explicit := fallback != ""
-	if !explicit {
-		fallback = stack.Fallback
+	// The frontier models: what they do, where they run, which ones.
+	plan, err := chooseFrontier(ctx, in, u, ask, env, cat, clients, cfg, name, stack, o, terminal)
+	if err != nil {
+		return err
 	}
-	if !explicit && ask.interactive {
-		if fallback, err = ask.selectOne("Which frontier model answers while the GPU is off?", frontierOptions(ctx, cat, clients, stack), fallback); err != nil {
-			return err
-		}
-	}
-	if fallback != config.FallbackOff {
-		s := stack
-		s.Fallback = fallback
-		fb, route, err := frontierRoute(cat, s)
-		if err != nil {
-			return err
-		}
-		u.Linef("")
-		frontierStatement(ctx, u, clients, fallback, fb, route)
-		check := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode)
-		ran := true
-		if check.Problem == "" {
-			if check, ran, err = bedrockProbe(ctx, u, ask, clients, route.ProfileID, o.yes, terminal); err != nil {
-				return err
-			}
-		}
-		if ran {
-			showChecks(u, []awsx.Check{check})
-			if check.Problem != "" && !explicit {
-				off := true
-				if ask.interactive {
-					if off, err = ask.p.Confirm(ctx, "Turn the fallback off for now?", true); err != nil {
-						return err
-					}
-				}
-				if off {
-					fallback = config.FallbackOff
-				}
-			}
-		}
-	}
+	fallback := plan.fallback
 
 	// The idle timeout.
 	if o.idleTimeout == "" {
@@ -244,21 +235,47 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 	}
 
-	stack.Model, stack.Fallback, stack.IdleTimeout = model, fallback, config.Duration(idle)
+	stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout = model, fallback, plan.hybrid, config.Duration(idle)
+	stack.Provider = plan.provider
+	if plan.apiName != "" {
+		if cfg.APIs == nil {
+			cfg.APIs = map[string]config.API{}
+		}
+		cfg.APIs[plan.apiName] = plan.api
+	}
+	if stack.Provider != config.ProviderBedrock && stack.Routing != catalog.RoutingAuto {
+		stack.Routing = catalog.RoutingAuto // routing picks Bedrock profiles only
+	}
+	if stack.Backups, err = chooseBackups(cat, stack, plan, o.backups); err != nil {
+		return err
+	}
 	if fallback == config.FallbackOff && stack.ColdPolicy == config.ColdFallback {
 		stack.ColdPolicy = config.ColdWait
 		u.Detailf("\nWithout a fallback, requests wait for the GPU (cold_policy: wait).")
 	}
+	via := frontierVia(stack, plan)
 	if u.Pretty() {
 		if fallback == config.FallbackOff {
 			u.Donef("Fallback  off %s", u.Dim("· requests wait for the GPU"))
 		} else {
-			u.Donef("Fallback  %s %s", fallback, u.Dim("· Bedrock answers while the GPU is off"))
+			u.Donef("Fallback  %s %s", fallback, u.Dim("· answers through "+via+" while the GPU is off"))
+		}
+		if len(stack.Backups) > 0 {
+			u.Donef("Backups  %s %s", strings.Join(stack.Backups, ", "), u.Dim("· answer through Bedrock when "+fallback+" is busy"))
+		}
+		if plan.hybrid != config.HybridOff {
+			u.Donef("Hybrid  %s %s", plan.hybrid, u.Dim("· plans through "+via))
 		}
 		u.Donef("Idle timeout  %s %s", stack.IdleTimeout, u.Dim("· then the GPU turns itself off"))
 	}
+	if plan.hybrid != config.HybridOff {
+		u.Notef("Hybrid is saved. This version of Vramless doesn't route opencode's plan agent yet: until an update does, it uses your GPU model.")
+	}
 	cfg.Stacks[name] = stack
 	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if err := saveAPIKey(ctx, clients, name, plan); err != nil {
 		return err
 	}
 	if err := config.Save(path, cfg); err != nil {
@@ -271,9 +288,23 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		return nil
 	}
 	fmt.Fprintf(out, "\nSaved %s\n", path)
-	fmt.Fprintf(out, "  model %s, fallback %s, idle timeout %s\n", stack.Model, stack.Fallback, stack.IdleTimeout)
+	fmt.Fprintf(out, "  model %s, fallback %s, hybrid %s, idle timeout %s\n", stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout)
+	if stack.Fallback != config.FallbackOff || stack.Hybrid != config.HybridOff {
+		fmt.Fprintf(out, "  frontier models through %s\n", via)
+	}
 	fmt.Fprintf(out, "\nNext: %s\n", u.Accent(nextAfterInit(name)))
 	return nil
+}
+
+// frontierVia names where the stack's frontier models run.
+func frontierVia(stack config.Stack, plan frontierPlan) string {
+	if plan.apiName != "" {
+		return "your API " + plan.apiName
+	}
+	if stack.Provider == config.ProviderBedrock {
+		return "Bedrock"
+	}
+	return "OpenRouter"
 }
 
 // nextAfterInit is the command to run after init.

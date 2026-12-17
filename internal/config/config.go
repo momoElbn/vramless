@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,28 +56,70 @@ const (
 	ColdError    ColdPolicy = "error"    // answer 503 with Retry-After
 )
 
+// Provider is where the catalog's frontier models are reached (VRAMLESS.md,
+// D20).
+type Provider string
+
+// Providers.
+const (
+	ProviderBedrock    Provider = "bedrock"    // the default: in the stack's own AWS account
+	ProviderOpenRouter Provider = "openrouter" // one key for many models, billed by OpenRouter
+)
+
+// HybridOff turns hybrid mode off.
+const HybridOff = "off"
+
 // ErrStackNotFound is returned when the selected stack isn't in the file.
 var ErrStackNotFound = errors.New("stack not found")
 
 // Config is the whole file.
 type Config struct {
 	Stacks map[string]Stack `yaml:"stacks"`
+	// APIs are the person's own OpenAI-compatible endpoints, by name. A
+	// stack's fallback or hybrid may name one.
+	APIs map[string]API `yaml:"apis,omitempty"`
+}
+
+// API is an OpenAI-compatible endpoint the person pays for. Its key is in
+// SSM, never here.
+type API struct {
+	// BaseURL is its OpenAI base URL, https://…/v1.
+	BaseURL string `yaml:"base_url"`
+	// Model is the provider's name for the model.
+	Model string `yaml:"model"`
+	// Location is where the provider processes requests, as the person
+	// states it.
+	Location string `yaml:"location"`
+	// Context and MaxOutput are the model's limits in tokens; zero when not
+	// given.
+	Context   int `yaml:"context,omitempty"`
+	MaxOutput int `yaml:"max_output,omitempty"`
 }
 
 // Stack is one deployment: a region, a model and how the gateway treats it.
 type Stack struct {
-	Region      string          `yaml:"region"`
-	Mode        Mode            `yaml:"mode"`
-	Model       string          `yaml:"model"`
-	IdleTimeout Duration        `yaml:"idle_timeout"`
-	MaxUptime   Duration        `yaml:"max_uptime"`
-	ColdPolicy  ColdPolicy      `yaml:"cold_policy"`
-	WaitTimeout Duration        `yaml:"wait_timeout"`
-	Fallback    string          `yaml:"fallback"`
-	Routing     catalog.Routing `yaml:"routing"`
-	Gateway     Gateway         `yaml:"gateway"`
-	Telemetry   Telemetry       `yaml:"telemetry"`
-	SessionGap  Duration        `yaml:"session_gap"`
+	Region      string     `yaml:"region"`
+	Mode        Mode       `yaml:"mode"`
+	Model       string     `yaml:"model"`
+	IdleTimeout Duration   `yaml:"idle_timeout"`
+	MaxUptime   Duration   `yaml:"max_uptime"`
+	ColdPolicy  ColdPolicy `yaml:"cold_policy"`
+	WaitTimeout Duration   `yaml:"wait_timeout"`
+	Fallback    string     `yaml:"fallback"`
+	// Provider is where the catalog's frontier models are reached. A stack
+	// written before it existed has none in the file, and keeps Bedrock.
+	Provider Provider `yaml:"provider"`
+	// Backups are the catalog's frontier models that answer, through
+	// Bedrock, when the fallback is busy (D22). None: the fallback alone,
+	// retried for a short while.
+	Backups []string `yaml:"backups,omitempty"`
+	// Hybrid is the frontier model that answers opencode's plan agent, or
+	// off (Phase 10B serves it).
+	Hybrid     string          `yaml:"hybrid"`
+	Routing    catalog.Routing `yaml:"routing"`
+	Gateway    Gateway         `yaml:"gateway"`
+	Telemetry  Telemetry       `yaml:"telemetry"`
+	SessionGap Duration        `yaml:"session_gap"`
 }
 
 // Gateway configures the local OpenAI-compatible gateway.
@@ -98,7 +142,9 @@ func Defaults() Stack {
 		MaxUptime:   Duration(12 * time.Hour),
 		ColdPolicy:  ColdFallback,
 		WaitTimeout: Duration(10 * time.Minute),
-		Fallback:    "kimi-k3.1",
+		Fallback:    "ergo",
+		Provider:    ProviderBedrock,
+		Hybrid:      HybridOff,
 		Routing:     catalog.RoutingAuto,
 		Gateway:     Gateway{Listen: "127.0.0.1:4141"},
 		SessionGap:  Duration(30 * time.Minute),
@@ -143,6 +189,9 @@ func Parse(data []byte) (*Config, error) {
 		c.Stacks = map[string]Stack{DefaultStackName: Defaults()}
 	}
 	for name, s := range c.Stacks {
+		// The file predates the provider key: its frontier models were on
+		// Bedrock, and stay there until `vramless init` asks.
+		setIfZero(&s.Provider, ProviderBedrock)
 		s.fillDefaults()
 		c.Stacks[name] = s
 	}
@@ -219,13 +268,27 @@ func (c *Config) Current(getenv func(string) string) (string, Stack, error) {
 // Validate checks every stack.
 func (c *Config) Validate() error {
 	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(c.APIs)) {
+		if err := c.APIs[name].Validate(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, name := range c.stackNames() {
 		if !stackNameRE.MatchString(name) {
 			errs = append(errs, fmt.Errorf("stack name %q: use 1 to %d lowercase letters, digits or hyphens, starting with a letter (it goes into AWS resource names)", name, maxStackName))
 			continue
 		}
-		if err := c.Stacks[name].Validate(); err != nil {
+		s := c.Stacks[name]
+		if err := s.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("stack %q: %w", name, err))
+		}
+		_, fb := c.APIs[s.Fallback]
+		_, hy := c.APIs[s.Hybrid]
+		if s.Routing != catalog.RoutingAuto && s.Provider != ProviderBedrock && !fb && !hy && s.Fallback != FallbackOff {
+			errs = append(errs, fmt.Errorf("stack %q: routing %s: routing picks a Bedrock inference profile, and the provider is %s; remove it, or set provider: bedrock", name, s.Routing, s.Provider))
+		}
+		if len(s.Backups) > 0 && (s.Provider != ProviderBedrock || fb || s.Fallback == FallbackOff) {
+			errs = append(errs, fmt.Errorf("stack %q: backups answer through Bedrock when a catalog fallback is busy there; they need provider: bedrock and a catalog fallback, so remove them", name))
 		}
 	}
 	return errors.Join(errs...)
@@ -262,6 +325,22 @@ func (s Stack) Validate() error {
 	if !nameRE.MatchString(s.Fallback) {
 		errs = append(errs, fmt.Errorf("fallback %q is not a catalog fallback name or off", s.Fallback))
 	}
+	if !slices.Contains([]Provider{ProviderOpenRouter, ProviderBedrock}, s.Provider) {
+		errs = append(errs, fmt.Errorf("provider %q: want openrouter or bedrock", s.Provider))
+	}
+	if !nameRE.MatchString(s.Hybrid) {
+		errs = append(errs, fmt.Errorf("hybrid %q is not a frontier model's name or off", s.Hybrid))
+	}
+	seen := map[string]bool{s.Fallback: true}
+	for _, b := range s.Backups {
+		switch {
+		case !nameRE.MatchString(b) || b == FallbackOff:
+			errs = append(errs, fmt.Errorf("backups: %q is not a catalog fallback name", b))
+		case seen[b]:
+			errs = append(errs, fmt.Errorf("backups: %s is the fallback or listed twice", b))
+		}
+		seen[b] = true
+	}
 	if !slices.Contains(catalog.Routings, s.Routing) {
 		errs = append(errs, fmt.Errorf("routing %q: want auto, country or global", s.Routing))
 	}
@@ -286,6 +365,8 @@ func (s *Stack) fillDefaults() {
 	setIfZero(&s.ColdPolicy, d.ColdPolicy)
 	setIfZero(&s.WaitTimeout, d.WaitTimeout)
 	setIfZero(&s.Fallback, d.Fallback)
+	setIfZero(&s.Provider, d.Provider)
+	setIfZero(&s.Hybrid, d.Hybrid)
 	setIfZero(&s.Routing, d.Routing)
 	setIfZero(&s.Gateway.Listen, d.Gateway.Listen)
 	setIfZero(&s.SessionGap, d.SessionGap)
@@ -296,6 +377,47 @@ func setIfZero[T comparable](p *T, def T) {
 	if *p == zero {
 		*p = def
 	}
+}
+
+// Validate checks an API's values; name is its key under apis.
+func (a API) Validate(name string) error {
+	var errs []error
+	add := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("apis.%s: "+format, append([]any{name}, args...)...))
+	}
+	if !nameRE.MatchString(name) || name == FallbackOff || name == HybridOff {
+		add("use lowercase letters, digits, dots and hyphens for the name, and not off")
+	}
+	if err := CheckAPIURL(a.BaseURL); err != nil {
+		add("%v", err)
+	}
+	if strings.TrimSpace(a.Model) == "" {
+		add("model is missing: the provider's name for the model")
+	}
+	if strings.TrimSpace(a.Location) == "" {
+		add("location is missing: where the provider processes requests")
+	}
+	if a.Context < 0 || a.MaxOutput < 0 || (a.MaxOutput > 0 && a.MaxOutput >= a.Context) {
+		add("context %d and max_output %d: max_output must be below context", a.Context, a.MaxOutput)
+	}
+	return errors.Join(errs...)
+}
+
+// CheckAPIURL accepts an HTTPS base URL with a host and no credentials,
+// query or fragment.
+func CheckAPIURL(s string) error {
+	u, err := url.Parse(strings.TrimSpace(s))
+	switch {
+	case err != nil:
+		return fmt.Errorf("base_url %q: %w", s, err)
+	case u.Scheme != "https":
+		return fmt.Errorf("base_url %q: use https://; the key is sent with every request", s)
+	case u.Host == "":
+		return fmt.Errorf("base_url %q: no host", s)
+	case u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		return fmt.Errorf("base_url %q: no credentials, query or fragment", s)
+	}
+	return nil
 }
 
 func (c *Config) stackNames() []string {

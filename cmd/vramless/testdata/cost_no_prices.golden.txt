@@ -1,8 +1,8 @@
 Stack dev, 2026-12-09 12:00 to 2026-12-16 12:00 (UTC)
 
-  GROUP  REQUESTS  FAILED  GPU  BEDROCK  PROMPT TOK  COMPLETION TOK  BEDROCK COST
-  total         4       1    2        1     1007000          501000       unknown
+  GROUP  REQUESTS  FAILED  GPU  FRONTIER  PROMPT TOK  COMPLETION TOK  FRONTIER COST
+  total         4       1    2         1     1007000          501000        unknown
 
-Bedrock: the catalog has no price for kimi-k3.1 yet, so token costs are unknown.
+Frontier: the catalog has no price for ergo yet, so token costs are unknown.
 GPU: 2.00 h, $2.5000
 Total: unknown

@@ -74,3 +74,22 @@ func TestRemoveAndPurgeOnATerminal(t *testing.T) {
 		t.Errorf("setting the stack up again doesn't greet it:\n%s", got)
 	}
 }
+
+// On a terminal, models starts with the headline (a blank line above it),
+// and each Frontier row with its circle, which the box measures two cells
+// wide.
+func TestModelsOnATerminal(t *testing.T) {
+	h := newHarness(t)
+	// Wide enough for the Frontier table: a narrower terminal wraps it.
+	h.env.screen = func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 220} }
+	h.withPrices()
+	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n")
+	h.cloud.Quotas["L-B37A8021"] = 0 // Kimi K3.1's: red
+	out := seen(t, h, h.models(madeUpScores, "--provider", "bedrock"))
+	golden(t, "models_terminal.golden.txt", out)
+	if !strings.HasPrefix(out, "\n") {
+		t.Errorf("no blank line above the headline:\n%s", out)
+	}
+	contains(t, out, "🟢 Amazon Ergo 1.0 (ergo, default)", "🔴 Kimi K3.1 (kimi-k3.1)", "needs a quota increase",
+		"🟢 works on a new AWS account as it is", "🔴 needs a request to AWS first", "Sources: Epoch AI")
+}

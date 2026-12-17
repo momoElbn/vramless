@@ -199,20 +199,43 @@ func (m Model) FallbackName() string {
 	return m.Fallback
 }
 
-// Fallback is a frontier model on Bedrock (VRAMLESS.md, D19): it answers
-// while the GPU is cold, draining or full, and in hybrid mode.
+// Fallback is a frontier model (VRAMLESS.md, D20): it answers while the GPU
+// is cold, draining or full, and in hybrid mode. It is reached through
+// OpenRouter (its OpenRouter ID) or Bedrock (its Bedrock fields), whichever
+// the stack's provider is.
 type Fallback struct {
-	Name           string    `yaml:"name"` // as people know it, such as "Kimi K3.1"
-	BedrockModelID string    `yaml:"bedrock_model_id"`
+	Name string `yaml:"name"` // as people know it, such as "Kimi K3.1"
+	// OpenRouter is OpenRouter's ID for the model, such as
+	// moonshotai/kimi-k3.1-pro, when OpenRouter serves it through a
+	// zero-retention provider with tool calls (checked on OpenRouterChecked,
+	// against its list of zero-retention endpoints). Empty: not offered
+	// through OpenRouter.
+	OpenRouter        string `yaml:"openrouter,omitempty"`
+	OpenRouterChecked string `yaml:"openrouter_checked,omitempty"` // YYYY-MM-DD
+	// BedrockModelID and the fields after it are for Bedrock. Empty: not
+	// offered through Bedrock.
+	BedrockModelID string    `yaml:"bedrock_model_id,omitempty"`
 	OpenWeights    bool      `yaml:"open_weights,omitempty"`
 	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
-	Endpoint       Endpoint  `yaml:"endpoint"`
+	Endpoint       Endpoint  `yaml:"endpoint,omitempty"`
 	Retention      Retention `yaml:"retention,omitempty"`
+	// Backup ranks a model that a new Bedrock stack gets as a backup of its
+	// fallback (D22): 1 first. Zero: not a backup.
+	Backup int `yaml:"backup,omitempty"`
+	// OutOfBoxChecked is the day (YYYY-MM-DD) a new account called the
+	// model without a quota request, a form or a sales contact (D23). Empty:
+	// it needs one of them.
+	OutOfBoxChecked string `yaml:"out_of_box_checked,omitempty"`
 	// Profiles are the system-defined inference profile IDs by Geo.
-	Profiles map[Geo]string `yaml:"profiles"`
+	Profiles map[Geo]string `yaml:"profiles,omitempty"`
+	// CallIn are the Regions, by Geo, Bedrock is called in when that isn't
+	// the stack's: the Geo's profile there (Ergo's us profile exists only
+	// from us-east-1), or, without one, the model by its ID on demand, which
+	// runs in that Region only (D22, D23).
+	CallIn map[Geo]string `yaml:"call_in,omitempty"`
 	// Quotas are the Service Quotas codes of the model's tokens-per-minute
-	// quotas in Bedrock: QuotaGeo for its ca and us profiles, QuotaGlobal
-	// for its global one.
+	// quotas in Bedrock: QuotaGeo for its ca and us profiles or its
+	// on-demand calls, QuotaGlobal for its global profile.
 	Quotas map[string]string `yaml:"quotas,omitempty"`
 	// Context and MaxOutput are the model card's limits, in tokens.
 	// MaxOutput is zero when the card states none.
@@ -237,6 +260,12 @@ type Prices struct {
 // Known reports whether the input and output prices are set.
 func (p Prices) Known() bool { return p.In > 0 && p.Out > 0 }
 
+// OnBedrock reports whether the model is offered through Bedrock.
+func (f Fallback) OnBedrock() bool { return f.BedrockModelID != "" }
+
+// OnOpenRouter reports whether the model is offered through OpenRouter.
+func (f Fallback) OnOpenRouter() bool { return f.OpenRouter != "" }
+
 // Family is the model's maker as its Bedrock model ID names it, such as
 // anthropic or moonshotai. The Converse adapter's rules differ by family.
 func (f Fallback) Family() string {
@@ -252,8 +281,15 @@ const (
 
 // Route is the inference profile a stack's routing picked.
 type Route struct {
-	Geo       Geo
+	Geo Geo
+	// ProfileID is the inference profile, or the model ID when the model is
+	// called on demand.
 	ProfileID string
+	// Region is the Bedrock Region to call when it isn't the stack's.
+	Region string
+	// OnDemand: the model is called by its ID, without a profile, and runs
+	// in Region only.
+	OnDemand  bool
 	Prices    Prices // zero when the catalog has none for this profile
 	QuotaCode string // the tokens-per-minute quota it counts against; "" when not known
 }
@@ -288,7 +324,10 @@ func (f Fallback) Route(region string, r Routing) (Route, error) {
 			if g == GeoGlobal {
 				quota = f.Quotas[QuotaGlobal]
 			}
-			return Route{Geo: g, ProfileID: id, Prices: f.Prices[g], QuotaCode: quota}, nil
+			return Route{Geo: g, ProfileID: id, Region: f.CallIn[g], Prices: f.Prices[g], QuotaCode: quota}, nil
+		}
+		if region := f.CallIn[g]; region != "" {
+			return Route{Geo: g, ProfileID: f.BedrockModelID, Region: region, OnDemand: true, Prices: f.Prices[g], QuotaCode: f.Quotas[QuotaGeo]}, nil
 		}
 	}
 	return Route{}, fmt.Errorf("%s: routing %s from %s: %w", f.Name, r, region, ErrNoRoute)
@@ -305,12 +344,39 @@ func (c *Catalog) DefaultFallback() string {
 	return ""
 }
 
+// Backups returns the names of the fallbacks marked backup, by rank.
+func (c *Catalog) Backups() []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].Backup > 0 {
+			names = append(names, name)
+		}
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return c.Fallbacks[a].Backup - c.Fallbacks[b].Backup })
+	return names
+}
+
+// OutOfBox reports whether a new account can call the model as it is.
+func (f Fallback) OutOfBox() bool { return f.OutOfBoxChecked != "" }
+
+// OnOpenRouter returns, sorted, the names of the fallbacks offered through
+// OpenRouter.
+func (c *Catalog) OnOpenRouter() []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].OnOpenRouter() {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // HasProfile returns, sorted, the names of the fallbacks with a profile for
-// g.
+// g, or a Region in it to call the model in.
 func (c *Catalog) HasProfile(g Geo) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
-		if c.Fallbacks[name].Profiles[g] != "" {
+		if f := c.Fallbacks[name]; f.Profiles[g] != "" || f.CallIn[g] != "" {
 			names = append(names, name)
 		}
 	}

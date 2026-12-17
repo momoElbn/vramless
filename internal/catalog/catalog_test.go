@@ -117,6 +117,8 @@ func TestInvalidFixtures(t *testing.T) {
 		"bad-status":            `model "big": status "beta"`,
 		"bad-instance-type":     `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
 		"fallback-named-off":    `fallback "off": use lowercase`,
+		// A model called in another Region.
+		"call-in-wrong-country": `fallback "sonnet": call_in.ca "us-east-1": want an AWS Region in ca`,
 		// The engine, and the files llama.cpp reads.
 		"unknown-engine":              `model "gguf": engine "tgi": want vllm or llamacpp`,
 		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
@@ -209,10 +211,71 @@ func TestRoute(t *testing.T) {
 			t.Errorf("%s from %s, %s: got %+v, %v; want %s", tt.f.Name, tt.region, tt.routing, got, err, tt.want)
 		}
 	}
+	// A model called on demand in us-east-1: routing auto reaches it from
+	// Canada, by its ID and in that Region; routing country doesn't.
+	onDemand := Fallback{Name: "GLM", BedrockModelID: "zai.glm-5", CallIn: map[Geo]string{"us": "us-east-1"}, Prices: map[Geo]Prices{"us": {In: 1, Out: 3.2}}}
+	if r, err := onDemand.Route("ca-central-1", RoutingAuto); err != nil || r.ProfileID != "zai.glm-5" || r.Region != "us-east-1" || r.Geo != GeoUS || r.Prices.In != 1 {
+		t.Errorf("on demand from ca-central-1: %+v, %v", r, err)
+	}
+	for _, rt := range []Routing{RoutingCountry, RoutingGlobal} {
+		if _, err := onDemand.Route("ca-central-1", rt); !errors.Is(err, ErrNoRoute) {
+			t.Errorf("on demand, routing %s: %v, want ErrNoRoute", rt, err)
+		}
+	}
+	if r, err := onDemand.Route("us-west-2", RoutingCountry); err != nil || r.Region != "us-east-1" || !r.OnDemand {
+		t.Errorf("on demand from us-west-2, routing country: %+v, %v", r, err)
+	}
+	// A profile called in another Region: Ergo's us profile, from us-east-1.
+	ergo := Fallback{Name: "Ergo", BedrockModelID: "amazon.ergo-1.0", Profiles: map[Geo]string{"us": "us.amazon.ergo-1.0", "global": "global.amazon.ergo-1.0"},
+		CallIn: map[Geo]string{"us": "us-east-1"}}
+	if r, err := ergo.Route("ca-central-1", RoutingAuto); err != nil || r.ProfileID != "us.amazon.ergo-1.0" || r.Region != "us-east-1" || r.OnDemand {
+		t.Errorf("ergo from ca-central-1: %+v, %v", r, err)
+	}
+	if r, err := ergo.Route("ca-central-1", RoutingGlobal); err != nil || r.ProfileID != "global.amazon.ergo-1.0" || r.Region != "" {
+		t.Errorf("ergo global: %+v, %v", r, err)
+	}
 	if r, _ := withCA.Route("ca-central-1", RoutingAuto); r.Geo != GeoCanada || r.Prices.In != 2.2 {
 		t.Errorf("route = %+v: want the ca profile with its prices", r)
 	}
 	if _, err := withCA.Route("ca-central-1", "nearest"); err == nil || errors.Is(err, ErrNoRoute) {
 		t.Errorf("an unknown routing: got %v, want a routing error", err)
+	}
+}
+
+func TestFallbackProviders(t *testing.T) {
+	bedrock := Fallback{Name: "B", BedrockModelID: "maker.b", Endpoint: EndpointConverse, Context: 1000,
+		Profiles: map[Geo]string{GeoGlobal: "global.maker.b"}}
+	for _, tc := range []struct {
+		name    string
+		f       Fallback
+		wantErr string
+	}{
+		{"openrouter only", Fallback{Name: "O", OpenRouter: "maker/o", OpenRouterChecked: "2026-12-16", Context: 1000}, ""},
+		{"bedrock only", bedrock, ""},
+		{"both", func() Fallback { f := bedrock; f.OpenRouter, f.OpenRouterChecked = "maker/b", "2026-12-16"; return f }(), ""},
+		{"neither", Fallback{Name: "N", Context: 1000}, "give openrouter, bedrock_model_id, or both"},
+		{"bad id", Fallback{Name: "O", OpenRouter: "Maker O", OpenRouterChecked: "2026-12-16", Context: 1000}, "want OpenRouter's"},
+		{"no date", Fallback{Name: "O", OpenRouter: "maker/o", Context: 1000}, "openrouter_checked"},
+		{"date alone", Fallback{Name: "O", OpenRouterChecked: "2026-12-16", BedrockModelID: "maker.o", Endpoint: EndpointConverse,
+			Context: 1000, Profiles: map[Geo]string{GeoUS: "us.maker.o"}}, "openrouter_checked without openrouter"},
+		{"bedrock fields without bedrock", Fallback{Name: "O", OpenRouter: "maker/o", OpenRouterChecked: "2026-12-16", Context: 1000,
+			Profiles: map[Geo]string{GeoUS: "us.maker.o"}}, "they need bedrock_model_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := errors.Join(tc.f.validate("m")...)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("validate: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("validate = %v, want an error with %q", err, tc.wantErr)
+			}
+		})
+	}
+	c := &Catalog{Fallbacks: map[string]Fallback{"b": bedrock, "o": {OpenRouter: "maker/o"}}}
+	if got := c.OnOpenRouter(); !reflect.DeepEqual(got, []string{"o"}) {
+		t.Errorf("OnOpenRouter = %q, want [o]", got)
+	}
+	if !bedrock.OnBedrock() || bedrock.OnOpenRouter() {
+		t.Error("a Bedrock-only model reports the wrong providers")
 	}
 }

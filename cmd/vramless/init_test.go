@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +40,7 @@ func TestInitWithFlagsOnlyWritesTheConfig(t *testing.T) {
 	}
 	contains(t, out, "Setting up stack dev in ca-central-1", "Checking the account:", "AWS credentials: account ********9012",
 		"opencode: version 2.3.2", "Model: dev-tiny, the only one that can be deployed yet.",
-		"Without a fallback, requests wait for the GPU (cold_policy: wait).", "Saved ", "model dev-tiny, fallback off, idle timeout 30m", "Next: vramless up")
+		"Without a fallback, requests wait for the GPU (cold_policy: wait).", "Saved ", "model dev-tiny, fallback off, hybrid off, idle timeout 30m", "Next: vramless up")
 	golden(t, "init_flags_only.golden.yaml", h.configFile())
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("init called Bedrock with the fallback off")
@@ -99,7 +98,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use ergo, glm-5.4,"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -115,7 +114,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	// Without --yes and without a terminal: not asked, not called.
 	h := newHarness(t)
-	out, err := h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m")
+	out, err := h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -127,7 +126,7 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 
 	// With --yes: one call, and it passes.
 	h = newHarness(t)
-	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
+	out, err = h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -143,7 +142,7 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	// With a terminal and a no: skipped.
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
-	out, err = h.init("1\nn\n15m\n")
+	out, err = h.init("1\n1\n1\nn\n15m\n") // fallback, Bedrock, Kimi K3.1, no check
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -157,32 +156,43 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 // with the quota's code, and without the flag the fallback goes off.
 func TestInitChecksTheFrontierModelsQuota(t *testing.T) {
 	h := newHarness(t)
-	out, err := h.init("", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	h.cloud.Quotas["L-B37A8021"] = 0
+	out, err := h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Bedrock quota for Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)",
-		"processed in ca-central-1 or ca-west-1.")
+	contains(t, out, "Bedrock quota for Kimi K3.1: the account's tokens-per-minute quota is 0 (L-B37A8021)",
+		"processed in ca-central-1, us-east-1, us-east-2 or us-west-2.")
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("Bedrock was called with a quota of 0")
 	}
-	contains(t, h.configFile(), "fallback: sonnet")
+	contains(t, h.configFile(), "fallback: kimi-k3.1")
 
+	// The default, Ergo, is read where it is called: us-east-1.
 	h = newHarness(t)
-	h.cloud.Quotas["L-B37A8021"] = 0
-	out, err = h.init("", "--idle-timeout", "15m", "--yes")
+	h.cloud.Quotas["L-6DEC8A2E"] = 0
+	out, err = h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "(L-B37A8021)", "Without a fallback, requests wait for the GPU")
+	contains(t, out, "(L-6DEC8A2E)", "processed in us-east-1, us-east-2, us-west-1 or us-west-2", "Without a fallback, requests wait for the GPU")
 	contains(t, h.configFile(), `fallback: "off"`)
 
-	// routing: country refuses a model without a Canada profile.
+	// routing: country: no model has a Canada profile. Named, it is refused;
+	// otherwise frontier models go off, with the reason.
 	h = newHarness(t)
 	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
-	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA (those that have one: haiku, sonnet)") {
+	out, err = h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA, where no frontier model on Bedrock has one") {
 		t.Errorf("init with routing country: %v\n%s", err, out)
+	}
+	out, err = h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init with routing country: %v\n%s", err, out)
+	}
+	contains(t, out, "routing: country keeps requests in CA, and no frontier model on Bedrock has a ca profile, so frontier models are off.")
+	if cfg := h.configFile(); !strings.Contains(cfg, `fallback: "off"`) || strings.Contains(cfg, "backups") {
+		t.Errorf("routing country wrote:\n%s", cfg)
 	}
 }
 
@@ -192,7 +202,7 @@ func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	// No flag for the fallback: it goes off, with the reason and the way back.
 	h := newHarness(t)
 	h.cloud.Errors["Converse"] = throttled
-	out, err := h.init("", "--idle-timeout", "15m", "--yes")
+	out, err := h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -202,7 +212,7 @@ func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	// The person asked for kimi-k3.1: it stays, with the warning.
 	h = newHarness(t)
 	h.cloud.Errors["Converse"] = throttled
-	out, err = h.init("", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
+	out, err = h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -213,7 +223,7 @@ func TestInitTurnsTheFallbackOffWhenBedrockCantAnswer(t *testing.T) {
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.cloud.Errors["Converse"] = throttled
-	out, err = h.init("1\ny\n\n15m\n")
+	out, err = h.init("1\n1\n1\ny\n\n15m\n") // fallback, Bedrock, Kimi K3.1, check, off
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -225,20 +235,20 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// Model (2: dev-tiny), fallback (off, after the frontier models), idle timeout.
-	off := offChoice(t, h.load)
-	out, err := h.init("2\n" + off + "\n20m\n")
+	// Model (2: dev-tiny), no frontier model (4), idle timeout.
+	out, err := h.init("2\n4\n20m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	contains(t, out, "Which model?", "qwen4-35b (on a GPU)", "dev-tiny (small, on a CPU: to try Vramless)",
-		"Which frontier model answers while the GPU is off?", "1. Kimi K3.1 (kimi-k3.1, the default)", "How long may the GPU idle before it turns off? [15m]:")
+		"Should a frontier model help your GPU model?", "1. Fallback: a frontier model answers while your GPU starts or is busy (recommended)",
+		"4. Neither: every request waits for your GPU", "How long may the GPU idle before it turns off? [15m]:")
 	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 20m")
 
 	// A wrong duration asks again.
 	h = newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
-	out, err = h.init(offChoice(t, h.load) + "\nsoon\n1h\n") // fallback off, then the timeout
+	out, err = h.init("4\nsoon\n1h\n") // no frontier model, then the timeout
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -342,13 +352,43 @@ func TestInitNamesTheFixWhenTheProfileCantBeLoaded(t *testing.T) {
 	}
 }
 
-// offChoice is the number of the fallback question's "off": after every
-// frontier model.
-func offChoice(t *testing.T, load catalogLoader) string {
-	t.Helper()
-	c, err := load()
+// A Bedrock stack gets the catalog's backups that its routing reaches
+// (D22); --backups names others or turns them off.
+func TestInitGivesBedrockStacksBackups(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("init: %v\n%s", err, out)
 	}
-	return strconv.Itoa(len(c.Fallbacks) + 1)
+	contains(t, h.configFile(), "backups:\n      - kimi-k2.5\n      - glm-5\n      - deepseek-v3.2\n")
+
+	for _, tc := range []struct {
+		args []string
+		want string // in the config, or "" for no backups
+	}{
+		{[]string{"--backups", "kimi-k2.5"}, "backups:\n      - kimi-k2.5\n"},
+		{[]string{"--backups", "off"}, ""},
+	} {
+		h := newHarness(t)
+		if out, err := h.init("", append([]string{"--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m"}, tc.args...)...); err != nil {
+			t.Fatalf("init %v: %v\n%s", tc.args, err, out)
+		}
+		if got := h.configFile(); tc.want == "" && strings.Contains(got, "backups") || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("init %v wrote:\n%s", tc.args, got)
+		}
+	}
+
+	// A backup routing: global can't reach (each runs in us-east-1 only) is
+	// refused.
+	h = newHarness(t)
+	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: global\n")
+	if _, err := h.init("", "--provider", "bedrock", "--fallback", "ergo", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback glm-5") {
+		t.Errorf("a backup routing global can't reach: %v", err)
+	}
+
+	// OpenRouter has no backups, and asking for one is refused.
+	h = newHarness(t)
+	if _, err := h.init("", "--provider", "openrouter", "--fallback", "off", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "need --provider bedrock") {
+		t.Errorf("backups with OpenRouter: %v", err)
+	}
 }

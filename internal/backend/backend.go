@@ -93,3 +93,18 @@ func Snippet(b []byte, limit int) string {
 	}
 	return s[:cut] + "\u2026"
 }
+
+type noWaitKey struct{}
+
+// WithNoWait marks a request that shouldn't wait for a busy frontier model:
+// the router sets it when the GPU is up but full, since the GPU's queue is
+// a better place for the request than a backoff.
+func WithNoWait(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noWaitKey{}, true)
+}
+
+// NoWait reports whether ctx was marked by WithNoWait.
+func NoWait(ctx context.Context) bool {
+	v, _ := ctx.Value(noWaitKey{}).(bool)
+	return v
+}

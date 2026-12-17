@@ -35,8 +35,12 @@ type Config struct {
 	// Model is the frontier model, from the catalog. Required.
 	Model catalog.Fallback
 	// ProfileID is the inference profile the stack's routing picked, such
-	// as us.moonshotai.kimi-k3.1. Required.
+	// as us.moonshotai.kimi-k3.1, or the model ID of a model called on
+	// demand. Required.
 	ProfileID string
+	// Region, when set, is the Bedrock Region to call instead of the
+	// client's: the Region of a model called on demand outside the stack's.
+	Region string
 	// Credentials, when set, are what Health checks. Nil skips the check.
 	Credentials aws.CredentialsProvider
 	// Logger gets what the adapter drops or changes. Nil means
@@ -49,6 +53,7 @@ type Backend struct {
 	client  Client
 	model   catalog.Fallback
 	profile string
+	region  string
 	creds   aws.CredentialsProvider
 	log     *slog.Logger
 }
@@ -69,7 +74,19 @@ func New(cfg Config) (*Backend, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Backend{client: cfg.Client, model: cfg.Model, profile: cfg.ProfileID, creds: cfg.Credentials, log: log}, nil
+	return &Backend{client: cfg.Client, model: cfg.Model, profile: cfg.ProfileID, region: cfg.Region, creds: cfg.Credentials, log: log}, nil
+}
+
+// opts are the per-call options: one attempt, since the gateway's pool
+// moves a refused request on to the next model and retries itself (D22),
+// and the Region, when the model is called outside the client's.
+func (b *Backend) opts() []func(*bedrockruntime.Options) {
+	return []func(*bedrockruntime.Options){func(o *bedrockruntime.Options) {
+		o.RetryMaxAttempts = 1
+		if b.region != "" {
+			o.Region = b.region
+		}
+	}}
 }
 
 // Chat sends a /chat/completions request through Converse, or ConverseStream
@@ -86,7 +103,7 @@ func (b *Backend) Chat(ctx context.Context, req *backend.Request) (backend.Strea
 	}
 	model := req.Model
 	if !req.Stream {
-		out, err := b.client.Converse(ctx, in.converse())
+		out, err := b.client.Converse(ctx, in.converse(), b.opts()...)
 		if err != nil {
 			return nil, apiError(err)
 		}
@@ -96,7 +113,7 @@ func (b *Backend) Chat(ctx context.Context, req *backend.Request) (backend.Strea
 		}
 		return &bodyStream{body: body}, nil
 	}
-	out, err := b.client.ConverseStream(ctx, in.converseStream())
+	out, err := b.client.ConverseStream(ctx, in.converseStream(), b.opts()...)
 	if err != nil {
 		return nil, apiError(err)
 	}

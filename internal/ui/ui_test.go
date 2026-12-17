@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -46,7 +47,12 @@ func TestHeadlineBanner(t *testing.T) {
 	if strings.Contains(got, "\x1b") {
 		t.Error("colour codes without colour")
 	}
-	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	// A blank line first, between the prompt and the banner.
+	rest, ok := strings.CutPrefix(got, "\n")
+	if !ok {
+		t.Errorf("no blank line above the headline: %q", got[:20])
+	}
+	lines := strings.Split(strings.TrimRight(rest, "\n"), "\n")
 	if len(lines) != 7 {
 		t.Fatalf("%d lines, want the banner's 6 and the tagline", len(lines))
 	}
@@ -80,7 +86,7 @@ func TestHeadlineIsNeverWrittenToAPipe(t *testing.T) {
 
 func TestHeadlineIsTheAccentColour(t *testing.T) {
 	got := headline(Env{Terminal: true, Width: 100, UTF8: true, Colour: TrueColour})
-	if !strings.HasPrefix(got, "\x1b[38;2;31;111;235m") || strings.Count(got, "\x1b[0m") != 7 {
+	if !strings.HasPrefix(got, "\n\x1b[38;2;31;111;235m") || strings.Count(got, "\x1b[0m") != 7 {
 		t.Errorf("the banner isn't #1F6FEB on every line: %q", got[:60])
 	}
 }
@@ -428,5 +434,32 @@ func TestNoteKeepsBlankLinesBlank(t *testing.T) {
 	New(&out, Env{Terminal: true, UTF8: true, Width: 80}).Notef("\nDry run: nothing was created.")
 	if got := out.String(); got != "\n  Dry run: nothing was created.\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestLinePrompterSecret(t *testing.T) {
+	var out strings.Builder
+	p := NewLinePrompter(strings.NewReader("\n sk-123 \n"), &out)
+	got, err := p.Secret(context.Background(), "Key", func(s string) error {
+		if s == "" {
+			return errors.New("paste the key")
+		}
+		return nil
+	})
+	if err != nil || got != "sk-123" {
+		t.Fatalf("Secret = %q, %v", got, err)
+	}
+	if !strings.Contains(out.String(), "Key: ") || !strings.Contains(out.String(), "paste the key") || strings.Contains(out.String(), "sk-123") {
+		t.Errorf("output %q: want the question twice, the error, and never the key", out.String())
+	}
+}
+
+// The circles of vramless models are two cells wide; the box borders line up.
+func TestVisibleLenCountsWideEmoji(t *testing.T) {
+	if got := visibleLen("🟢 ok"); got != 5 {
+		t.Errorf("visibleLen = %d, want 5", got)
+	}
+	if got := visibleLen("\x1b[1mok\x1b[0m █"); got != 4 {
+		t.Errorf("visibleLen = %d, want 4", got)
 	}
 }

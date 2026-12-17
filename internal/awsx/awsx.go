@@ -115,6 +115,9 @@ type Clients struct {
 	// Credentials are what the clients sign with. CredentialSource says where
 	// they came from.
 	Credentials aws.CredentialsProvider
+
+	// cfg is what Load built the clients from; zero in fakes.
+	cfg aws.Config
 }
 
 // Load builds the clients for a region, with the credentials the AWS CLI would
@@ -125,7 +128,25 @@ func Load(ctx context.Context, region string) (*Clients, error) {
 	if err != nil {
 		return nil, fmt.Errorf("AWS configuration: %w", err)
 	}
+	return fromConfig(cfg), nil
+}
+
+// In returns the clients for another Region, with the same credentials: a
+// frontier model the stack calls outside its own Region (D22, D23) is
+// checked there. Fakes, and the clients' own Region, return c.
+func (c *Clients) In(region string) *Clients {
+	if region == "" || region == c.Region || c.cfg.Credentials == nil {
+		return c
+	}
+	cfg := c.cfg.Copy()
+	cfg.Region = region
+	return fromConfig(cfg)
+}
+
+func fromConfig(cfg aws.Config) *Clients {
+	region := cfg.Region
 	return &Clients{
+		cfg:            cfg,
 		Region:         region,
 		STS:            sts.NewFromConfig(cfg),
 		EC2:            ec2.NewFromConfig(cfg),
@@ -138,7 +159,7 @@ func Load(ctx context.Context, region string) (*Clients, error) {
 		BedrockControl: bedrock.NewFromConfig(cfg),
 		Pricing:        pricing.NewFromConfig(cfg, func(o *pricing.Options) { o.Region = PricingRegion }),
 		Credentials:    cfg.Credentials,
-	}, nil
+	}
 }
 
 // envSource is the SDK's name for credentials read from AWS_ACCESS_KEY_ID.

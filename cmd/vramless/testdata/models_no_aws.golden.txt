@@ -14,24 +14,14 @@ Budget:
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
 Frontier (on Bedrock):
-    MODEL                          WEIGHTS  AA INDEX    $ IN / OUT PER 1M  VIA     PROCESSED IN
-  * Kimi K3.1 (kimi-k3.1)          open     11.5        4.4 / 22           us      -
-    Amazon Ergo 1.0 (ergo)         open     not scored  1 / 3              global  -
-    Claude Haiku 5.5 (haiku)       closed   not scored  0.11 / 0.55        ca      -
-    Claude Opus 5.5 (opus)         closed   10          4.4 / 22           us      -
-    Claude Sonnet 5.5 (sonnet)     closed   not scored  2.2 / 11           ca      -
-    GLM 5.4 (glm-5.4)              open     not scored  1.4 / 4.4          global  -
-    GPT-5.4 (gpt-5.4)              closed   not scored  2.75 / 16.5        us      -
-    GPT-6 Luna (gpt-6-luna)        closed   not scored  0.11 / 0.55        us      -
-    GPT-6 Sol (gpt-6-sol)          closed   9.25        2.2 / 11           us      -
-    GPT-6.1 Sol (gpt-6.1-sol)      closed   not scored  2.2 / 11           us      -
-    GPT-6.1 Terra (gpt-6.1-terra)  closed   not scored  1.1 / 5.5          us      -
-    GPT-6.3 Astra (gpt-6.3-astra)  closed   not scored  8.8 / 44           us      -
-    Grok 4.6 (grok-4.6)            closed   not scored  2.2 / 6.6          us      -
-    Grok 4.7 (grok-4.7)            closed   not scored  2.2 / 6.6          us      -
-    Kimi K3 (kimi-k3)              open     not scored  3.3 / 16.5         us      -
+     MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  VIA        PROCESSED IN
+  ok Amazon Ergo 1.0 (ergo, default)  open     ########.. 155.0  -       10    low   1.1 / 3.3          us         -
+  ok DeepSeek V3.2 (deepseek-v3.2)    open     ###....... 140.0  -       9.25  low   0.62 / 1.85        on demand  us-east-1 only  a backup
+  ok GLM 5 (glm-5)                    open     not scored        95.5    -     low   1 / 3.2            on demand  us-east-1 only  a backup
+  ok Kimi K2.5 (kimi-k2.5)            open     #####..... 145.0  -       -     low   0.6 / 3            on demand  us-east-1 only  a backup
+  ok Kimi K3.1 (kimi-k3.1)            open     ########## 160.0  40      11.5  high  4.4 / 22           us         -
   
-  * the default. AA index: Artificial Analysis's Intelligence Index v5, read 2026-12-15 (artificialanalysis.ai); general, not a coding score.
-  Prices: Bedrock's Standard tier through the stack's routing (auto), read 2026-12-15.
-  Bedrock doesn't use the requests to train any model or share them with the model's maker.
+  ok works on a new AWS account as it is
+  no needs a request to AWS first (a quota increase or a form)
+  Sources: Epoch AI, CC BY 4.0 (score, coding) 2026-12-17 · Artificial Analysis (AA) 2026-12-15 · Bedrock prices 2026-12-17
   No Regions or quotas: AWS couldn't be read (check AWS_PROFILE).

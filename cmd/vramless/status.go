@@ -18,6 +18,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/wake"
@@ -67,7 +68,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	var found problems
 	row := func(label, format string, args ...any) {
 		if u.Pretty() {
-			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-8s", label)), fmt.Sprintf(format, args...))
+			fmt.Fprintf(out, "  %s %s\n", u.Dim(fmt.Sprintf("%-9s", label)), fmt.Sprintf(format, args...))
 			return
 		}
 		fmt.Fprintf(out, "%-9s %s\n", label+":", fmt.Sprintf(format, args...))
@@ -124,9 +125,13 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		}
 	}
 
-	row("Bedrock", "%s", fallbackLine(ctx, load, clients, r.stack, &found))
+	row("Frontier", "%s", fallbackLine(ctx, load, clients, r, &found))
+	if r.stack.Hybrid != config.HybridOff {
+		row("Hybrid", "%s is saved; this version doesn't route opencode's plan agent yet", r.stack.Hybrid)
+	}
+	openRouterStatus(ctx, env, clients, r, row, &found)
 
-	if err := today(ctx, env, r, row); err != nil {
+	if err := today(ctx, env, r, row, &found); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
 	}
 
@@ -270,7 +275,7 @@ func checkRule(ctx context.Context, env cloudEnv, clients *awsx.Clients, stack s
 }
 
 // today prints the GPU time and the fallbacks of the current UTC day.
-func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, string, ...any)) error {
+func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, string, ...any), found *problems) error {
 	now := env.now().UTC()
 	midnight := now.Truncate(24 * time.Hour)
 	path, err := meter.DefaultPath()
@@ -300,22 +305,105 @@ func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, strin
 	if rep.GPU.UnpricedHours > 0 {
 		cost = money(nil)
 	}
-	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by Bedrock%s",
-		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.BedrockRequests, reasons(rep.Total.FallbackReasons))
+	refused := ""
+	if n := total(rep.Total.FallbackRefusals); n > 0 {
+		refused = fmt.Sprintf(", %d refused by it%s", n, reasons(rep.Total.FallbackRefusals))
+		for _, cause := range slices.Sorted(maps.Keys(rep.Total.FallbackRefusals)) {
+			what, fix := openrouter.CauseText(cause)
+			found.add(fmt.Sprintf("%s: %d request(s) today waited for the GPU instead", what, rep.Total.FallbackRefusals[cause]), fix)
+		}
+	}
+	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by the frontier model%s%s",
+		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.FrontierRequests, reasons(rep.Total.FallbackReasons), refused)
 	return nil
+}
+
+func total(by map[string]int) int {
+	n := 0
+	for _, v := range by {
+		n += v
+	}
+	return n
+}
+
+// openRouterStatus shows what the stack's OpenRouter key has spent, and its
+// cap, when the stack uses OpenRouter. Reading it is free.
+func openRouterStatus(ctx context.Context, env cloudEnv, clients *awsx.Clients, r stackRef, row func(string, string, ...any), found *problems) {
+	if !usesOpenRouter(r) || clients == nil {
+		return
+	}
+	key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.OpenRouterKeyParam(r.name))
+	if errors.Is(err, awsx.ErrNotFound) {
+		row("Spend", "OpenRouter isn't connected")
+		found.add("the stack uses OpenRouter, and has no OpenRouter key", "vramless init")
+		return
+	}
+	if err != nil {
+		row("Spend", "OpenRouter: unknown")
+		return
+	}
+	info, err := env.frontier.openRouter.Key(ctx, key)
+	switch {
+	case errors.Is(err, openrouter.ErrUnauthorized):
+		row("Spend", "OpenRouter refuses the key")
+		found.add("OpenRouter no longer accepts the stack's key", "vramless init")
+		return
+	case err != nil:
+		row("Spend", "OpenRouter: unknown (%v)", err)
+		return
+	}
+	line := fmt.Sprintf("OpenRouter: $%.2f this month (UTC)", info.UsageMonthly)
+	if info.Limit != nil && info.LimitRemaining != nil {
+		line += fmt.Sprintf(", $%.2f left of the key's $%.2f cap", *info.LimitRemaining, *info.Limit)
+		if *info.LimitRemaining <= 0 {
+			what, fix := openrouter.CauseText(openrouter.CauseKeyLimit)
+			found.add(what, fix)
+		}
+	}
+	row("Spend", "%s · credits: %s", line, openrouter.CreditsURL)
+}
+
+// usesOpenRouter reports whether the stack's fallback or hybrid model goes
+// through OpenRouter.
+func usesOpenRouter(r stackRef) bool {
+	if r.stack.Provider != config.ProviderOpenRouter {
+		return false
+	}
+	for _, n := range []string{r.stack.Fallback, r.stack.Hybrid} {
+		if _, api := r.cfg.APIs[n]; n != config.FallbackOff && !api {
+			return true
+		}
+	}
+	return false
 }
 
 // fallbackLine names the frontier model that answers while the GPU is off.
 // It follows cold_policy: under wait or error the fallback only takes the
 // requests a busy or failing GPU can't. With clients, a quota of 0 for the
 // model's routing is a problem, as requests sent there would all fail.
-func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, stack config.Stack, found *problems) string {
+func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems) string {
+	stack := r.stack
 	if stack.Fallback == config.FallbackOff {
 		return "off (--fallback off): requests wait for the GPU"
+	}
+	when := "while the GPU is off or busy"
+	if stack.ColdPolicy != config.ColdFallback {
+		when = fmt.Sprintf("only when the GPU is busy or fails (cold_policy: %s)", stack.ColdPolicy)
+	}
+	if a, ok := r.cfg.APIs[stack.Fallback]; ok {
+		return fmt.Sprintf("%s answers %s, through your API %s (%s)", a.Model, when, stack.Fallback, a.Location)
 	}
 	cat, err := load()
 	if err != nil {
 		return stack.Fallback
+	}
+	if stack.Provider == config.ProviderOpenRouter {
+		fb, ok := cat.Fallbacks[stack.Fallback]
+		if !ok || !fb.OnOpenRouter() {
+			found.add(fmt.Sprintf("the fallback, %s, isn't offered through OpenRouter", stack.Fallback), "vramless init")
+			return stack.Fallback + ", which OpenRouter doesn't offer"
+		}
+		return fmt.Sprintf("%s answers %s, through OpenRouter (zero-retention providers only)", fb.Name, when)
 	}
 	fb, route, err := frontierRoute(cat, stack)
 	if err != nil {
@@ -323,15 +411,24 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 		return stack.Fallback + ", which the stack's routing can't reach"
 	}
 	if clients != nil {
-		if q := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
+		if q := awsx.BedrockQuotaCheck(ctx, clients.In(route.Region), fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
 			found.add(fmt.Sprintf("the fallback, %s: %s", fb.Name, q.Problem), q.Fix)
 		}
 	}
-	when := "while the GPU is off or busy"
-	if stack.ColdPolicy != config.ColdFallback {
-		when = fmt.Sprintf("only when the GPU is busy or fails (cold_policy: %s)", stack.ColdPolicy)
+	line := fmt.Sprintf("%s answers %s, through Bedrock (%s)", fb.Name, when, route.ProfileID)
+	bs, err := backupRoutes(cat, stack)
+	if err != nil {
+		found.add(err.Error(), "vramless init")
+		return line
 	}
-	return fmt.Sprintf("%s answers %s, through %s", fb.Name, when, route.ProfileID)
+	var names []string
+	for _, b := range bs {
+		names = append(names, fmt.Sprintf("%s (%s)", b.Fallback.Name, where(b.Route)))
+	}
+	if len(names) > 0 {
+		line += "; when it is busy, " + strings.Join(names, ", then ")
+	}
+	return line
 }
 
 // reasons writes fallback counts by reason: " (cold 3, overload 1)".

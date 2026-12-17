@@ -80,6 +80,8 @@ stacks:
 	prod.ColdPolicy = ColdWait
 	prod.Fallback = FallbackOff
 	prod.Gateway.Listen = "127.0.0.1:5151"
+	// A stack without provider was written before it existed: it keeps Bedrock.
+	dev.Provider, prod.Provider = ProviderBedrock, ProviderBedrock
 	want := map[string]Stack{"dev": dev, "prod": prod}
 	if !reflect.DeepEqual(c.Stacks, want) {
 		t.Errorf("stacks = %+v\nwant %+v", c.Stacks, want)
@@ -268,5 +270,60 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	}
 	if got := fi.Mode().Perm(); got != want {
 		t.Errorf("%s has mode %v, want %v", path, got, want)
+	}
+}
+
+func TestProviderHybridAndAPIs(t *testing.T) {
+	c, err := Parse([]byte(`
+apis:
+  my-qwen: { base_url: "https://api.example.com/v1", model: qwen4-max, location: Singapore, context: 262144, max_output: 32768 }
+stacks:
+  dev: { provider: openrouter, fallback: my-qwen, hybrid: sonnet }
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if s := c.Stacks["dev"]; s.Provider != ProviderOpenRouter || s.Fallback != "my-qwen" || s.Hybrid != "sonnet" {
+		t.Errorf("dev = %+v", s)
+	}
+	if a := c.APIs["my-qwen"]; a.Model != "qwen4-max" || a.Context != 262144 {
+		t.Errorf("apis = %+v", c.APIs)
+	}
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"provider", "stacks: { dev: { provider: groq } }", "want openrouter or bedrock"},
+		{"hybrid", "stacks: { dev: { hybrid: Big Model } }", "hybrid"},
+		{"routing without bedrock", "stacks: { dev: { provider: openrouter, routing: country } }", "routing picks a Bedrock inference profile"},
+		{"plain http", `apis: { a: { base_url: "http://api.example.com/v1", model: m, location: x } }`, "use https://"},
+		{"credentials", `apis: { a: { base_url: "https://u:p@api.example.com/v1", model: m, location: x } }`, "no credentials"},
+		{"no model", `apis: { a: { base_url: "https://api.example.com/v1", location: x } }`, "model is missing"},
+		{"no location", `apis: { a: { base_url: "https://api.example.com/v1", model: m } }`, "location is missing"},
+		{"off", `apis: { "off": { base_url: "https://api.example.com/v1", model: m, location: x } }`, "not off"},
+		{"backups through openrouter", "stacks: { dev: { provider: openrouter, backups: [glm-5] } }", "backups answer through Bedrock"},
+		{"backups without a fallback", "stacks: { dev: { fallback: \"off\", cold_policy: wait, backups: [glm-5] } }", "backups answer through Bedrock"},
+		{"backup twice", "stacks: { dev: { backups: [glm-5, glm-5] } }", "listed twice"},
+		{"backup is the fallback", "stacks: { dev: { backups: [ergo] } }", "is the fallback"},
+		{"backup off", "stacks: { dev: { backups: [\"off\"] } }", "not a catalog fallback name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Parse = %v, want an error with %q", err, tc.want)
+			}
+		})
+	}
+	// Backups round-trip, and a stack without them has none.
+	c, err = Parse([]byte("stacks: { dev: { backups: [kimi-k2.5, glm-5] }, prod: {} }"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Stacks["dev"].Backups; len(got) != 2 || got[0] != "kimi-k2.5" || got[1] != "glm-5" {
+		t.Errorf("dev backups = %v", got)
+	}
+	if got := c.Stacks["prod"].Backups; got != nil {
+		t.Errorf("prod backups = %v, want none", got)
+	}
+	// routing: country is fine with Bedrock.
+	if _, err := Parse([]byte("stacks: { dev: { provider: bedrock, routing: country } }")); err != nil {
+		t.Errorf("bedrock with routing country: %v", err)
 	}
 }

@@ -72,6 +72,7 @@ func (u *UI) Headline(version string) {
 	if !u.env.Terminal {
 		return
 	}
+	fmt.Fprintln(u.out) // a blank line between the prompt and the headline
 	if !u.env.UTF8 || u.env.Width < bannerWidth {
 		fmt.Fprintf(u.out, "Vramless: %s %s\n\n", strings.ToLower(tagline[:1])+tagline[1:], version)
 		return

@@ -1,0 +1,645 @@
+{
+  "date": "2026-12-16",
+  "what": "Can a new AWS account run a coding agent's session on a Bedrock frontier model? Replayed agent sessions (bench/agentic) through Vramless's own Bedrock adapter, with the tools, a growing context and streaming, as opencode sends them.",
+  "region": "ca-central-1",
+  "account": "the maintainer's account (id left out), opened 2026-12, with no Bedrock support case and no quota increase; the same account as bedrock-new-account-2026-12-16.json",
+  "method": {
+    "tool": "go run ./bench/agentic",
+    "task": "a test fails in a made-up Go project; the model must find the bug with the tools list, read, grep, edit and bash (answered from memory), fix it and run the tests. solved: the fix is in and the model stopped calling tools",
+    "request": "streamed chat completion with the five tool definitions, a system prompt padded to about 12,000 tokens (pad 8,000 for the first run), the whole conversation each turn, one second between turns",
+    "throttling": "the SDK's retries off; a 429 is retried after 2, 4, 8, 16, then 30 s, until 120 s of backoff, then the session gives up. With a pool, a 429 moves to the next profile at once, and backs off only once every profile has refused",
+    "sessions": "one after another with 20 s between them, except the pool's three at once; all between 23:28 and 00:10 UTC"
+  },
+  "runs": [
+    {
+      "what": "Kimi K3.1, us profile, max_tokens 4096, first session",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:28:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 11.05,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 33587,
+          "output_tokens": 514,
+          "ttfb_s": [
+            1.98,
+            1.1,
+            1.13,
+            1.1,
+            1.1
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3.1, us profile, max_tokens 4096, five sessions in a row",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:28:24Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 21.79,
+          "throttles": 3,
+          "backoff_s": 8,
+          "input_tokens": 57798,
+          "output_tokens": 657,
+          "ttfb_s": [
+            1.81,
+            1.35,
+            1.4,
+            1.19,
+            1.06,
+            1.08
+          ]
+        },
+        {
+          "start": "2026-12-16T23:29:05Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 19.26,
+          "throttles": 2,
+          "backoff_s": 6,
+          "input_tokens": 56724,
+          "output_tokens": 495,
+          "ttfb_s": [
+            1.37,
+            1.11,
+            1.17,
+            1.49,
+            1.25,
+            0.95
+          ]
+        },
+        {
+          "start": "2026-12-16T23:29:45Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 22.94,
+          "throttles": 4,
+          "backoff_s": 10,
+          "input_tokens": 57625,
+          "output_tokens": 634,
+          "ttfb_s": [
+            1.22,
+            1.11,
+            1.35,
+            1.16,
+            1.03,
+            0.87
+          ]
+        },
+        {
+          "start": "2026-12-16T23:30:28Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 23.54,
+          "throttles": 4,
+          "backoff_s": 10,
+          "input_tokens": 58072,
+          "output_tokens": 649,
+          "ttfb_s": [
+            1.22,
+            1.23,
+            1.36,
+            1.2,
+            1.04,
+            1.01
+          ]
+        },
+        {
+          "start": "2026-12-16T23:31:11Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 19.42,
+          "throttles": 3,
+          "backoff_s": 8,
+          "input_tokens": 47977,
+          "output_tokens": 572,
+          "ttfb_s": [
+            1.29,
+            1.28,
+            1.44,
+            1.19,
+            0.93
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3.1, us profile, max_tokens 1024",
+      "max_tokens": 1024,
+      "parallel": 1,
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:32:01Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 109.15,
+          "throttles": 14,
+          "backoff_s": 96,
+          "input_tokens": 48484,
+          "output_tokens": 635,
+          "ttfb_s": [
+            1.21,
+            1.4,
+            1.19,
+            1.44,
+            1.01
+          ]
+        },
+        {
+          "start": "2026-12-16T23:34:10Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 4,
+          "wall_s": 191.94,
+          "throttles": 15,
+          "backoff_s": 184,
+          "input_tokens": 27021,
+          "output_tokens": 300,
+          "ttfb_s": [
+            1.32,
+            1.1,
+            1.18
+          ]
+        },
+        {
+          "start": "2026-12-16T23:37:42Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 6,
+          "wall_s": 245.44,
+          "throttles": 20,
+          "backoff_s": 232,
+          "input_tokens": 47246,
+          "output_tokens": 548,
+          "ttfb_s": [
+            1.22,
+            1.37,
+            1.39,
+            1.34,
+            1.02
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3.1, global profile",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "global.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:42:18Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 3,
+          "wall_s": 146.08,
+          "throttles": 12,
+          "backoff_s": 136,
+          "input_tokens": 17930,
+          "output_tokens": 191,
+          "ttfb_s": [
+            2.94,
+            2.74
+          ]
+        },
+        {
+          "start": "2026-12-16T23:45:04Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 2,
+          "wall_s": 138.72,
+          "throttles": 11,
+          "backoff_s": 134,
+          "input_tokens": 8922,
+          "output_tokens": 128,
+          "ttfb_s": [
+            2.49
+          ]
+        },
+        {
+          "start": "2026-12-16T23:47:43Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 159.7,
+          "throttles": 16,
+          "backoff_s": 134,
+          "input_tokens": 57333,
+          "output_tokens": 613,
+          "ttfb_s": [
+            2.52,
+            2.97,
+            2.83,
+            3.48,
+            2.64,
+            4.11
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3, us profile",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "us.moonshotai.kimi-k3",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:50:52Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 2,
+          "wall_s": 124.37,
+          "throttles": 8,
+          "backoff_s": 120,
+          "input_tokens": 8922,
+          "output_tokens": 64,
+          "ttfb_s": [
+            2.2
+          ]
+        },
+        {
+          "start": "2026-12-16T23:53:17Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 1,
+          "wall_s": 120.8,
+          "throttles": 8,
+          "backoff_s": 120,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "ttfb_s": []
+        },
+        {
+          "start": "2026-12-16T23:55:38Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 3,
+          "wall_s": 131.41,
+          "throttles": 10,
+          "backoff_s": 126,
+          "input_tokens": 18070,
+          "output_tokens": 143,
+          "ttfb_s": [
+            1.32,
+            1.02
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Amazon Nova 2 Lite, global profile, while Kimi was throttled",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "global.amazon.nova-2-lite-v1:0",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:45:10Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 13.94,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 70471,
+          "output_tokens": 404,
+          "ttfb_s": [
+            1.66,
+            0.83,
+            0.6,
+            0.68,
+            0.59,
+            1.25,
+            0.59
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Amazon Nova 2 Lite, global profile",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "global.amazon.nova-2-lite-v1:0",
+      "sessions": [
+        {
+          "start": "2026-12-16T23:58:01Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 12.12,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 39510,
+          "output_tokens": 103,
+          "ttfb_s": [
+            1.78,
+            1.39,
+            0.98,
+            1.65,
+            0.58
+          ]
+        },
+        {
+          "start": "2026-12-16T23:58:33Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 13.88,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 39510,
+          "output_tokens": 103,
+          "ttfb_s": [
+            1.18,
+            1.66,
+            2.13,
+            1.39,
+            0.97
+          ]
+        },
+        {
+          "start": "2026-12-16T23:59:07Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 8,
+          "wall_s": 16.77,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 81798,
+          "output_tokens": 402,
+          "ttfb_s": [
+            1.5,
+            0.63,
+            1.66,
+            0.76,
+            1.67,
+            0.64,
+            1.1,
+            0.71
+          ]
+        }
+      ]
+    },
+    {
+      "what": "a pool (Kimi K3.1 us, Kimi K3 us, Nova 2 Lite global), three sessions at once",
+      "max_tokens": 4096,
+      "parallel": 3,
+      "pool": [
+        "kimi-k3.1@us.moonshotai.kimi-k3.1",
+        "kimi-k3@us.moonshotai.kimi-k3",
+        "amazon.nova-2-lite-v1:0@global.amazon.nova-2-lite-v1:0"
+      ],
+      "sessions": [
+        {
+          "start": "2026-12-16T23:59:53Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 11.05,
+          "throttles": 2,
+          "backoff_s": 0,
+          "input_tokens": 39510,
+          "output_tokens": 103,
+          "ttfb_s": [
+            0.9,
+            0.99,
+            0.71,
+            0.91,
+            0.6
+          ],
+          "answered_by": [
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        },
+        {
+          "start": "2026-12-16T23:59:53Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 11.97,
+          "throttles": 2,
+          "backoff_s": 0,
+          "input_tokens": 49495,
+          "output_tokens": 441,
+          "ttfb_s": [
+            0.59,
+            1.46,
+            1.75,
+            1.05,
+            0.65
+          ],
+          "answered_by": [
+            "kimi-k3",
+            "kimi-k3",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        },
+        {
+          "start": "2026-12-16T23:59:53Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 6,
+          "wall_s": 12.35,
+          "throttles": 2,
+          "backoff_s": 0,
+          "input_tokens": 47961,
+          "output_tokens": 231,
+          "ttfb_s": [
+            1.99,
+            1.49,
+            0.54,
+            0.64,
+            0.73,
+            0.69
+          ],
+          "answered_by": [
+            "kimi-k3.1",
+            "kimi-k3",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:00:25Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 10.42,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 39510,
+          "output_tokens": 106,
+          "ttfb_s": [
+            0.56,
+            0.55,
+            0.6,
+            0.77,
+            0.73
+          ],
+          "answered_by": [
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:00:26Z",
+          "ended": "done",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 11.81,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 39510,
+          "output_tokens": 105,
+          "ttfb_s": [
+            0.76,
+            1.41,
+            0.87,
+            1.16,
+            0.63
+          ],
+          "answered_by": [
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:00:25Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 8,
+          "wall_s": 17.25,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 81919,
+          "output_tokens": 561,
+          "ttfb_s": [
+            0.84,
+            0.67,
+            1.02,
+            0.8,
+            1.87,
+            2.07,
+            0.8,
+            0.67
+          ],
+          "answered_by": [
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0",
+            "amazon.nova-2-lite-v1:0"
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3.1, us profile, after a pause",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:02:42Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 91.62,
+          "throttles": 11,
+          "backoff_s": 76,
+          "input_tokens": 58247,
+          "output_tokens": 786,
+          "ttfb_s": [
+            1.18,
+            1.42,
+            1.34,
+            1.34,
+            1.24,
+            0.81
+          ]
+        },
+        {
+          "start": "2026-12-17T00:04:34Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 114.2,
+          "throttles": 11,
+          "backoff_s": 102,
+          "input_tokens": 47692,
+          "output_tokens": 582,
+          "ttfb_s": [
+            1.17,
+            1.33,
+            2.14,
+            1.04,
+            0.89
+          ]
+        }
+      ]
+    }
+  ],
+  "other_calls": {
+    "what": "single Converse calls (\"Reply with the single word OK.\", maxTokens 16, no retries), 23:2x UTC",
+    "answered": [
+      "us.moonshotai.kimi-k3.1",
+      "us.moonshotai.kimi-k3",
+      "global.amazon.ergo-1.0",
+      "global.amazon.nova-2-lite-v1:0",
+      "ca.amazon.nova-lite-v1:0",
+      "global.anthropic.claude-sonnet-4-6",
+      "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "global.anthropic.claude-opus-4-6-v1"
+    ],
+    "refused": {
+      "us.anthropic.claude-sonnet-4-6": "ResourceNotFoundException: Model use case details have not been submitted",
+      "global.anthropic.claude-sonnet-4-5-20250929-v1:0": "ResourceNotFoundException: Access denied. This Model is marked by provider as Legacy",
+      "global.zai.glm-5.3": "AccessDeniedException: not available for this account",
+      "global.openai.gpt-5.5": "AccessDeniedException: not available for this account"
+    },
+    "later": "at 23:44 UTC the three Claude models that had answered refused too: \"Model use case details have not been submitted for this account\" (Anthropic's one-time use case form, which this account hasn't filled in)"
+  },
+  "findings": [
+    "Kimi K3.1 fixed the bug in every session it finished (10 of 10), in 5 or 6 turns, with the first token after 0.81 to 4.11 s.",
+    "Its limit is used up by steady work. The first six sessions in a row (23:28-23:31 UTC) lost 0 to 10 s each to backoff; of the next six Kimi K3.1 sessions (23:32-23:50), four gave up (a request still throttled after 120 s of backoff) and two finished after 96 and 134 s of backoff. Kimi K3's three sessions right after gave up too. After about three minutes without Kimi calls (from 23:59:59), the next two Kimi K3.1 sessions finished again, with 76 and 102 s of backoff.",
+    "max_tokens 1024 instead of 4096 didn't help: the 1024 run came right after the 4096 runs and was throttled more, so the limit isn't the output tokens a request reserves.",
+    "Kimi K3.1's us and global profiles, and Kimi K3, are throttled together: switching between them doesn't add capacity. Amazon Nova 2 Lite was never throttled in 10 sessions, even while the Kimi models were.",
+    "A pool that moves a throttled request to the next model at once (Kimi K3.1, Kimi K3, Nova 2 Lite) never waited: six sessions, three at a time, each finished in 10 to 18 s. But once the Kimi models were throttled the work went to Nova 2 Lite, which often read the code and ran the tests, then answered without making the fix: the sessions that ended on Nova 2 Lite, alone or in the pool, fixed the bug in 4 of 10.",
+    "Claude Sonnet 4.6, Haiku 4.5 and Opus 4.6 (not in the catalog; their quotas are above 0, unlike the Claude 5.5 models') answered one call each through their global profiles, then refused every call 20 minutes later until the account fills in Anthropic's one-time use case form."
+  ],
+  "conclusion": "On a new account, Kimi K3.1 on Bedrock can carry a coding agent for a few minutes at a time, enough to cover one developer's cold start, and does the work well; under steady use (a team, or hybrid mode all day) its limit runs out and requests wait. Bedrock is the default provider again (VRAMLESS.md, D21), with Kimi K3.1 as the default model; OpenRouter and the person's own API stay options for heavier use. Patience pays on Bedrock: a throttled request often got through after a minute or two of backoff, longer than the gateway now waits."
+}

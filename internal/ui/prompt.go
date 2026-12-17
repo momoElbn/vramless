@@ -35,6 +35,9 @@ type Prompter interface {
 	// Input asks for a line of text; def is what Enter takes. A validate that
 	// returns an error asks again.
 	Input(ctx context.Context, title, def string, validate func(string) error) (string, error)
+	// Secret asks for a line that isn't shown as it is typed, such as a key.
+	// A validate that returns an error asks again.
+	Secret(ctx context.Context, title string, validate func(string) error) (string, error)
 }
 
 // NewPrompter returns the arrow-key prompter when in and out are a real
@@ -114,6 +117,16 @@ func (p *huhPrompter) Input(ctx context.Context, title, def string, validate fun
 	}
 	err := p.run(ctx, in)
 	return v, err
+}
+
+func (p *huhPrompter) Secret(ctx context.Context, title string, validate func(string) error) (string, error) {
+	var v string
+	in := huh.NewInput().Title(title).EchoMode(huh.EchoModePassword).Value(&v)
+	if validate != nil {
+		in = in.Validate(validate)
+	}
+	err := p.run(ctx, in)
+	return strings.TrimSpace(v), err
 }
 
 // linePrompter asks with plain lines: for a terminal that can't draw the
@@ -218,6 +231,33 @@ func (p *linePrompter) Input(_ context.Context, title, def string, validate func
 		}
 		if answer == "" {
 			answer = def
+		}
+		if validate != nil {
+			if err := validate(answer); err != nil {
+				fmt.Fprintln(p.out, err)
+				continue
+			}
+		}
+		return answer, nil
+	}
+}
+
+func (p *linePrompter) Secret(_ context.Context, title string, validate func(string) error) (string, error) {
+	for {
+		fmt.Fprintf(p.out, "%s: ", title)
+		var answer string
+		if f, ok := p.in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+			b, err := term.ReadPassword(int(f.Fd()))
+			fmt.Fprintln(p.out)
+			if err != nil {
+				return "", fmt.Errorf("read: %w", err)
+			}
+			answer = strings.TrimSpace(string(b))
+		} else {
+			var err error
+			if answer, err = p.line(); err != nil {
+				return "", err
+			}
 		}
 		if validate != nil {
 			if err := validate(answer); err != nil {

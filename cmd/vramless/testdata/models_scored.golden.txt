@@ -9,24 +9,9 @@ Budget:
   MODEL             GPU                                                CONTEXT       SPOT NOW
   qwen4-35b-budget  g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge  not measured  -
 
-Frontier (on Bedrock):
-    MODEL                          WEIGHTS  AA INDEX    $ IN / OUT PER 1M  VIA     PROCESSED IN
-  * Kimi K3.1 (kimi-k3.1)          open     11.5        4.4 / 22           us      CA, US
-    Amazon Ergo 1.0 (ergo)         open     not scored  1 / 3              global  any Region    needs a quota increase
-    Claude Haiku 5.5 (haiku)       closed   not scored  0.11 / 0.55        ca      CA            needs a quota increase
-    Claude Opus 5.5 (opus)         closed   10          4.4 / 22           us      CA, US        needs a quota increase
-    Claude Sonnet 5.5 (sonnet)     closed   not scored  2.2 / 11           ca      CA            needs a quota increase
-    GLM 5.4 (glm-5.4)              open     not scored  1.4 / 4.4          global  any Region    needs a quota increase
-    GPT-5.4 (gpt-5.4)              closed   not scored  2.75 / 16.5        us      CA, US        needs a quota increase
-    GPT-6 Luna (gpt-6-luna)        closed   not scored  0.11 / 0.55        us      CA, US        needs a quota increase
-    GPT-6 Sol (gpt-6-sol)          closed   9.25        2.2 / 11           us      CA, US        needs a quota increase
-    GPT-6.1 Sol (gpt-6.1-sol)      closed   not scored  2.2 / 11           us      CA, US        needs a quota increase
-    GPT-6.1 Terra (gpt-6.1-terra)  closed   not scored  1.1 / 5.5          us      CA, US        needs a quota increase
-    GPT-6.3 Astra (gpt-6.3-astra)  closed   not scored  8.8 / 44           us      CA, US        needs a quota increase
-    Grok 4.6 (grok-4.6)            closed   not scored  2.2 / 6.6          us      CA, US        needs a quota increase
-    Grok 4.7 (grok-4.7)            closed   not scored  2.2 / 6.6          us      CA, US        needs a quota increase
-    Kimi K3 (kimi-k3)              open     not scored  3.3 / 16.5         us      CA, US        needs a quota increase
+Frontier (through OpenRouter):
+  MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  ZDR PROVIDERS
+  Amazon Ergo 1.0 (ergo, default)  open     ########.. 155.0  -       10    low   0.9 / 2.8          1
+  Kimi K3.1 (kimi-k3.1)            open     ########## 160.0  40      11.5  low   2 / 5              2
   
-  * the default. AA index: Artificial Analysis's Intelligence Index v5, read 2026-12-15 (artificialanalysis.ai); general, not a coding score.
-  Prices: Bedrock's Standard tier through the stack's routing (auto), read 2026-12-15.
-  Bedrock doesn't use the requests to train any model or share them with the model's maker.
+  Sources: Epoch AI, CC BY 4.0 (score, coding) 2026-12-17 · Artificial Analysis (AA) 2026-12-15 · OpenRouter's zero-retention providers, now

@@ -30,6 +30,7 @@ func contains(t *testing.T, text string, want ...string) {
 
 func TestUpDryRun(t *testing.T) {
 	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, provider: bedrock}}\n")
 	out := h.mustUp("--dry-run", "--model", "dev-tiny")
 	contains(t, out,
 		"Stack dev in ca-central-1, model dev-tiny",
@@ -47,17 +48,30 @@ func TestUpDryRun(t *testing.T) {
 		t.Errorf("a price is printed, and none is measured yet:\n%s", out)
 	}
 	// The frontier model: where its requests go, and its catalog prices.
-	contains(t, out, "Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1",
-		"doesn't use its requests to train any model", "$4.4 in, $22 out per 1M (catalog, 2026-12-15)")
-	contains(t, out, "While the GPU is off or busy, Kimi K3.1 answers")
+	contains(t, out, "Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0",
+		"processed in us-east-1, us-east-2, us-west-1 or us-west-2",
+		"doesn't use its requests to train any model", "$1.1 in, $3.3 out per 1M (catalog, 2026-12-17)")
+	contains(t, out, "While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock")
+
+	// Through OpenRouter: no Bedrock call, and a warning while the key isn't
+	// stored.
+	h = newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, provider: openrouter}}\n")
+	out = h.mustUp("--dry-run", "--model", "dev-tiny")
+	contains(t, out, "Frontier model: Amazon Ergo 1.0 (ergo) through OpenRouter, only from providers that keep nothing",
+		"the stack has no OpenRouter key, so its requests would fail", "Amazon Ergo 1.0 answers through OpenRouter, per token")
 	if h.applies != 0 || len(h.launches) != 0 || len(h.serviceCmds) != 0 {
 		t.Errorf("a dry run applied %d times, launched %v, ran %v", h.applies, h.launches, h.serviceCmds)
 	}
 	if m := h.cloud.Mutations(); len(m) != 0 {
 		t.Errorf("a dry run changed AWS: %v", m)
 	}
-	// Neither the config, the service file nor opencode's config.
-	for name := range h.files() {
+	// Neither the config (as the test wrote it), the service file nor
+	// opencode's config.
+	for name, data := range h.files() {
+		if name == ".vramless/config.yaml" && data == "stacks: {dev: {model: dev-tiny, provider: openrouter}}\n" {
+			continue
+		}
 		if !strings.HasPrefix(name, ".vramless/stacks/dev/") {
 			t.Errorf("a dry run wrote %s", name)
 		}
@@ -345,7 +359,7 @@ func TestUpFailures(t *testing.T) {
 		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
 		{name: "two models", args: []string{"--budget", "--model", "dev-tiny"}, want: "not both"},
 		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
-		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use ergo, glm-5.4,"},
+		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},
 		{
 			name: "credentials", want: "check(s) failed", wantOutput: "aws sso login",
 			broken: func(_ *testing.T, h *harness) { h.cloud.Errors["GetCallerIdentity"] = errors.New("expired") },
@@ -426,7 +440,7 @@ func TestUpOpensOpencodeWhileTheModelStarts(t *testing.T) {
 	h := newHarness(t)
 	h.agentState = agent.Starting // never ready
 	out := h.mustUp("--model", "dev-tiny", "--yes")
-	contains(t, out, "Kimi K3.1 on Bedrock answers until the model is ready", "Opening opencode")
+	contains(t, out, "Amazon Ergo 1.0 through Bedrock answers until the model is ready", "Opening opencode")
 	if len(h.launches) != 1 {
 		t.Errorf("opencode launched %d times, want once", len(h.launches))
 	}
@@ -564,5 +578,5 @@ func TestUpChaos(t *testing.T) {
 func TestUpDryRunColdPolicyWait(t *testing.T) {
 	h := newHarness(t)
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: wait}}\n")
-	contains(t, h.mustUp("--dry-run"), "When the GPU is busy or fails (cold_policy: wait), Kimi K3.1 answers")
+	contains(t, h.mustUp("--dry-run"), "When the GPU is busy or fails (cold_policy: wait), Amazon Ergo 1.0 answers")
 }

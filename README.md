@@ -3,7 +3,7 @@
 > Big models, your cloud, zero idle cost.
 
 > [!WARNING]
-> **Under construction.** The build follows [PLAN.md](PLAN.md), one phase per pull request. `vramless up`, `down` and `status` are tested against a fake AWS only: they haven't been run on a real account yet, only the small CPU test model can be deployed, and there is no Bedrock fallback yet.
+> **Under construction.** The build follows [PLAN.md](PLAN.md), one phase per pull request. Each phase is tested against fakes first; the live checks against a real AWS account, and from Phase 10A a real OpenRouter account, are listed in PLAN.md with the ones already run ticked.
 
 Vramless runs open coding models such as Qwen4 35B-A3B on a GPU in **your own AWS account**, and you pay only while you use it. Coding agents like [opencode](https://opencode.ai) talk to it through an OpenAI-compatible API.
 
@@ -13,11 +13,57 @@ One command, `vramless up`:
 2. starts a local gateway on your laptop that speaks the OpenAI API;
 3. points opencode at that gateway.
 
-The first request wakes the GPU. When you stop coding, the GPU turns itself off, even if your laptop is asleep. While the GPU is starting, or when AWS reclaims the Spot machine, requests can go to Claude Sonnet 5.5 on Amazon Bedrock in the same account, so opencode keeps working. In the default region (ca-central-1) those requests use a Canada-only route; `--fallback off` keeps everything in your stack's region.
+The first request wakes the GPU. When you stop coding, the GPU turns itself off, even if your laptop is asleep. While the GPU is starting, or when AWS reclaims the Spot machine, a **frontier model** can answer instead, so opencode keeps working (see [Frontier models](#frontier-models-fallback-and-hybrid) below). Without one, requests wait for the GPU.
 
-Your prompts and code go only to machines in your own AWS account. Vramless is not a hosted service and sends no telemetry.
+Your GPU's prompts and code go only to machines in your own AWS account. The frontier model, if you turn it on, is the one exception, and you choose where it runs. Vramless is not a hosted service and sends no telemetry.
 
-Small teams can share one GPU (team mode), and hybrid mode sends opencode's planning work to Claude Sonnet 5.5 on Bedrock while the build work stays on your GPU.
+## Frontier models: fallback and hybrid
+
+`vramless init` asks, with arrow keys, whether a frontier model should help your GPU model:
+
+- **Fallback** (recommended): a frontier model answers while the GPU starts, when AWS reclaims the Spot machine, and when the GPU is full.
+- **Fallback and hybrid**: hybrid also sends opencode's *plan* agent to a frontier model, while the *build* agent stays on your GPU. `init` saves the choice now; the gateway starts routing it in Phase 10B, and until then the plan agent uses your GPU.
+- **Hybrid only**, or **neither** (every request waits for your GPU).
+
+Then it asks where frontier models run:
+
+| | Amazon Bedrock (recommended) | OpenRouter | Your own API |
+|---|---|---|---|
+| **What you need** | The AWS account Vramless already uses, with nothing to request from AWS: every model listed works on a new account. The default model is Amazon Ergo 1.0, with Kimi K2.5, GLM 5 and DeepSeek V3.2 as backups | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
+| **Setup** | `init` checks the quota and, if you agree, makes one billed one-token call | `init` opens your browser: sign in, click *Authorize*. No key to copy. | `init` asks for the URL, the model, where it runs requests, and the key (not shown as you type) |
+| **Limits** | A new account's limits run out under steady use; the backups have their own and take over at once ([Kimi K3.1 alone](bench/results/bedrock-agentic-2026-12-16.json), [with backups](bench/results/bedrock-pool-2026-12-17.json)) | OpenRouter's, for each model; new accounts are limited for their first days | Your provider's |
+| **Who bills you** | AWS, on the same bill | OpenRouter, from prepaid credits: a second bill next to AWS | Your provider |
+| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; Ergo runs in US Regions, the backups in us-east-1 only; no listed model has a Canada route, so `routing: country` from Canada turns frontier models off | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
+| **Spending limits** | AWS Budgets | You can set a cap for the Vramless key on the authorize page (or prefill one: `init --spending-cap <USD>`) | Your provider's |
+
+**Backups (Bedrock).** When the frontier model refuses a request (its limit, or throttling), the gateway sends it at once to the next model in the stack's `backups`, Kimi K2.5, then GLM 5, then DeepSeek V3.2, and stays on the one that answered for a minute. Only when all of them refuse does it wait, at most 30 s, before the request waits for the GPU. `init --backups off` turns them off; `init --backups <models>` names others from `vramless models`, where backups are marked. Kimi K2.5 and GLM 5 are on Bedrock's Legacy list, with end of life on 2027-04-25.
+
+**`vramless models`** shows each frontier model with a green circle when your account can call it as it is (red when it needs a request to AWS, such as a quota of 0), a bar for Epoch AI's Capabilities Index (a general score, not coding alone), Epoch's MirrorCode coding score where Epoch has run the model, a cost level and the price per 1M tokens.
+
+Bedrock with its backups suits a developer's fallback. For a team, or hybrid mode all day, OpenRouter, your own API, or higher Bedrock limits from AWS may suit better.
+
+The keys are stored only in SSM in your AWS account (`/vramless/<stack>/openrouter-key`, `/vramless/<stack>/api/<name>/key`), never in a file, a log or opencode's config. `vramless down --remove` deletes them; an OpenRouter key also has to be revoked at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
+
+On OpenRouter, also turn on **ZDR endpoints only** at [openrouter.ai/settings/privacy](https://openrouter.ai/settings/privacy): Vramless already asks for zero retention on every request, and this makes it the account's rule.
+
+Choose a model with `vramless models`. Its Frontier box shows, for each model:
+- a coding bar: [Epoch AI](https://epoch.ai/benchmarks)'s MirrorCode score, 0–100 (CC BY 4.0);
+- the Artificial Analysis Intelligence Index, a general score;
+- a cost level, low, medium or high: the model's price for a typical request as a multiple of the cheapest model listed (low under 2×, medium under 5×, high from 5×), weighed by your own last 30 days of use;
+- the price per 1M tokens.
+
+`--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](bench/results/).
+
+When the frontier provider still refuses a request after the backups and the short retry (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
+
+```sh
+bin/vramless init                         # the questions; Bedrock is the default
+bin/vramless init --provider openrouter --no-browser   # over SSH: open the link elsewhere, paste the code
+pbpaste | bin/vramless init --yes --provider api --api-name my-model --api-url https://api.example.com/v1 \
+  --api-model their-model-name --api-location "where it runs" --fallback my-model --key-stdin
+bin/vramless models --sort coding
+bin/vramless status
+```
 
 ## Documents
 
@@ -49,7 +95,7 @@ bin/vramless up --model qwen4-35b --dry-run   # the plan, the estimate; changes 
 bin/vramless up --model qwen4-35b             # the first run copies the weights from Hugging Face into your bucket, then starts the GPU
 ```
 
-Later starts read the weights from the bucket. `--budget`, the same model at 4-bit on a much cheaper GPU (an L4) through llama.cpp, isn't available yet.
+Later starts read the weights from the bucket. `--budget` serves the same model at 4-bit on a much cheaper GPU (an L4 or T4) through llama.cpp.
 
 ## Development
 

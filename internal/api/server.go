@@ -233,11 +233,17 @@ func (s *Server) completion(path string) http.HandlerFunc {
 			return
 		}
 		defer ans.Stream.Close()
-		c.backend, c.coldWait, c.fallback = ans.Backend, ans.ColdWait, ans.FallbackReason
+		c.backend, c.coldWait, c.fallback, c.refused, c.frontier = ans.Backend, ans.ColdWait, ans.FallbackReason, ans.FallbackRefused, ans.FrontierModel
 
 		attrs := []slog.Attr{slog.String("backend", ans.Backend), slog.Int64("cold_wait_ms", ans.ColdWait.Milliseconds())}
 		if ans.FallbackReason != "" {
 			attrs = append(attrs, slog.String("fallback_reason", ans.FallbackReason))
+		}
+		if ans.FallbackRefused != "" {
+			attrs = append(attrs, slog.String("fallback_refused", ans.FallbackRefused))
+		}
+		if ans.FrontierModel != "" {
+			attrs = append(attrs, slog.String("frontier_model", ans.FrontierModel))
 		}
 		annotate(w, attrs...)
 		prefix := ""

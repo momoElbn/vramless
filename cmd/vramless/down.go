@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 )
@@ -197,6 +199,23 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	}
 	if err := awsx.DeleteParameter(ctx, clients.SSM, awsx.APIKeyParam(r.name)); err != nil {
 		return err
+	}
+	// The provider keys init stored: OpenRouter's, and each API's.
+	providerKeys := []string{awsx.OpenRouterKeyParam(r.name)}
+	for _, api := range slices.Sorted(maps.Keys(r.cfg.APIs)) {
+		providerKeys = append(providerKeys, awsx.ProviderAPIKeyParam(r.name, api))
+	}
+	hadOpenRouter := false
+	if _, err := awsx.ReadSecret(ctx, clients.SSM, providerKeys[0]); err == nil {
+		hadOpenRouter = true
+	}
+	for _, p := range providerKeys {
+		if err := awsx.DeleteParameter(ctx, clients.SSM, p); err != nil {
+			return err
+		}
+	}
+	if hadOpenRouter {
+		u.Notef("The OpenRouter key is deleted from SSM. It still works at OpenRouter until you delete it there: %s", openrouter.KeysURL)
 	}
 	for _, name := range []string{"stack.tfvars.json", "plan.tfvars.json", "vramless.tfplan", accountFile} {
 		if err := os.Remove(filepath.Join(r.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {

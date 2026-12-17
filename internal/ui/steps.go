@@ -417,9 +417,15 @@ func visibleLen(s string) int {
 			}
 		case r == '\x1b':
 			esc = true
+		case wide(r):
+			n += 2
 		default:
 			n++
 		}
 	}
 	return n
 }
+
+// wide reports whether a terminal draws r two cells wide: the emoji Vramless
+// prints, such as the circles of vramless models.
+func wide(r rune) bool { return r >= 0x1F300 && r <= 0x1FAFF }

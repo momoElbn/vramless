@@ -44,6 +44,20 @@ type Prices struct {
 	// read from and written to the cache. Zero means the input price.
 	CacheReadPer1M  float64 `json:"price_cache_read_per_1m,omitempty"`
 	CacheWritePer1M float64 `json:"price_cache_write_per_1m,omitempty"`
+	// Backups are the prices of the stack's backups (D22), by catalog name:
+	// a request a backup answered is priced at its own.
+	Backups map[string]Prices `json:"backups,omitempty"`
+}
+
+// of returns the prices of the frontier model that answered: the fallback
+// when model is empty (rows from before schema 4) or the fallback, else
+// that backup's. ok is false for a model the prices don't cover.
+func (p Prices) of(model string) (Prices, bool) {
+	if model == "" || model == p.Fallback {
+		return p, true
+	}
+	b, ok := p.Backups[model]
+	return b, ok
 }
 
 // Known reports whether both prices are set.
@@ -66,23 +80,32 @@ type Totals struct {
 	Requests         int `json:"requests"`
 	Failed           int `json:"failed"` // status 400 and above
 	GPURequests      int `json:"gpu_requests"`
-	BedrockRequests  int `json:"bedrock_requests"`
+	FrontierRequests int `json:"frontier_requests"`
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 
-	BedrockPromptTokens     int `json:"bedrock_prompt_tokens"`
-	BedrockCompletionTokens int `json:"bedrock_completion_tokens"`
-	// BedrockCacheReadTokens and BedrockCacheWriteTokens are the part of
-	// BedrockPromptTokens read from and written to the prompt cache.
-	BedrockCacheReadTokens  int `json:"bedrock_cache_read_tokens"`
-	BedrockCacheWriteTokens int `json:"bedrock_cache_write_tokens"`
-	// FallbackReasons count the Bedrock requests by why the GPU didn't
-	// answer them.
+	FrontierPromptTokens     int `json:"frontier_prompt_tokens"`
+	FrontierCompletionTokens int `json:"frontier_completion_tokens"`
+	// FrontierCacheReadTokens and FrontierCacheWriteTokens are the part of
+	// FrontierPromptTokens read from and written to the prompt cache.
+	FrontierCacheReadTokens  int `json:"frontier_cache_read_tokens"`
+	FrontierCacheWriteTokens int `json:"frontier_cache_write_tokens"`
+	// FallbackReasons count the frontier model's requests by why the GPU
+	// didn't answer them.
 	FallbackReasons map[string]int `json:"fallback_reasons,omitempty"`
-	// BedrockCostUSD is nil when there are Bedrock tokens and the catalog
+	// FallbackRefusals count the requests the frontier model refused, so
+	// that they waited for the GPU, by cause.
+	FallbackRefusals map[string]int `json:"fallback_refusals,omitempty"`
+	// FrontierCostUSD is nil when there are Bedrock tokens and the catalog
 	// has no price for them.
-	BedrockCostUSD *float64 `json:"bedrock_cost_usd"`
+	FrontierCostUSD *float64 `json:"frontier_cost_usd"`
+
+	// byModel are the frontier tokens by the model that answered, to price
+	// each at its own.
+	byModel map[string]*tokens
 }
+
+type tokens struct{ prompt, completion, read, write int }
 
 func (t *Totals) add(r Request) {
 	t.Requests++
@@ -91,15 +114,33 @@ func (t *Totals) add(r Request) {
 	}
 	t.PromptTokens += r.PromptTokens
 	t.CompletionTokens += r.CompletionTokens
+	if r.FallbackRefused != "" {
+		if t.FallbackRefusals == nil {
+			t.FallbackRefusals = map[string]int{}
+		}
+		t.FallbackRefusals[r.FallbackRefused]++
+	}
 	switch r.Backend {
 	case BackendGPU:
 		t.GPURequests++
-	case BackendBedrock:
-		t.BedrockRequests++
-		t.BedrockPromptTokens += r.PromptTokens
-		t.BedrockCompletionTokens += r.CompletionTokens
-		t.BedrockCacheReadTokens += r.CacheReadTokens
-		t.BedrockCacheWriteTokens += r.CacheWriteTokens
+	case BackendBedrock, BackendOpenRouter, BackendAPI:
+		t.FrontierRequests++
+		t.FrontierPromptTokens += r.PromptTokens
+		t.FrontierCompletionTokens += r.CompletionTokens
+		t.FrontierCacheReadTokens += r.CacheReadTokens
+		t.FrontierCacheWriteTokens += r.CacheWriteTokens
+		if t.byModel == nil {
+			t.byModel = map[string]*tokens{}
+		}
+		m := t.byModel[r.FrontierModel]
+		if m == nil {
+			m = &tokens{}
+			t.byModel[r.FrontierModel] = m
+		}
+		m.prompt += r.PromptTokens
+		m.completion += r.CompletionTokens
+		m.read += r.CacheReadTokens
+		m.write += r.CacheWriteTokens
 		if r.FallbackReason != "" {
 			if t.FallbackReasons == nil {
 				t.FallbackReasons = map[string]int{}
@@ -110,17 +151,22 @@ func (t *Totals) add(r Request) {
 }
 
 func (t *Totals) price(p Prices) {
-	if t.BedrockPromptTokens == 0 && t.BedrockCompletionTokens == 0 {
+	if t.FrontierPromptTokens == 0 && t.FrontierCompletionTokens == 0 {
 		zero := 0.0
-		t.BedrockCostUSD = &zero
+		t.FrontierCostUSD = &zero
 		return
 	}
-	if !p.Known() {
-		t.BedrockCostUSD = nil
-		return
+	var c float64
+	for model, n := range t.byModel {
+		mp, ok := p.of(model)
+		if !ok || !mp.Known() {
+			t.FrontierCostUSD = nil
+			return
+		}
+		c += mp.cost(n.prompt, n.completion, n.read, n.write)
 	}
-	c := round6(p.cost(t.BedrockPromptTokens, t.BedrockCompletionTokens, t.BedrockCacheReadTokens, t.BedrockCacheWriteTokens))
-	t.BedrockCostUSD = &c
+	c = round6(c)
+	t.FrontierCostUSD = &c
 }
 
 // Group is the requests of one session, day or model.
@@ -221,8 +267,8 @@ func Summarize(stack string, since, until time.Time, by By, prices Prices, reqs 
 	rep.GPU.CostUSD = round6(rep.GPU.CostUSD)
 	rep.GPU.UnpricedHours = round6(rep.GPU.UnpricedHours)
 
-	if rep.Total.BedrockCostUSD != nil && rep.GPU.UnpricedHours == 0 {
-		t := round6(*rep.Total.BedrockCostUSD + rep.GPU.CostUSD)
+	if rep.Total.FrontierCostUSD != nil && rep.GPU.UnpricedHours == 0 {
+		t := round6(*rep.Total.FrontierCostUSD + rep.GPU.CostUSD)
 		rep.TotalCostUSD = &t
 	}
 	return rep

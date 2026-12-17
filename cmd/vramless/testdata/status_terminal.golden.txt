@@ -1,10 +1,10 @@
 
   vramless  dev  ·  dev-tiny  ·  ca-central-1
 
-  GPU      not deployed
-  Gateway  not installed
-  Bedrock  Kimi K3.1 answers while the GPU is off or busy, through us.moonshotai.kimi-k3.1
-  Today    0.00 h of GPU time ($0.0000), 0 request(s), 0 answered by Bedrock
+  GPU       not deployed
+  Gateway   not installed
+  Frontier  Amazon Ergo 1.0 answers while the GPU is off or busy, through Bedrock (us.amazon.ergo-1.0)
+  Today     0.00 h of GPU time ($0.0000), 0 request(s), 0 answered by the frontier model
 
   ✗ Stack dev isn't deployed in ca-central-1
     → vramless up

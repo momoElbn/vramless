@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,12 +33,19 @@ const (
 	// wakeTimeout bounds the wake call, which outlives the request that
 	// made it.
 	wakeTimeout = 30 * time.Second
+	// DefaultRest is how long a fallback that refused a request without a
+	// Retry-After rests (PLAN.md, Contracts: Backend state and routing).
+	DefaultRest = 60 * time.Second
+	// maxRest bounds a Retry-After, so that a provider's long one doesn't
+	// turn the fallback off for the day.
+	maxRest = 15 * time.Minute
 )
 
-// Backend names, for the X-Vramless-Backend header.
+// Backend names, for the X-Vramless-Backend header. The fallback's is its
+// provider's: bedrock, openrouter or api (Config.FallbackName).
 const (
 	BackendGPU      = "gpu"
-	BackendFallback = "bedrock"
+	BackendFallback = "bedrock" // the default FallbackName
 )
 
 // Why a request went to the fallback.
@@ -78,8 +86,17 @@ type Config struct {
 	// RetryAfter goes with a 503 for a GPU that isn't ready. Zero means
 	// DefaultRetryAfter.
 	RetryAfter time.Duration
+	// FallbackName is the fallback's backend name: bedrock (the default),
+	// openrouter or api.
+	FallbackName string
+	// Classify names why the fallback refused a request with 402 or 429,
+	// from its status and error body; nil gives "payment" or
+	// "rate_limited".
+	Classify func(status int, body []byte) string
 	// Logger gets wake and fallback events. Nil means slog.Default().
 	Logger *slog.Logger
+	// now is time.Now; tests replace it.
+	now func() time.Time
 }
 
 // Answer is a backend's answer, opened, with its first part read.
@@ -96,6 +113,13 @@ type Answer struct {
 	// FallbackReason says why the fallback answered: one of the Reason
 	// constants, or "" when the GPU did.
 	FallbackReason string
+	// FallbackRefused is set when the fallback would have answered but had
+	// refused a request (402 or 429), just now or within its rest: the
+	// cause Classify gave. The GPU answered instead, once ready.
+	FallbackRefused string
+	// FrontierModel is the frontier model that answered, when the fallback
+	// is a pool of them (its stream says which); "" otherwise.
+	FrontierModel string
 }
 
 // ErrUnknownModel is returned for a model the stack doesn't serve.
@@ -133,6 +157,9 @@ func (e *BrokenError) Unwrap() error { return e.Err }
 // Router routes requests. It is safe for concurrent use. Close stops it.
 type Router struct {
 	gpu, fallback backend.Backend
+	fallbackName  string
+	classify      func(int, []byte) string
+	now           func() time.Time
 	states        wake.StateSource
 	models        []string
 	policy        config.ColdPolicy
@@ -146,6 +173,10 @@ type Router struct {
 	woken    bool // Wake was called in this cold period
 	inflight int  // requests on the GPU
 	queued   int  // requests waiting for the GPU
+	// The fallback rests until restUntil after refusing a request, for
+	// restCause.
+	restUntil time.Time
+	restCause string
 
 	stopWatch func()
 	watchDone chan struct{}
@@ -169,20 +200,32 @@ func New(cfg Config) (*Router, error) {
 		return nil, fmt.Errorf("router: unknown cold policy %q", cfg.ColdPolicy)
 	}
 	r := &Router{
-		gpu:         cfg.GPU,
-		fallback:    cfg.Fallback,
-		states:      cfg.States,
-		models:      slices.Clone(cfg.Models),
-		policy:      cfg.ColdPolicy,
-		waitTimeout: orDefault(cfg.WaitTimeout, DefaultWaitTimeout),
-		maxConc:     max(cfg.MaxConcurrency, 0),
-		keepalive:   orDefault(cfg.Keepalive, DefaultKeepalive),
-		retryAfter:  orDefault(cfg.RetryAfter, DefaultRetryAfter),
-		log:         cfg.Logger,
-		watchDone:   make(chan struct{}),
+		gpu:          cfg.GPU,
+		fallback:     cfg.Fallback,
+		fallbackName: cfg.FallbackName,
+		classify:     cfg.Classify,
+		now:          cfg.now,
+		states:       cfg.States,
+		models:       slices.Clone(cfg.Models),
+		policy:       cfg.ColdPolicy,
+		waitTimeout:  orDefault(cfg.WaitTimeout, DefaultWaitTimeout),
+		maxConc:      max(cfg.MaxConcurrency, 0),
+		keepalive:    orDefault(cfg.Keepalive, DefaultKeepalive),
+		retryAfter:   orDefault(cfg.RetryAfter, DefaultRetryAfter),
+		log:          cfg.Logger,
+		watchDone:    make(chan struct{}),
 	}
 	if r.log == nil {
 		r.log = slog.Default()
+	}
+	if r.fallbackName == "" {
+		r.fallbackName = BackendFallback
+	}
+	if r.classify == nil {
+		r.classify = genericRefusal
+	}
+	if r.now == nil {
+		r.now = time.Now
 	}
 	ch, stop := r.states.Subscribe()
 	r.stopWatch = stop
@@ -257,27 +300,90 @@ func (r *Router) Open(ctx context.Context, req *backend.Request, keepalive func(
 	}
 	state := r.states.State()
 	if state == wake.Ready {
-		return r.openGPU(ctx, req, 0)
+		return r.openGPU(ctx, req, 0, "")
 	}
 	r.wakeIfCold(ctx)
 
 	switch {
 	case r.policy == config.ColdFallback && r.fallback != nil:
-		return r.openFallback(ctx, req, reason(state), 0)
+		if cause := r.resting(); cause != "" {
+			return r.waitGPU(ctx, req, keepalive, cause)
+		}
+		a, err := r.openFallback(ctx, req, reason(state), 0)
+		if cause := r.refused(ctx, err); cause != "" {
+			return r.waitGPU(ctx, req, keepalive, cause)
+		}
+		return a, err
 	case r.policy == config.ColdWait:
-		if !req.Stream {
-			keepalive = nil
-		}
-		start := time.Now()
-		err := r.waitReady(ctx, keepalive)
-		waited := time.Since(start)
-		if err != nil {
-			return nil, err
-		}
-		return r.openGPU(ctx, req, waited)
+		return r.waitGPU(ctx, req, keepalive, "")
 	default: // error, or fallback with no fallback backend
 		return nil, r.unavailable(state, "")
 	}
+}
+
+// waitGPU waits for the GPU, then sends it req. refusedCause is the
+// fallback's refusal that sent the request here, if one did.
+func (r *Router) waitGPU(ctx context.Context, req *backend.Request, keepalive func(), refusedCause string) (*Answer, error) {
+	if !req.Stream {
+		keepalive = nil
+	}
+	start := time.Now()
+	err := r.waitReady(ctx, keepalive)
+	waited := time.Since(start)
+	if err != nil {
+		return nil, err
+	}
+	return r.openGPU(ctx, req, waited, refusedCause)
+}
+
+// resting returns the cause the fallback is resting for, or "".
+func (r *Router) resting() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.now().Before(r.restUntil) {
+		return r.restCause
+	}
+	return ""
+}
+
+// refused reports why the fallback refused a request with err, and rests it
+// until its Retry-After (DefaultRest without one); "" when err isn't a 402
+// or 429.
+func (r *Router) refused(ctx context.Context, err error) string {
+	var he *backend.HTTPError
+	if !errors.As(err, &he) || (he.StatusCode != http.StatusPaymentRequired && he.StatusCode != http.StatusTooManyRequests) {
+		return ""
+	}
+	cause := r.classify(he.StatusCode, he.Body)
+	rest := retryAfter(he.RetryAfter, r.now())
+	r.mu.Lock()
+	r.restUntil, r.restCause = r.now().Add(rest), cause
+	r.mu.Unlock()
+	r.log.LogAttrs(ctx, slog.LevelWarn, "the fallback refused a request; requests wait for the GPU meanwhile",
+		slog.String("backend", r.fallbackName), slog.Int("status", he.StatusCode), slog.String("cause", cause), slog.Duration("rest", rest))
+	return cause
+}
+
+// retryAfter reads a Retry-After header: seconds or an HTTP date, bounded
+// by maxRest; DefaultRest when it is missing or unreadable.
+func retryAfter(h string, now time.Time) time.Duration {
+	h = strings.TrimSpace(h)
+	if n, err := strconv.Atoi(h); err == nil && n > 0 {
+		return min(time.Duration(n)*time.Second, maxRest)
+	}
+	if t, err := http.ParseTime(h); err == nil && t.After(now) {
+		return min(t.Sub(now), maxRest)
+	}
+	return DefaultRest
+}
+
+// genericRefusal is the cause of a refusal when the provider has no
+// classifier of its own.
+func genericRefusal(status int, _ []byte) string {
+	if status == http.StatusPaymentRequired {
+		return "payment"
+	}
+	return "rate_limited"
 }
 
 func reason(s wake.State) string {
@@ -376,41 +482,67 @@ func (r *Router) waitReady(ctx context.Context, keepalive func()) error {
 
 // openGPU sends req to the GPU, or to the fallback when the GPU is full or
 // fails before the first token.
-func (r *Router) openGPU(ctx context.Context, req *backend.Request, waited time.Duration) (*Answer, error) {
+func (r *Router) openGPU(ctx context.Context, req *backend.Request, waited time.Duration, refusedCause string) (*Answer, error) {
 	if !r.acquire() {
-		return r.openFallback(ctx, req, ReasonOverload, waited)
+		a, err := r.openFallback(ctx, req, ReasonOverload, waited)
+		cause := r.refused(ctx, err)
+		if cause == "" {
+			return a, err
+		}
+		r.take() // the fallback refused the overflow: the GPU queues it
+		refusedCause = cause
 	}
 	first, st, err := open(ctx, r.gpu, req)
 	if err == nil {
-		return &Answer{First: first, Stream: &released{Stream: st, release: r.release}, Backend: BackendGPU, ColdWait: waited}, nil
+		return &Answer{First: first, Stream: &released{Stream: st, release: r.release}, Backend: BackendGPU, ColdWait: waited, FallbackRefused: refusedCause}, nil
 	}
 	r.release()
-	if ctx.Err() != nil || r.fallback == nil || !retryable(err) {
+	if ctx.Err() != nil || r.fallback == nil || !retryable(err) || r.resting() != "" {
 		return nil, err
 	}
 	r.log.LogAttrs(ctx, slog.LevelWarn, "the GPU failed before the first token; retrying on the fallback",
 		slog.String("error", describe(err)))
-	return r.openFallback(ctx, req, ReasonGPUFailed, waited)
+	a, ferr := r.openFallback(ctx, req, ReasonGPUFailed, waited)
+	if r.refused(ctx, ferr) != "" {
+		return nil, err // the GPU's own failure says more than the refusal
+	}
+	return a, ferr
 }
 
 func (r *Router) openFallback(ctx context.Context, req *backend.Request, why string, waited time.Duration) (*Answer, error) {
+	if why == ReasonOverload {
+		// The GPU is up: a busy frontier model shouldn't make the request
+		// wait when the GPU's queue can take it.
+		ctx = backend.WithNoWait(ctx)
+	}
 	first, st, err := open(ctx, r.fallback, req)
 	if err != nil {
 		return nil, err
 	}
-	return &Answer{First: first, Stream: st, Backend: BackendFallback, ColdWait: waited, FallbackReason: why}, nil
+	a := &Answer{First: first, Stream: st, Backend: r.fallbackName, ColdWait: waited, FallbackReason: why}
+	if m, ok := st.(interface{ FrontierModel() string }); ok {
+		a.FrontierModel = m.FrontierModel()
+	}
+	return a, nil
 }
 
 // acquire takes a GPU slot. It fails when the GPU is full and there is a
-// fallback to take the overflow.
+// fallback, not resting, to take the overflow.
 func (r *Router) acquire() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.fallback != nil && r.maxConc > 0 && r.inflight >= r.maxConc {
+	if r.fallback != nil && r.maxConc > 0 && r.inflight >= r.maxConc && !r.now().Before(r.restUntil) {
 		return false
 	}
 	r.inflight++
 	return true
+}
+
+// take takes a GPU slot whatever the limit: the server queues the request.
+func (r *Router) take() {
+	r.mu.Lock()
+	r.inflight++
+	r.mu.Unlock()
 }
 
 func (r *Router) release() {

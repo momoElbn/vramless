@@ -29,13 +29,17 @@ func TestRecordAndReadRequests(t *testing.T) {
 		{TS: t0, Stack: "dev", Model: "m", Backend: BackendGPU, PromptTokens: 100, CompletionTokens: 20,
 			TTFT: 150 * time.Millisecond, Duration: 2 * time.Second, Status: 200, SessionID: "s-1", ColdWait: 3 * time.Second},
 		{TS: t0.Add(30 * time.Second), Stack: "dev", Model: "m", Backend: BackendBedrock, PromptTokens: 9000, CompletionTokens: 40,
-			CacheReadTokens: 8000, CacheWriteTokens: 500, Duration: time.Second, Status: 200, SessionID: "s-1", FallbackReason: "cold"},
+			CacheReadTokens: 8000, CacheWriteTokens: 500, Duration: time.Second, Status: 200, SessionID: "s-1", FallbackReason: "cold",
+			FrontierModel: "glm-5"},
+		// OpenRouter refused this one: the GPU answered it.
+		{TS: t0.Add(45 * time.Second), Stack: "dev", Model: "m", Backend: BackendGPU, Duration: time.Second, Status: 200,
+			SessionID: "s-1", FallbackRefused: "credits"},
 		// A failed request has no first token: TTFT comes back as zero.
 		{TS: t0.Add(time.Minute), Stack: "dev", Model: "", Backend: BackendNone, Duration: 4 * time.Millisecond,
 			Status: 400, SessionID: "s-1"},
 	}
 	// Written out of order: they come back by time.
-	for _, i := range []int{2, 1, 0} {
+	for _, i := range []int{3, 2, 1, 0} {
 		if err := s.Record(ctx, want[i]); err != nil {
 			t.Fatal(err)
 		}
@@ -204,8 +208,31 @@ func TestMigrateFromSchema1(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].PromptTokens != 10 || got[0].CacheReadTokens != 0 {
 		t.Fatalf("after migrating: %+v, %v", got, err)
 	}
-	if err := s.Record(t.Context(), Request{TS: t0, Stack: "dev", Backend: BackendBedrock, PromptTokens: 5, CacheReadTokens: 3, Status: 200}); err != nil {
+	if err := s.Record(t.Context(), Request{TS: t0, Stack: "dev", Backend: BackendOpenRouter, PromptTokens: 5, CacheReadTokens: 3,
+		Status: 200, FallbackRefused: "busy", FrontierModel: "kimi-k3.1"}); err != nil {
 		t.Fatal(err)
+	}
+	if got, _ := s.Requests(t.Context(), Filter{}); len(got) != 2 || got[0].FallbackRefused != "" || got[1].FallbackRefused != "busy" ||
+		got[0].FrontierModel != "" || got[1].FrontierModel != "kimi-k3.1" {
+		t.Fatalf("after recording: %+v", got)
+	}
+}
+
+func TestTotalsCountEveryFrontierBackend(t *testing.T) {
+	var tot Totals
+	for _, r := range []Request{
+		{Backend: BackendBedrock, PromptTokens: 10, Status: 200, FallbackReason: "cold"},
+		{Backend: BackendOpenRouter, PromptTokens: 20, Status: 200, FallbackReason: "overload"},
+		{Backend: BackendAPI, PromptTokens: 30, Status: 200, FallbackReason: "cold"},
+		{Backend: BackendGPU, Status: 200, FallbackRefused: "credits"},
+	} {
+		tot.add(r)
+	}
+	if tot.FrontierRequests != 3 || tot.FrontierPromptTokens != 60 || tot.FallbackReasons["cold"] != 2 || tot.FallbackRefusals["credits"] != 1 {
+		t.Errorf("totals = %+v", tot)
+	}
+	if !Frontier(BackendAPI) || Frontier(BackendGPU) || Frontier(BackendNone) {
+		t.Error("Frontier names the wrong backends")
 	}
 }
 

@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-17",
+  "what": "Phase 10A live check of the frontier pool (D22): the gateway (vramless serve) with backups, while Kimi K3.1 is throttled and the instance starts from zero",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "dev-tiny",
+  "instance_type": "m7i.xlarge (CPU Spot: the same fallback and routing paths as a GPU)",
+  "config": {
+    "fallback": "kimi-k3.1",
+    "provider": "bedrock",
+    "backups": [
+      "kimi-k2.5",
+      "glm-5"
+    ],
+    "cold_policy": "fallback",
+    "routing": "auto"
+  },
+  "vramless_commit": "8c1d993",
+  "source": "a probe script through the gateway (streamed chat completions with a tool definition and a padded system prompt, one every 3 to 4 s, as an agent's turns), the gateway's log, ~/.vramless/usage.db and `vramless cost`, from this machine; times UTC. Not opencode itself",
+  "throttling": "Kimi K3.1 was kept throttled by bench/agentic from 00:45:35: three sessions at once, two each, straight to its us profile, outside the gateway",
+  "kimi_k31_alone": {
+    "sessions": 6,
+    "gave_up": 5,
+    "note": "bench/agentic sessions on Kimi K3.1 without the pool, at the same time, 60 s of backoff at most"
+  },
+  "while_cold_and_warming": {
+    "from": "00:46:21",
+    "to": "00:50:10",
+    "requests": 62,
+    "status_200": 62,
+    "client_errors": 0,
+    "answered_by": {
+      "kimi-k2.5": 60,
+      "kimi-k3.1": 2,
+      "glm-5": 0
+    },
+    "moves_logged": "5 (kimi-k3.1 refused, then kimi-k2.5): the pool stays on the backup and tries Kimi K3.1 again about once a minute",
+    "tool_call_streamed": 61,
+    "ttfb_s": {
+      "min": 0.42,
+      "median": 0.61,
+      "max": 2.41
+    }
+  },
+  "instance_ready": {
+    "first_gpu_answer_at": "00:50:14",
+    "after_first_cold_request_s": 233,
+    "gpu_answers": 2
+  },
+  "usage_rows": {
+    "schema": 4,
+    "rows": [
+      {
+        "backend": "bedrock",
+        "frontier_model": "kimi-k2.5",
+        "fallback_reason": "cold",
+        "count": 1
+      },
+      {
+        "backend": "bedrock",
+        "frontier_model": "kimi-k2.5",
+        "fallback_reason": "warming",
+        "count": 59
+      },
+      {
+        "backend": "bedrock",
+        "frontier_model": "kimi-k3.1",
+        "fallback_reason": "warming",
+        "count": 2
+      },
+      {
+        "backend": "gpu",
+        "frontier_model": "",
+        "count": 2
+      }
+    ]
+  },
+  "cost_report": "vramless cost priced the Kimi K2.5 rows at Kimi K2.5's prices and the Kimi K3.1 rows at Kimi K3.1's (prices.backups in --json)",
+  "findings": [
+    "While Kimi K3.1 was throttled, every request through the gateway got a 200 from Bedrock with no 429 reaching the client: the pool moved them to Kimi K2.5 at once, and GLM 5 was never needed.",
+    "At the same time, Kimi K3.1 alone (bench/agentic, no pool) gave up 5 of its 6 sessions.",
+    "Once the instance was ready the gateway sent requests to it (X-Vramless-Backend: gpu), as before."
+  ]
+}

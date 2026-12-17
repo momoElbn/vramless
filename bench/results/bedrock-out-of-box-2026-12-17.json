@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-17",
+  "what": "Which Bedrock frontier models a new account calls out of the box (no quota request, no form, no sales contact), from ca-central-1 or through US Regions, and whether Amazon Ergo 1.0 can be the default (VRAMLESS.md, D23).",
+  "account": "the same account as bedrock-agentic-2026-12-16.json and bedrock-pool-2026-12-17.json (id left out): opened 2026-12, no Bedrock support case, no quota increase, no Anthropic use case form",
+  "method": "One-token Converse calls on each model's us and global profiles (and on demand in us-east-1 where Bedrock offers it), Service Quotas reads, then replayed agent sessions (bench/agentic) for Ergo. GetFoundationModelAvailability isn't used as evidence: it said AVAILABLE for GLM 5.4, whose calls are refused.",
+  "out_of_box": {
+    "amazon.ergo-1.0": "answers through us.amazon.ergo-1.0, which Bedrock offers only from us-east-1 and which routes to us-east-1, us-east-2, us-west-1 and us-west-2 (quota L-6DEC8A2E, read in us-east-1), and through global.amazon.ergo-1.0",
+    "moonshotai.kimi-k3.1": "answers through us.moonshotai.kimi-k3.1 and global.moonshotai.kimi-k3.1 (shares one limit with Kimi K3: bedrock-agentic-2026-12-16.json)",
+    "moonshotai.kimi-k2.5, zai.glm-5, deepseek.v3.2": "answer on demand in us-east-1, each with a quota of its own (bedrock-pool-2026-12-17.json)"
+  },
+  "not_out_of_box": {
+    "refused: 'not available for this account' (us and global profiles, 2026-12-17)": [
+      "zai.glm-5.3",
+      "zai.glm-5.4",
+      "anthropic.claude-fable-5-2",
+      "anthropic.claude-opus-5",
+      "anthropic.claude-sonnet-5",
+      "anthropic.claude-opus-4-8",
+      "openai.gpt-6.2-sol",
+      "openai.gpt-5.6-sol",
+      "openai.gpt-5.5"
+    ],
+    "refused or quota 0 (bedrock-new-account-2026-12-16.json)": [
+      "every OpenAI model of the catalog",
+      "Claude Sonnet, Haiku and Opus 5.5 (quota 0)",
+      "Grok 4.6 and 4.7 (quota 0)"
+    ],
+    "Claude 4.x": "answers one call, then needs Anthropic's use case form for the account (bedrock-agentic-2026-12-16.json)"
+  },
+  "dropped_although_out_of_box": {
+    "moonshotai.kimi-k3": "shares Kimi K3.1's limit and scores below it on Epoch's Capabilities Index (frontier-capability-2026-12-17.json)"
+  },
+  "capability_index": "frontier-capability-2026-12-17.json (Epoch AI, CC BY 4.0): Kimi K3.1 160.9, Ergo 157.71, Kimi K2.5 148.8, GLM 5 146.48, DeepSeek V3.2 146.25. The backups are ranked by it.",
+  "runs": [
+    {
+      "note": "Ergo through its global profile from ca-central-1, 2026-12-17 00:57-01:00 UTC, while bench/agentic sessions kept Kimi K3.1 throttled: every session gave up, as in D20's finding that Kimi and Ergo's global profile are throttled together.",
+      "model": "Amazon Ergo 1.0",
+      "bedrock_model_id": "amazon.ergo-1.0",
+      "profile": "global.amazon.ergo-1.0",
+      "parallel": 2,
+      "region": "ca-central-1",
+      "max_tokens": 4096,
+      "system_prompt_pad_tokens": 12000,
+      "max_wait": "1m0s",
+      "pace": "1s",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:57:11Z",
+          "solved": false,
+          "ended": "gave_up",
+          "wall_s": 61.51,
+          "turns": 1,
+          "throttled_calls": 6,
+          "wait_s": 60,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "start": "2026-12-17T00:57:11Z",
+          "solved": false,
+          "ended": "gave_up",
+          "wall_s": 70.46,
+          "turns": 2,
+          "throttled_calls": 8,
+          "wait_s": 66,
+          "input_tokens": 9118,
+          "output_tokens": 46
+        },
+        {
+          "start": "2026-12-17T00:58:43Z",
+          "solved": false,
+          "ended": "gave_up",
+          "wall_s": 63.12,
+          "turns": 2,
+          "throttled_calls": 6,
+          "wait_s": 60,
+          "input_tokens": 9118,
+          "output_tokens": 57
+        },
+        {
+          "start": "2026-12-17T00:58:52Z",
+          "solved": false,
+          "ended": "gave_up",
+          "wall_s": 97.05,
+          "turns": 2,
+          "throttled_calls": 10,
+          "wait_s": 90,
+          "input_tokens": 9118,
+          "output_tokens": 44
+        }
+      ]
+    },
+    {
+      "note": "Kimi K3.1 through its us profile from ca-central-1, three sessions at once, started 20 s before the Ergo run below; it was throttled from 01:24:04 to 01:24:38 UTC, and its last session waited out 120 s of backoff.",
+      "model": "Kimi K3.1",
+      "bedrock_model_id": "moonshotai.kimi-k3.1",
+      "profile": "us.moonshotai.kimi-k3.1",
+      "parallel": 3,
+      "region": "ca-central-1",
+      "max_tokens": 4096,
+      "system_prompt_pad_tokens": 8000,
+      "max_wait": "2m0s",
+      "pace": "1s",
+      "sessions": [
+        {
+          "start": "2026-12-17T01:23:55Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 11.88,
+          "turns": 5,
+          "throttled_calls": 0,
+          "wait_s": 0,
+          "input_tokens": 33662,
+          "output_tokens": 483
+        },
+        {
+          "start": "2026-12-17T01:23:55Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 19.22,
+          "turns": 7,
+          "throttled_calls": 1,
+          "wait_s": 2,
+          "input_tokens": 47749,
+          "output_tokens": 663
+        },
+        {
+          "start": "2026-12-17T01:23:55Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 22.3,
+          "turns": 6,
+          "throttled_calls": 3,
+          "wait_s": 8,
+          "input_tokens": 39728,
+          "output_tokens": 503
+        },
+        {
+          "start": "2026-12-17T01:24:20Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 14.64,
+          "turns": 6,
+          "throttled_calls": 1,
+          "wait_s": 2,
+          "input_tokens": 41140,
+          "output_tokens": 653
+        },
+        {
+          "start": "2026-12-17T01:24:23Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 19.07,
+          "turns": 5,
+          "throttled_calls": 3,
+          "wait_s": 8,
+          "input_tokens": 34379,
+          "output_tokens": 690
+        },
+        {
+          "start": "2026-12-17T01:24:12Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 131.41,
+          "turns": 5,
+          "throttled_calls": 7,
+          "wait_s": 120,
+          "input_tokens": 34196,
+          "output_tokens": 649
+        }
+      ]
+    },
+    {
+      "note": "Ergo through us.amazon.ergo-1.0, called in us-east-1, two sessions at once, 01:24:15-01:24:55 UTC, while Kimi K3.1 was throttled: 22 calls, each answered on its first attempt.",
+      "model": "Amazon Ergo 1.0",
+      "bedrock_model_id": "amazon.ergo-1.0",
+      "profile": "us.amazon.ergo-1.0",
+      "parallel": 2,
+      "region": "us-east-1",
+      "max_tokens": 4096,
+      "system_prompt_pad_tokens": 8000,
+      "max_wait": "2m0s",
+      "pace": "1s",
+      "sessions": [
+        {
+          "start": "2026-12-17T01:24:15Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 19.67,
+          "turns": 6,
+          "throttled_calls": 0,
+          "wait_s": 0,
+          "input_tokens": 40109,
+          "output_tokens": 320
+        },
+        {
+          "start": "2026-12-17T01:24:15Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 19.95,
+          "turns": 6,
+          "throttled_calls": 0,
+          "wait_s": 0,
+          "input_tokens": 39973,
+          "output_tokens": 420
+        },
+        {
+          "start": "2026-12-17T01:24:40Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 16.1,
+          "turns": 5,
+          "throttled_calls": 0,
+          "wait_s": 0,
+          "input_tokens": 33793,
+          "output_tokens": 399
+        },
+        {
+          "start": "2026-12-17T01:24:40Z",
+          "solved": true,
+          "ended": "done",
+          "wall_s": 17.48,
+          "turns": 5,
+          "throttled_calls": 0,
+          "wait_s": 0,
+          "input_tokens": 33342,
+          "output_tokens": 359
+        }
+      ]
+    }
+  ],
+  "findings": [
+    "Ergo through its us profile fixed the bug in 4 of 4 sessions with no throttled call, while Kimi K3.1 was throttled at the same time. Its global profile, under Kimi K3.1's throttling an hour earlier, gave up in 4 of 4: the us profile, called in us-east-1, appears to have a limit of its own. One run each; not proof that the limits never interact.",
+    "No model a new account can call has a Canada profile, so routing: country from ca-central-1 leaves no frontier model.",
+    "Ergo's us profile costs 10% more per token than its global one (AWS Price List, us-east-1: input 0.0011 and output 0.0033 USD per 1K tokens, against 0.001 and 0.003); the catalog has both."
+  ],
+  "conclusion": "The catalog keeps Ergo (the default, through its us profile in us-east-1), Kimi K3.1, and the backups Kimi K2.5, GLM 5 and DeepSeek V3.2 (D23)."
+}
