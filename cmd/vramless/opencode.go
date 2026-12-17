@@ -70,6 +70,11 @@ opencode reads the variable in its background service, which keeps the
 environment it was started with. In a shell where VRAMLESS_API_KEY is exported,
 run "opencode --standalone", or first run "opencode service restart".
 
+In hybrid mode (the stack's hybrid isn't off) the block also lists the hybrid
+model, vramless/<hybrid>, for opencode's plan agent: "vramless up" selects it
+for that agent. It is left out for an opencode older than ` + opencode.AgentModelsSince.String() + `,
+which hybrid mode wasn't checked with.
+
 Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another version the command stops and prints the block.
 "vramless up" does this itself; the command is for using the gateway without AWS.`,
 		Args: cobra.NoArgs,
@@ -90,9 +95,25 @@ Needs opencode ` + fmt.Sprint(opencode.SupportedMajor) + `.x. With another versi
 			if err != nil {
 				return fmt.Errorf("stack %q: %w", stackName, err)
 			}
+			var hybrid *opencode.Model
+			if stack.Hybrid != config.HybridOff {
+				cat, err := load()
+				if err != nil {
+					return err
+				}
+				h, err := resolveHybrid(cat, cfg, stack)
+				if err != nil {
+					return fmt.Errorf("stack %q: %w", stackName, err)
+				}
+				hybrid = hybridModel(h)
+			}
 			out := cmd.OutOrStdout()
-			if err := configureOpencode(cmd.Context(), env, stack, model, project, out, cmd.ErrOrStderr()); err != nil {
+			note, err := configureOpencode(cmd.Context(), env, stack, model, hybrid, project, out, cmd.ErrOrStderr())
+			if err != nil {
 				return err
+			}
+			if note != "" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", note)
 			}
 			if env.getenv(envAPIKey) == "" {
 				fmt.Fprintf(out, "Note:    %s is not set in this shell; opencode needs it, and so does \"vramless serve --backend-url\".\n", envAPIKey)
@@ -119,14 +140,19 @@ func gatewayBaseURL(listen string) string {
 }
 
 // configureOpencode merges the provider block of the stack's gateway and model
-// into opencode's global config, or the project's.
-func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack, model catalog.Model, project bool, out, errOut io.Writer) error {
+// into opencode's global config, or the project's. hybrid, when set, is the
+// hybrid model, listed too unless the opencode found is older than
+// opencode.AgentModelsSince: then hybridNote says that every agent gets the
+// GPU's model.
+func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack, model catalog.Model, hybrid *opencode.Model,
+	project bool, out, errOut io.Writer) (hybridNote string, err error) {
 	p := opencode.Provider{
 		BaseURL:     gatewayBaseURL(stack.Gateway.Listen),
 		Model:       servedName(model),
 		DisplayName: model.ID + " (Vramless)",
 		Context:     model.Context,
 		Output:      model.MaxOutput,
+		Hybrid:      hybrid,
 	}
 
 	v, err := opencode.DetectVersion(ctx, env.look, env.run)
@@ -134,10 +160,14 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 	case errors.Is(err, opencode.ErrNotInstalled):
 		fmt.Fprintf(errOut, "warning: opencode is not on PATH, so its version, and with it the config schema, was not checked (Vramless writes the schema of opencode %d.x)\n", opencode.SupportedMajor)
 	case err != nil:
-		return fmt.Errorf("find the opencode version: %w", err)
+		return "", fmt.Errorf("find the opencode version: %w", err)
 	default:
 		if err := v.Check(); err != nil {
-			return fmt.Errorf("%w; add this to opencode's config yourself if it still accepts it:\n%s", err, p.JSON())
+			return "", fmt.Errorf("%w; add this to opencode's config yourself if it still accepts it:\n%s", err, p.JSON())
+		}
+		if hybrid != nil && !v.AgentModels() {
+			p.Hybrid = nil
+			hybridNote = fmt.Sprintf("opencode %s: hybrid mode was checked with opencode %s and later, so every agent, the plan agent too, uses the GPU's model; run `opencode upgrade`, then `vramless up`", v, opencode.AgentModelsSince)
 		}
 	}
 
@@ -145,13 +175,13 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 	if project {
 		cwd, err := env.cwd()
 		if err != nil {
-			return fmt.Errorf("find the current directory: %w", err)
+			return "", fmt.Errorf("find the current directory: %w", err)
 		}
 		target = opencode.ProjectPath(cwd)
 	} else {
 		home, err := env.home()
 		if err != nil {
-			return fmt.Errorf("find home directory: %w", err)
+			return "", fmt.Errorf("find home directory: %w", err)
 		}
 		target = opencode.GlobalPath(env.getenv, home)
 	}
@@ -159,9 +189,9 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 	res, err := opencode.Apply(target, p, env.now())
 	switch {
 	case errors.Is(err, opencode.ErrHasComments):
-		return fmt.Errorf("%w; add this to it yourself:\n%s", err, p.JSON())
+		return "", fmt.Errorf("%w; add this to it yourself:\n%s", err, p.JSON())
 	case err != nil:
-		return err
+		return "", err
 	}
 
 	switch {
@@ -172,6 +202,10 @@ func configureOpencode(ctx context.Context, env opencodeEnv, stack config.Stack,
 	default:
 		fmt.Fprintf(out, "%s already has the vramless provider; nothing to do.\n", res.Path)
 	}
-	fmt.Fprintf(out, "Model:   vramless/%s (%s)\nGateway: %s\n", p.Model, p.DisplayName, p.BaseURL)
-	return nil
+	fmt.Fprintf(out, "Model:   vramless/%s (%s)\n", p.Model, p.DisplayName)
+	if p.Hybrid != nil {
+		fmt.Fprintf(out, "Plan:    vramless/%s (%s)\n", p.Hybrid.ID, p.Hybrid.DisplayName)
+	}
+	fmt.Fprintf(out, "Gateway: %s\n", p.BaseURL)
+	return hybridNote, nil
 }

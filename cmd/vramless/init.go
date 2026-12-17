@@ -269,7 +269,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		u.Donef("Idle timeout  %s %s", stack.IdleTimeout, u.Dim("· then the GPU turns itself off"))
 	}
 	if plan.hybrid != config.HybridOff {
-		u.Notef("Hybrid is saved. This version of Vramless doesn't route opencode's plan agent yet: until an update does, it uses your GPU model.")
+		u.Notef("Hybrid: opencode's plan agent answers from %s through %s, billed per token, and never wakes the GPU; the build agent stays on the GPU. It needs opencode %s or later.", plan.hybrid, via, opencode.AgentModelsSince)
 	}
 	cfg.Stacks[name] = stack
 	if err := cfg.Validate(); err != nil {

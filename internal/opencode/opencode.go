@@ -45,15 +45,35 @@ type Provider struct {
 	// context refuses, and it can't tell when a session is filling up.
 	Context int
 	Output  int
+
+	// Hybrid is the hybrid model (Phase 10B), listed next to the GPU's
+	// model for opencode's plan agent; nil when hybrid mode is off.
+	Hybrid *Model
+}
+
+// Model is one more model the block lists.
+type Model struct {
+	ID          string // the name opencode sends, such as vramless/ergo
+	DisplayName string // how opencode lists it
+	Context     int    // its limits, as for Provider; zero when unknown
+	Output      int
+}
+
+func modelEntry(name string, context, output int) map[string]any {
+	m := map[string]any{"name": name}
+	// opencode's schema wants both or neither.
+	if context > 0 && output > 0 {
+		m["limit"] = map[string]any{"context": context, "output": output}
+	}
+	return m
 }
 
 // Block returns the value of "provider"."vramless". It holds a reference to
 // the key (`{env:VRAMLESS_API_KEY}`), never the key.
 func (p Provider) Block() map[string]any {
-	model := map[string]any{"name": p.DisplayName}
-	// opencode's schema wants both or neither.
-	if p.Context > 0 && p.Output > 0 {
-		model["limit"] = map[string]any{"context": p.Context, "output": p.Output}
+	models := map[string]any{p.Model: modelEntry(p.DisplayName, p.Context, p.Output)}
+	if h := p.Hybrid; h != nil {
+		models[h.ID] = modelEntry(h.DisplayName, h.Context, h.Output)
 	}
 	return map[string]any{
 		"name": "Vramless (your AWS)",
@@ -62,7 +82,7 @@ func (p Provider) Block() map[string]any {
 			"baseURL": p.BaseURL,
 			"apiKey":  "{env:" + EnvAPIKey + "}",
 		},
-		"models": map[string]any{p.Model: model},
+		"models": models,
 	}
 }
 

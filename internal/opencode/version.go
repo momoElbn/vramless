@@ -15,6 +15,21 @@ import (
 // version may have changed it, so Configure refuses to guess.
 const SupportedMajor = 2
 
+// AgentModelsSince is the first opencode version hybrid mode was checked
+// with (2026-12-16): opencode 2.5.1 resolves `agent.plan.model`, set in
+// OPENCODE_CONFIG_CONTENT, to the hybrid model of the block. The published
+// schema (https://opencode.ai/config.json) has `model` in every agent's
+// config; it marks `agent` deprecated in favour of `agents`, like `provider`,
+// and still accepts it.
+var AgentModelsSince = Version{2, 5, 1}
+
+// AgentModels reports whether this opencode was checked to give an agent
+// its own model. An older one gets the GPU's model for every agent.
+func (v Version) AgentModels() bool {
+	return v.Major == AgentModelsSince.Major && (v.Minor > AgentModelsSince.Minor ||
+		v.Minor == AgentModelsSince.Minor && v.Patch >= AgentModelsSince.Patch)
+}
+
 var versionRE = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
 // Version is an opencode version.

@@ -127,11 +127,11 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 
 	row("Frontier", "%s", fallbackLine(ctx, load, clients, r, &found))
 	if r.stack.Hybrid != config.HybridOff {
-		row("Hybrid", "%s is saved; this version doesn't route opencode's plan agent yet", r.stack.Hybrid)
+		row("Hybrid", "%s", hybridLine(ctx, load, clients, r, &found))
 	}
 	openRouterStatus(ctx, env, clients, r, row, &found)
 
-	if err := today(ctx, env, r, row, &found); err != nil {
+	if err := today(ctx, env, load, r, row, &found); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
 	}
 
@@ -274,8 +274,9 @@ func checkRule(ctx context.Context, env cloudEnv, clients *awsx.Clients, stack s
 	return nil
 }
 
-// today prints the GPU time and the fallbacks of the current UTC day.
-func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, string, ...any), found *problems) error {
+// today prints the GPU time and the fallbacks of the current UTC day, and
+// the hybrid model's requests apart.
+func today(ctx context.Context, env cloudEnv, load catalogLoader, r stackRef, row func(string, string, ...any), found *problems) error {
 	now := env.now().UTC()
 	midnight := now.Truncate(24 * time.Hour)
 	path, err := meter.DefaultPath()
@@ -313,9 +314,49 @@ func today(ctx context.Context, env cloudEnv, r stackRef, row func(string, strin
 			found.add(fmt.Sprintf("%s: %d request(s) today waited for the GPU instead", what, rep.Total.FallbackRefusals[cause]), fix)
 		}
 	}
-	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by the frontier model%s%s",
-		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.FrontierRequests, reasons(rep.Total.FallbackReasons), refused)
+	row("Today", "%.2f h of GPU time (%s), %d request(s), %d answered by the fallback%s%s",
+		rep.GPU.Hours, cost, rep.Total.Requests, rep.Total.FallbackRequests(), reasons(rep.Total.FallbackReasons), refused)
+	if t := rep.Total; t.HybridRequests > 0 || r.stack.Hybrid != config.HybridOff {
+		// Priced only when there is something to price: OpenRouter's
+		// prices are read from it.
+		hybridCost := "$0.0000"
+		if t.HybridRequests > 0 {
+			hybridCost = money(nil)
+			if prices, err := frontierPrices(ctx, load, r.cfg, r.stack, env.frontier.openRouter); err == nil {
+				hybridCost = money(meter.Summarize(r.name, midnight, now, meter.ByNone, meter.Prices{Hybrid: prices.Hybrid}, reqs, nil).Total.HybridCostUSD)
+			}
+		}
+		row("Planning", "%d hybrid request(s) today, %s prompt and %s completion tokens (%s)",
+			t.HybridRequests, thousands(t.HybridPromptTokens), thousands(t.HybridCompletionTokens), hybridCost)
+	}
 	return nil
+}
+
+// hybridLine names the frontier model that answers opencode's plan agent.
+// With clients, a quota of 0 for the model's routing is a problem, as the
+// plan agent's requests would all fail.
+func hybridLine(ctx context.Context, load catalogLoader, clients *awsx.Clients, r stackRef, found *problems) string {
+	cat, err := load()
+	if err != nil {
+		return r.stack.Hybrid
+	}
+	h, err := resolveHybrid(cat, r.cfg, r.stack)
+	if err != nil {
+		found.add(err.Error(), "vramless up --hybrid <model>, or --hybrid off")
+		return r.stack.Hybrid + ", which the stack can't reach"
+	}
+	switch {
+	case h.api != nil:
+		return fmt.Sprintf("%s answers opencode's plan agent, through your API %s (%s)", h.api.Model, h.name, h.api.Location)
+	case h.via == "OpenRouter":
+		return fmt.Sprintf("%s answers opencode's plan agent, through OpenRouter (zero-retention providers only)", h.fb.Name)
+	}
+	if clients != nil {
+		if q := awsx.BedrockQuotaCheck(ctx, clients.In(h.route.Region), h.fb.Name, h.route.QuotaCode); q.Problem != "" && !q.Warning {
+			found.add(fmt.Sprintf("the hybrid model, %s: %s", h.fb.Name, q.Problem), q.Fix)
+		}
+	}
+	return fmt.Sprintf("%s answers opencode's plan agent, through Bedrock (%s)", h.fb.Name, h.route.ProfileID)
 }
 
 func total(by map[string]int) int {

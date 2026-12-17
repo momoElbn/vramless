@@ -1,0 +1,31 @@
+opencode 2.5.1, --hybrid kimi-k3.1
+
+opencode.json:
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "vramless": {
+      "models": {
+        "dev-tiny": {
+          "limit": {
+            "context": 32768,
+            "output": 4096
+          },
+          "name": "dev-tiny (Vramless)"
+        },
+        "vramless/kimi-k3.1": {
+          "name": "kimi-k3.1 via Bedrock (Vramless)"
+        }
+      },
+      "name": "Vramless (your AWS)",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "apiKey": "{env:VRAMLESS_API_KEY}",
+        "baseURL": "http://127.0.0.1:4141/v1"
+      }
+    }
+  }
+}
+
+OPENCODE_CONFIG_CONTENT:
+{"agent":{"plan":{"model":"vramless/vramless/kimi-k3.1"}},"model":"vramless/dev-tiny"}

@@ -420,3 +420,31 @@ func countFiles(t *testing.T, dir string) int {
 	}
 	return n
 }
+
+// In hybrid mode the block lists the hybrid model next to the GPU's, with
+// its limits when it has both, and Merge replaces a block that had it.
+func TestBlockWithHybrid(t *testing.T) {
+	p := Provider{BaseURL: "http://127.0.0.1:4141/v1", Model: "vramless/qwen4-35b", DisplayName: "qwen4-35b (Vramless)",
+		Hybrid: &Model{ID: "vramless/ergo", DisplayName: "ergo via Bedrock (Vramless)", Context: 1000, Output: 100}}
+	models := p.Block()["models"].(map[string]any)
+	h, ok := models["vramless/ergo"].(map[string]any)
+	if len(models) != 2 || !ok || h["name"] != "ergo via Bedrock (Vramless)" {
+		t.Fatalf("models = %v", models)
+	}
+	if lim, ok := h["limit"].(map[string]any); !ok || lim["context"] != 1000 || lim["output"] != 100 {
+		t.Errorf("hybrid limit = %v", h["limit"])
+	}
+	if _, ok := models["vramless/qwen4-35b"].(map[string]any)["limit"]; ok {
+		t.Error("a model without limits got one")
+	}
+
+	withHybrid, _, err := Merge(nil, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Hybrid = nil
+	out, changed, err := Merge(withHybrid, p)
+	if err != nil || !changed || strings.Contains(string(out), "vramless/ergo") {
+		t.Errorf("turning hybrid off: changed %v, err %v:\n%s", changed, err, out)
+	}
+}

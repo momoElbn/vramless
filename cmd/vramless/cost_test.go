@@ -23,18 +23,21 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 // costNow is the clock of the cost tests.
 var costNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 
-// priced is a catalog with made-up round prices, not Bedrock's.
+// priced is a catalog with made-up round prices, not Bedrock's: Ergo's,
+// and Kimi K3.1's at twice them.
 func priced(in, out float64) catalogLoader {
 	return func() (*catalog.Catalog, error) {
 		fb := catalog.Fallback{Profiles: map[catalog.Geo]string{"us": "us.x"}, Prices: map[catalog.Geo]catalog.Prices{"us": {In: in, Out: out}}}
-		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": fb, "kimi-k3.1": fb}}, nil
+		kimi := catalog.Fallback{Profiles: map[catalog.Geo]string{"us": "us.k"}, Prices: map[catalog.Geo]catalog.Prices{"us": {In: 2 * in, Out: 2 * out}}}
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": fb, "kimi-k3.1": kimi}}, nil
 	}
 }
 
-// seedUsage fills ~/.vramless/usage.db of the isolated home.
+// seedUsage fills ~/.vramless/usage.db of the isolated home: on the first
+// day, a fallback request and a hybrid one (Phase 10B) among the GPU's.
 func seedUsage(t *testing.T, home string) {
 	t.Helper()
-	writeConfig(t, home, "stacks:\n  dev:\n    provider: bedrock\n") // the catalog's prices
+	writeConfig(t, home, "stacks:\n  dev:\n    provider: bedrock\n    hybrid: kimi-k3.1\n") // the catalog's prices
 	store, err := meter.OpenSQLite(filepath.Join(home, ".vramless", "usage.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +48,12 @@ func seedUsage(t *testing.T, home string) {
 		return meter.Request{TS: at, Stack: stack, Model: model, Backend: backend, PromptTokens: prompt, CompletionTokens: completion,
 			Duration: time.Second, Status: status, SessionID: session}
 	}
+	fallback := req("dev", day1, "vramless/qwen4-35b", meter.BackendBedrock, "s-one", 1_000_000, 500_000, 200)
+	fallback.FallbackReason, fallback.FrontierModel = "cold", "ergo"
+	hybrid := req("dev", day1.Add(3*time.Minute), "vramless/kimi-k3.1", meter.BackendBedrock, "s-one", 200_000, 20_000, 200)
+	hybrid.FrontierModel = "kimi-k3.1"
 	for _, r := range []meter.Request{
-		req("dev", day1, "vramless/qwen4-35b", meter.BackendBedrock, "s-one", 1_000_000, 500_000, 200), // cold: the fallback
+		fallback, hybrid,
 		req("dev", day1.Add(time.Minute), "vramless/qwen4-35b", meter.BackendGPU, "s-one", 2000, 300, 200),
 		req("dev", day1.Add(2*time.Minute), "vramless/qwen4-35b", meter.BackendNone, "s-one", 0, 0, 503),
 		req("dev", day1.Add(30*time.Hour), "vramless/qwen4-35b", meter.BackendGPU, "s-two", 5000, 700, 200),
@@ -244,13 +251,13 @@ func TestParseSince(t *testing.T) {
 func TestCostThroughOpenRouter(t *testing.T) {
 	home := isolate(t)
 	seedUsage(t, home)
-	writeConfig(t, home, "stacks:\n  dev:\n    provider: openrouter\n")
+	writeConfig(t, home, "stacks:\n  dev:\n    provider: openrouter\n    hybrid: kimi-k3.1\n")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `[{"model_id":"m/k","service_tier":null,"status":0,"pricing":{"prompt":"0.000001","completion":"0.000004"},"supported_parameters":["tools"]}]`)
 	}))
 	defer srv.Close()
 	load := func() (*catalog.Catalog, error) {
-		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": {OpenRouter: "m/k"}}}, nil
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": {OpenRouter: "m/k"}, "kimi-k3.1": {OpenRouter: "m/k"}}}, nil
 	}
 	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: srv.URL})
 	var out bytes.Buffer
@@ -260,5 +267,6 @@ func TestCostThroughOpenRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, out.String(), "Frontier: ergo on OpenRouter at $1.0000 in and $4.0000 out per 1M tokens, the median of its zero-retention providers now",
-		"$3.0000") // 1M in at $1, 0.5M out at $4
+		"$3.2800", // 1.2M in at $1, 0.52M out at $4
+		"Hybrid: 1 plan agent request(s), 200000 prompt and 20000 completion tokens, $0.2800, kimi-k3.1 on OpenRouter")
 }

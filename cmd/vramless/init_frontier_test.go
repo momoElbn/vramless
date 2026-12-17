@@ -76,7 +76,7 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 		"Open this page in a browser, authorize Vramless, and paste the code it shows:", or.srv.URL+"/auth?",
 		"code_challenge_method=S256", "ZDR endpoints only", "OpenRouter connected: key \"vramless-dev\"",
 		"The account has never bought credits", "Which frontier model answers while the GPU is off?", "1. Amazon Ergo 1.0 (ergo, the default, open weights)",
-		"Which frontier model plans in hybrid mode?", "Hybrid is saved.", "frontier models through OpenRouter")
+		"Which frontier model plans in hybrid mode?", "Hybrid: opencode's plan agent answers from kimi-k3.1 through OpenRouter", "frontier models through OpenRouter")
 	if got := h.cloud.Params[awsx.OpenRouterKeyParam("dev")]; got != testORKey {
 		t.Errorf("SSM has %q, want the new key", got)
 	}
