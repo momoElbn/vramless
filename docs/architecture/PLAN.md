@@ -430,6 +430,23 @@ These steps can't be done by an agent and some take days, so do them first:
 
 ---
 
+## Releases
+
+One tag per milestone, each only when its 🟠 live checks have passed. Nothing is tagged until then.
+
+| Release | What it adds | Phases |
+|---|---|---|
+| **v0.1** | Solo, hybrid and frontier-only modes on macOS and Linux (ca-central-1), installed with Homebrew or an archive; the vramless.com site | up to 11 |
+| **v0.2** | Windows, with a one-line install (WinGet, Scoop) | 11C |
+| **v0.3** | US regions | 11B |
+| **v0.4** | Team mode, with the team-capacity benchmark | 12, 13B (`team-capacity`) |
+| **v0.5** | Scale mode, with its benchmarks | 13A, 13B (`scale-*`) |
+| **v1.0** | The official launch: benchmarks and docs generated from result files, and a short list of clear, simple issues for what's coming and what's open to contribute | 13, 14–16, 17 |
+
+**Where v0.1 stands:** not released. The site is live, but the tag needs three things from the person: the repository `momoElbn/homebrew-tap`, a token that can write it stored as the `HOMEBREW_TAP_TOKEN` secret of this repository, and the 🟠 checks of Phase 11 that need the CLI on a second machine. Then `git tag v0.1.0 && git push origin v0.1.0` runs `release.yml`.
+
+---
+
 ## Phases
 
 ### Phase 0 — Repository skeleton and region check
@@ -1024,13 +1041,15 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] A test fails when the site's quickstart commands differ from the README's.
 - [x] The site's static checks and browser tests pass on every page (desktop and mobile Chromium, served with the production CSP: no runtime error, no CSP violation, no third-party request), and every number on the site has a `data-source` that names a committed result file.
 - [x] A test fails when a screenshot's text differs from its command's golden file.
-- [ ] `terraform validate`, tflint and checkov pass for `deploy/terraform/site/`, and a plan test shows a private bucket, the Origin Access Control, the security headers and the OIDC role limited to the `production` environment and the one bucket and distribution. (`validate`, checkov and the plan test pass here; tflint runs in CI.)
-- [ ] `site.yml` passes on a pull request without deploying, and deploys only from `main`. (Checked when the pull request's CI runs.)
+- [x] `terraform validate`, tflint and checkov pass for `deploy/terraform/site/`, and a plan test shows a private bucket, the Origin Access Control, the security headers and the OIDC role limited to the `production` environment and the one bucket and distribution. (All run in CI on every pull request.)
+- [x] `site.yml` passes on a pull request without deploying, and deploys only from `main` (PR #27: the deploy job was skipped; the push to `main` deployed).
 
 **🟠 Live checks**
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
 - [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
-- [ ] After the person buys the domain and applies `deploy/terraform/site/`, `https://vramless.com` serves the site over TLS, `www.vramless.com` answers 301 to it, every page loads, and the site workflow's smoke test passes on `main`. Lighthouse scores of at least 95 on the four categories, desktop and mobile, are committed to `bench/results/site-lighthouse-<date>.json`.
+- [x] After the person bought the domain and applied `deploy/terraform/site/` (2026-12-17, by Claude at the person's request), `https://vramless.com` serves the site over TLS with the security headers, `www.vramless.com` answers 301 to it, every page loads, a missing page answers 404, and the site workflow's smoke test passed on `main`.
+- [ ] Lighthouse scores of at least 95 on the four categories, desktop and mobile, on every page of the live site, committed to `bench/results/site-lighthouse-<date>.json`. The first run (`bench/results/site-lighthouse-2026-12-17.json`) found two accessibility issues, a contrast problem on the current page's top-bar link and a heading level skipped on two pages, both fixed in the pull request that commits it; the run is repeated on the live site once that deploys, and this box is ticked then.
+- [ ] The release: the person creates `momoElbn/homebrew-tap` and the `HOMEBREW_TAP_TOKEN` secret, then tags `v0.1.0`; `release.yml` publishes the four archives and the tap's cask.
 
 **Cost cap:** $10 of AWS spend for the cost reconciliation. The site is separate and ongoing: a Route 53 zone, and S3 and CloudFront at a low traffic cost, plus the domain's yearly price.
 
@@ -1193,7 +1212,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] Pure unit tests of the scaling decision (scale out on KV-cache use and queue, scale in only after the cool-down, never below the class's minimum), of the class choice from a context size, and of the drain (a stream running at scale-in finishes, a new one is refused).
 - [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; quotas hold across two agents sharing one DynamoDB table.
 - [ ] A plan test of `scale = true`: the ALB, the listener rule on `X-Vramless-Class` for every class, one ASG and target group per class, no NAT gateway, the ALB's security group limited to the members' addresses, tags on everything.
-- [ ] `terraform validate`, tflint and checkov pass with `scale = true`.
+- [x] `terraform validate`, tflint and checkov pass with `scale = true`.
 - [ ] The website's Scale card changes from "Coming" to what is released, and the site's checks pass.
 
 **🟠 Live check:** with two laptops, a load generator drives a class from zero to two instances and back. A 1M-context session and a short-context session land on different classes; a scale-in drops no stream; the cost report names the load balancer separately. The run is recorded in Phase 13B's `scale-*.json`.
@@ -1291,6 +1310,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
 - README with a GIF of a real session.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
+- **Issues for what's coming:** a short, clear and simple GitHub issue for each planned release (v0.2 to v0.5) and each open contribution, each with what it is, why, and how to start in a few lines, labelled `good first issue` where it is one. The roadmap on the site and in the README link to them.
 
 **Done when**
 - [ ] The docs-source CI check passes on the site.
