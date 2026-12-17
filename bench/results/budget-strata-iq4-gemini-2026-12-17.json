@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-17",
+  "stack": "dev",
+  "region": "ca-central-1",
+  "model": "qwen4-35b-budget",
+  "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF",
+  "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e",
+  "args": [
+    "CONTEXT=1048576",
+    "FAMILY=qwen4-35b-a3b",
+    "MODEL=UD-IQ4_XS",
+    "PARALLEL=1",
+    "KV=int8",
+    "VISION=off",
+    "TUNE=skip",
+    "DRAFT_VOCAB=en",
+    "DRAFTING=dflash2",
+    "STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf"
+  ],
+  "gpu_profile": "budget-gpu",
+  "vramless_version": "dev",
+  "prompt": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, in path order, then a request for a one-sentence summary",
+  "contexts": [
+    {
+      "context": 1048576,
+      "served_context": 1048576,
+      "instance_type": "gr6.4xlarge",
+      "az": "ca-central-1b",
+      "boot_s": {
+        "agent": 95.6,
+        "image": 142.6,
+        "ready": 337.7,
+        "weights": 226.6
+      },
+      "prefill": [
+        {
+          "prompt_tokens": 19880,
+          "output_tokens": 1,
+          "prompt_ms": 6252.6,
+          "predicted_ms": 15,
+          "prompt_tokens_per_s": 3179.5,
+          "predicted_tokens_per_s": 66.7,
+          "cached_tokens": 0,
+          "wall_s": 6.6
+        },
+        {
+          "prompt_tokens": 19880,
+          "output_tokens": 1,
+          "prompt_ms": 6274.2,
+          "predicted_ms": 14.9,
+          "prompt_tokens_per_s": 3168.5,
+          "predicted_tokens_per_s": 67.1,
+          "cached_tokens": 0,
+          "wall_s": 6.68
+        },
+        {
+          "prompt_tokens": 19880,
+          "output_tokens": 1,
+          "prompt_ms": 6309.4,
+          "predicted_ms": 15.1,
+          "prompt_tokens_per_s": 3150.9,
+          "predicted_tokens_per_s": 66.2,
+          "cached_tokens": 0,
+          "wall_s": 6.5
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 334.2,
+          "predicted_ms": 4988.2,
+          "prompt_tokens_per_s": 227.4,
+          "predicted_tokens_per_s": 102.6,
+          "cached_tokens": 0,
+          "draft_accepted": 265,
+          "draft_tokens": 485,
+          "wall_s": 5.41
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 335.4,
+          "predicted_ms": 5398.2,
+          "prompt_tokens_per_s": 226.6,
+          "predicted_tokens_per_s": 94.8,
+          "cached_tokens": 0,
+          "draft_accepted": 239,
+          "draft_tokens": 467,
+          "wall_s": 5.83
+        },
+        {
+          "prompt_tokens": 76,
+          "output_tokens": 512,
+          "prompt_ms": 357.7,
+          "predicted_ms": 4910.8,
+          "prompt_tokens_per_s": 212.5,
+          "predicted_tokens_per_s": 104.3,
+          "cached_tokens": 0,
+          "draft_accepted": 271,
+          "draft_tokens": 454,
+          "wall_s": 5.36
+        }
+      ],
+      "prefill_tokens_per_s": 3168.5,
+      "decode_tokens_per_s": 102.6
+    }
+  ]
+}
