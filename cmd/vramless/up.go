@@ -137,6 +137,7 @@ type deployment struct {
 	// OpenRouter or your API <name>). Unset with the fallback off.
 	frontier catalog.Fallback
 	route    catalog.Route
+	backups  []backup // the fallback's backups, through Bedrock (D22)
 	via      string
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
@@ -217,6 +218,9 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 			d.frontier, d.via = fb, "OpenRouter"
 		default:
 			if d.frontier, d.route, err = frontierRoute(d.catalog, d.stack); err != nil {
+				return d, err
+			}
+			if d.backups, err = backupRoutes(d.catalog, d.stack); err != nil {
 				return d, err
 			}
 			d.via = "Bedrock"
@@ -1167,6 +1171,7 @@ func frontierCheck(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deplo
 			q.Warning = true // the GPU still works; the fallback's requests would fail
 			showChecks(u, []awsx.Check{q})
 		}
+		backupStatement(u, d.frontier, d.backups)
 		return
 	case "OpenRouter":
 		u.Notef("Frontier model: %s (%s) through OpenRouter, only from providers that keep nothing and don't collect data.", d.frontier.Name, d.stack.Fallback)

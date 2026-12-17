@@ -109,6 +109,10 @@ type Stack struct {
 	// Provider is where the catalog's frontier models are reached. A stack
 	// written before it existed has none in the file, and keeps Bedrock.
 	Provider Provider `yaml:"provider"`
+	// Backups are the catalog's frontier models that answer, through
+	// Bedrock, when the fallback is busy (D22). None: the fallback alone,
+	// retried for a short while.
+	Backups []string `yaml:"backups,omitempty"`
 	// Hybrid is the frontier model that answers opencode's plan agent, or
 	// off (Phase 10B serves it).
 	Hybrid     string          `yaml:"hybrid"`
@@ -283,6 +287,9 @@ func (c *Config) Validate() error {
 		if s.Routing != catalog.RoutingAuto && s.Provider != ProviderBedrock && !fb && !hy && s.Fallback != FallbackOff {
 			errs = append(errs, fmt.Errorf("stack %q: routing %s: routing picks a Bedrock inference profile, and the provider is %s; remove it, or set provider: bedrock", name, s.Routing, s.Provider))
 		}
+		if len(s.Backups) > 0 && (s.Provider != ProviderBedrock || fb || s.Fallback == FallbackOff) {
+			errs = append(errs, fmt.Errorf("stack %q: backups answer through Bedrock when a catalog fallback is busy there; they need provider: bedrock and a catalog fallback, so remove them", name))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -323,6 +330,16 @@ func (s Stack) Validate() error {
 	}
 	if !nameRE.MatchString(s.Hybrid) {
 		errs = append(errs, fmt.Errorf("hybrid %q is not a frontier model's name or off", s.Hybrid))
+	}
+	seen := map[string]bool{s.Fallback: true}
+	for _, b := range s.Backups {
+		switch {
+		case !nameRE.MatchString(b) || b == FallbackOff:
+			errs = append(errs, fmt.Errorf("backups: %q is not a catalog fallback name", b))
+		case seen[b]:
+			errs = append(errs, fmt.Errorf("backups: %s is the fallback or listed twice", b))
+		}
+		seen[b] = true
 	}
 	if !slices.Contains(catalog.Routings, s.Routing) {
 		errs = append(errs, fmt.Errorf("routing %q: want auto, country or global", s.Routing))

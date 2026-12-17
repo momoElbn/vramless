@@ -16,7 +16,7 @@ import (
 
 // schemaVersion is stored in the database's user_version. A change to the
 // tables adds a migration step in migrate.
-const schemaVersion = 3
+const schemaVersion = 4
 
 // SQLite is a Store in a SQLite file. Times are stored as Unix
 // milliseconds, durations as milliseconds.
@@ -134,6 +134,10 @@ var migrations = [schemaVersion][]string{
 	{
 		`ALTER TABLE requests ADD COLUMN fallback_refused TEXT NOT NULL DEFAULT ''`,
 	},
+	// 3 to 4: the backup model that answered, for a pool (Phase 10A).
+	{
+		`ALTER TABLE requests ADD COLUMN frontier_model TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 // Record implements Store.
@@ -144,11 +148,11 @@ func (s *SQLite) Record(ctx context.Context, r Request) error {
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO requests (ts, stack, model, backend, prompt_tokens, completion_tokens,
-			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason, fallback_refused)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason, fallback_refused, frontier_model)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.TS.UnixMilli(), r.Stack, r.Model, r.Backend, r.PromptTokens, r.CompletionTokens,
 		ttft, r.Duration.Milliseconds(), r.Status, r.SessionID, r.ColdWait.Milliseconds(),
-		r.CacheReadTokens, r.CacheWriteTokens, r.FallbackReason, r.FallbackRefused)
+		r.CacheReadTokens, r.CacheWriteTokens, r.FallbackReason, r.FallbackRefused, r.FrontierModel)
 	if err != nil {
 		return fmt.Errorf("meter: record request: %w", err)
 	}
@@ -161,7 +165,7 @@ func (s *SQLite) Requests(ctx context.Context, f Filter) ([]Request, error) {
 	//nolint:gosec // G202: where is built from fixed conditions with ? placeholders, never from input
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT ts, stack, model, backend, prompt_tokens, completion_tokens,
-			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason, fallback_refused
+			ttft_ms, duration_ms, status, session_id, cold_wait_ms, cache_read_tokens, cache_write_tokens, fallback_reason, fallback_refused, frontier_model
 		 FROM requests`+where+` ORDER BY ts, rowid`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("meter: query requests: %w", err)
@@ -175,7 +179,7 @@ func (s *SQLite) Requests(ctx context.Context, f Filter) ([]Request, error) {
 			ttft          sql.NullInt64
 		)
 		if err := rows.Scan(&ts, &r.Stack, &r.Model, &r.Backend, &r.PromptTokens, &r.CompletionTokens,
-			&ttft, &dur, &r.Status, &r.SessionID, &cold, &r.CacheReadTokens, &r.CacheWriteTokens, &r.FallbackReason, &r.FallbackRefused); err != nil {
+			&ttft, &dur, &r.Status, &r.SessionID, &cold, &r.CacheReadTokens, &r.CacheWriteTokens, &r.FallbackReason, &r.FallbackRefused, &r.FrontierModel); err != nil {
 			return nil, fmt.Errorf("meter: read request: %w", err)
 		}
 		r.TS = time.UnixMilli(ts).UTC()

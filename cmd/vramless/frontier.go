@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/backend/pool"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -37,6 +38,67 @@ func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, 
 	return fb, route, err
 }
 
+// backup is one of a stack's backups and the route its routing picks.
+type backup struct {
+	Name     string
+	Fallback catalog.Fallback
+	Route    catalog.Route
+}
+
+// backupRoutes returns the stack's backups (D22) and their routes. A backup
+// the catalog doesn't have, or that its routing can't reach, is refused.
+func backupRoutes(cat *catalog.Catalog, stack config.Stack) ([]backup, error) {
+	var out []backup
+	for _, name := range stack.Backups {
+		s := stack
+		s.Fallback = name
+		fb, route, err := frontierRoute(cat, s)
+		if err != nil {
+			return nil, fmt.Errorf("backups: %w; remove it from backups, or run `vramless init` to choose them again", err)
+		}
+		out = append(out, backup{Name: name, Fallback: fb, Route: route})
+	}
+	return out, nil
+}
+
+// defaultBackups are the catalog's backups that the stack's routing
+// reaches, for a new Bedrock stack.
+func defaultBackups(cat *catalog.Catalog, stack config.Stack) []string {
+	var out []string
+	for _, name := range cat.Backups() {
+		if name == stack.Fallback {
+			continue
+		}
+		if _, err := cat.Fallbacks[name].Route(stack.Region, stack.Routing); err == nil {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// where says where a route's requests are processed when that is known
+// without AWS: the one Region of a model called on demand.
+func where(r catalog.Route) string {
+	if r.Region != "" {
+		return r.Region + " only"
+	}
+	return "the Regions of " + r.ProfileID
+}
+
+// backupStatement names the fallback's backups and where they run, or says
+// that a busy fallback is retried for a short while.
+func backupStatement(u *ui.UI, fb catalog.Fallback, bs []backup) {
+	if len(bs) == 0 {
+		u.Notef("When %s is busy, the gateway retries it for up to %s, then the request waits for the GPU.", fb.Name, pool.DefaultMaxWait)
+		return
+	}
+	var names []string
+	for _, b := range bs {
+		names = append(names, fmt.Sprintf("%s (%s, processed in %s)", b.Fallback.Name, b.Name, where(b.Route)))
+	}
+	u.Notef("When %s is busy, the next request goes to %s. Same terms: Bedrock in this account, no training, nothing shared with the makers. `backups: []` in the config turns them off.", fb.Name, strings.Join(names, ", then "))
+}
+
 // frontierStatement says where the frontier model's requests go and what
 // Bedrock does with them (VRAMLESS.md §6): the Regions its profile may
 // process them in, no training and no sharing with the model's maker, how
@@ -45,6 +107,8 @@ func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, 
 func frontierStatement(ctx context.Context, u *ui.UI, c *awsx.Clients, name string, fb catalog.Fallback, route catalog.Route) {
 	regions := "the Regions of " + route.ProfileID
 	switch rs, anywhere, err := awsx.ProfileRegions(ctx, c, route.ProfileID); {
+	case route.Region != "":
+		regions = route.Region + " only (called on demand, without an inference profile)"
 	case err != nil:
 	case anywhere:
 		regions = "any AWS Region Bedrock serves it in, worldwide (a global profile)"

@@ -219,11 +219,18 @@ type Fallback struct {
 	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
 	Endpoint       Endpoint  `yaml:"endpoint,omitempty"`
 	Retention      Retention `yaml:"retention,omitempty"`
+	// Backup marks a model that a new Bedrock stack gets as a backup of its
+	// fallback (D22).
+	Backup bool `yaml:"backup,omitempty"`
 	// Profiles are the system-defined inference profile IDs by Geo.
 	Profiles map[Geo]string `yaml:"profiles,omitempty"`
+	// OnDemand are the Regions, by Geo, where the model is called by its ID
+	// without an inference profile: it runs in that Region only. A Geo has a
+	// profile or a Region, not both.
+	OnDemand map[Geo]string `yaml:"on_demand,omitempty"`
 	// Quotas are the Service Quotas codes of the model's tokens-per-minute
-	// quotas in Bedrock: QuotaGeo for its ca and us profiles, QuotaGlobal
-	// for its global one.
+	// quotas in Bedrock: QuotaGeo for its ca and us profiles or its
+	// on-demand calls, QuotaGlobal for its global profile.
 	Quotas map[string]string `yaml:"quotas,omitempty"`
 	// Context and MaxOutput are the model card's limits, in tokens.
 	// MaxOutput is zero when the card states none.
@@ -269,8 +276,13 @@ const (
 
 // Route is the inference profile a stack's routing picked.
 type Route struct {
-	Geo       Geo
+	Geo Geo
+	// ProfileID is the inference profile, or the model ID when the model is
+	// called on demand.
 	ProfileID string
+	// Region is set when the model is called on demand: the one Region it
+	// runs in, which may not be the stack's.
+	Region    string
 	Prices    Prices // zero when the catalog has none for this profile
 	QuotaCode string // the tokens-per-minute quota it counts against; "" when not known
 }
@@ -307,6 +319,9 @@ func (f Fallback) Route(region string, r Routing) (Route, error) {
 			}
 			return Route{Geo: g, ProfileID: id, Prices: f.Prices[g], QuotaCode: quota}, nil
 		}
+		if region := f.OnDemand[g]; region != "" {
+			return Route{Geo: g, ProfileID: f.BedrockModelID, Region: region, Prices: f.Prices[g], QuotaCode: f.Quotas[QuotaGeo]}, nil
+		}
 	}
 	return Route{}, fmt.Errorf("%s: routing %s from %s: %w", f.Name, r, region, ErrNoRoute)
 }
@@ -322,6 +337,17 @@ func (c *Catalog) DefaultFallback() string {
 	return ""
 }
 
+// Backups returns, sorted, the names of the fallbacks marked backup.
+func (c *Catalog) Backups() []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if c.Fallbacks[name].Backup {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // OnOpenRouter returns, sorted, the names of the fallbacks offered through
 // OpenRouter.
 func (c *Catalog) OnOpenRouter() []string {
@@ -335,11 +361,11 @@ func (c *Catalog) OnOpenRouter() []string {
 }
 
 // HasProfile returns, sorted, the names of the fallbacks with a profile for
-// g.
+// g, or an on-demand Region in it.
 func (c *Catalog) HasProfile(g Geo) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
-		if c.Fallbacks[name].Profiles[g] != "" {
+		if f := c.Fallbacks[name]; f.Profiles[g] != "" || f.OnDemand[g] != "" {
 			names = append(names, name)
 		}
 	}

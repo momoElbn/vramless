@@ -29,7 +29,8 @@ func TestRecordAndReadRequests(t *testing.T) {
 		{TS: t0, Stack: "dev", Model: "m", Backend: BackendGPU, PromptTokens: 100, CompletionTokens: 20,
 			TTFT: 150 * time.Millisecond, Duration: 2 * time.Second, Status: 200, SessionID: "s-1", ColdWait: 3 * time.Second},
 		{TS: t0.Add(30 * time.Second), Stack: "dev", Model: "m", Backend: BackendBedrock, PromptTokens: 9000, CompletionTokens: 40,
-			CacheReadTokens: 8000, CacheWriteTokens: 500, Duration: time.Second, Status: 200, SessionID: "s-1", FallbackReason: "cold"},
+			CacheReadTokens: 8000, CacheWriteTokens: 500, Duration: time.Second, Status: 200, SessionID: "s-1", FallbackReason: "cold",
+			FrontierModel: "glm-5"},
 		// OpenRouter refused this one: the GPU answered it.
 		{TS: t0.Add(45 * time.Second), Stack: "dev", Model: "m", Backend: BackendGPU, Duration: time.Second, Status: 200,
 			SessionID: "s-1", FallbackRefused: "credits"},
@@ -208,10 +209,11 @@ func TestMigrateFromSchema1(t *testing.T) {
 		t.Fatalf("after migrating: %+v, %v", got, err)
 	}
 	if err := s.Record(t.Context(), Request{TS: t0, Stack: "dev", Backend: BackendOpenRouter, PromptTokens: 5, CacheReadTokens: 3,
-		Status: 200, FallbackRefused: "busy"}); err != nil {
+		Status: 200, FallbackRefused: "busy", FrontierModel: "kimi-k3.1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Requests(t.Context(), Filter{}); len(got) != 2 || got[0].FallbackRefused != "" || got[1].FallbackRefused != "busy" {
+	if got, _ := s.Requests(t.Context(), Filter{}); len(got) != 2 || got[0].FallbackRefused != "" || got[1].FallbackRefused != "busy" ||
+		got[0].FrontierModel != "" || got[1].FrontierModel != "kimi-k3.1" {
 		t.Fatalf("after recording: %+v", got)
 	}
 }

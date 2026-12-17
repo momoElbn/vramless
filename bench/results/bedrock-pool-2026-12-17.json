@@ -1,0 +1,785 @@
+{
+  "date": "2026-12-17",
+  "what": "Which Bedrock models can back up Kimi K3.1 when its limit runs out, and does a pool of them keep a coding agent going? Replayed agent sessions (bench/agentic) through Vramless's own Bedrock adapter.",
+  "region": "ca-central-1 (the stack's Region); the backups are called on demand in us-east-1, the only way this account reaches them",
+  "account": "the same account as bedrock-agentic-2026-12-16.json (id left out): opened 2026-12, no Bedrock support case, no quota increase",
+  "method": {
+    "tool": "go run ./bench/agentic (pool entries model@profile@region)",
+    "task": "as in bedrock-agentic-2026-12-16.json: find and fix a bug in a made-up Go project with five tools, then run the tests",
+    "request": "streamed chat completion, a system prompt padded to about 12,000 tokens, the whole conversation each turn, max_tokens 4096",
+    "throttling": "the SDK's retries off; a 429 is retried after 2, 4, 8, 16, then 30 s, until 120 s of backoff (60 s in the Kimi K3.1 saturation run), then the session gives up. In the pool a 429 moves the request to the next model at once, and it backs off only once every model has refused",
+    "sessions": "two per model, 15 s apart, between 00:17 and 00:28 UTC; then Kimi K3.1 and the pool with three sessions at once, 00:29 to 00:33 UTC"
+  },
+  "runs": [
+    {
+      "what": "GLM 5, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "zai.glm-5",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:17:09Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 21.48,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 56582,
+          "output_tokens": 192,
+          "ttfb_s": [
+            1.64,
+            0.89,
+            1.59,
+            5.71,
+            1.16,
+            1.04
+          ]
+        },
+        {
+          "start": "2026-12-17T00:17:46Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 21.7,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 47761,
+          "output_tokens": 280,
+          "ttfb_s": [
+            0.81,
+            1.07,
+            11.25,
+            0.96,
+            0.98
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K2.5, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "moonshotai.kimi-k2.5",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:18:22Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 14.58,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 64151,
+          "output_tokens": 272,
+          "ttfb_s": [
+            1.55,
+            0.95,
+            1.05,
+            1.05,
+            1.21,
+            0.56,
+            1.26
+          ]
+        },
+        {
+          "start": "2026-12-17T00:18:52Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 13.03,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 64121,
+          "output_tokens": 251,
+          "ttfb_s": [
+            0.74,
+            0.75,
+            0.77,
+            0.84,
+            1.32,
+            0.75,
+            0.83
+          ]
+        }
+      ]
+    },
+    {
+      "what": "DeepSeek V3.2, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "deepseek.v3.2",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:19:20Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 38.27,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 68985,
+          "output_tokens": 797,
+          "ttfb_s": [
+            1.82,
+            1.48,
+            4.22,
+            1.18,
+            1.98,
+            1.47,
+            1.02
+          ]
+        },
+        {
+          "start": "2026-12-17T00:20:13Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 10,
+          "wall_s": 52.17,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 98599,
+          "output_tokens": 987,
+          "ttfb_s": [
+            1.03,
+            1.16,
+            0.63,
+            2.79,
+            7.74,
+            1.01,
+            0.61,
+            1.47,
+            0.63,
+            0.63
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Devstral 2 123B, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "mistral.devstral-2-123b",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:21:21Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 13.7,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 55663,
+          "output_tokens": 144,
+          "ttfb_s": [
+            2.24,
+            1.08,
+            1.23,
+            1.31,
+            1.29,
+            0.45
+          ]
+        },
+        {
+          "start": "2026-12-17T00:21:50Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 9,
+          "wall_s": 18.38,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 84974,
+          "output_tokens": 463,
+          "ttfb_s": [
+            0.6,
+            0.41,
+            1.08,
+            0.57,
+            0.55,
+            0.54,
+            0.56,
+            0.53,
+            0.52
+          ]
+        }
+      ]
+    },
+    {
+      "what": "MiniMax M2.5, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "minimax.minimax-m2.5",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:22:23Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 17.25,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 65693,
+          "output_tokens": 616,
+          "ttfb_s": [
+            2.02,
+            0.85,
+            1.13,
+            0.79,
+            0.75,
+            0.74,
+            0.55
+          ]
+        },
+        {
+          "start": "2026-12-17T00:22:55Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 52.87,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 66137,
+          "output_tokens": 860,
+          "ttfb_s": [
+            0.66,
+            7.98,
+            27.89,
+            0.76,
+            0.77,
+            0.51,
+            0.58
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Qwen3 Coder Next, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "qwen.qwen3-coder-next",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:24:03Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 11,
+          "wall_s": 26.91,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 107452,
+          "output_tokens": 423,
+          "ttfb_s": [
+            1.33,
+            1.45,
+            0.64,
+            1.19,
+            1.45,
+            0.63,
+            0.84,
+            0.83,
+            0.57,
+            1.1,
+            5.76
+          ]
+        },
+        {
+          "start": "2026-12-17T00:24:45Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 10,
+          "wall_s": 24.82,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 97701,
+          "output_tokens": 487,
+          "ttfb_s": [
+            0.96,
+            0.64,
+            0.7,
+            0.84,
+            1.46,
+            0.85,
+            1.97,
+            0.62,
+            1.91,
+            0.56
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Mistral Large 3, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "mistral.mistral-large-3-675b-instruct",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:25:25Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 10.33,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 55612,
+          "output_tokens": 327,
+          "ttfb_s": [
+            1.42,
+            0.63,
+            0.6,
+            0.76,
+            0.62,
+            0.64
+          ]
+        },
+        {
+          "start": "2026-12-17T00:25:51Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 11.52,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 65026,
+          "output_tokens": 389,
+          "ttfb_s": [
+            0.68,
+            0.66,
+            0.69,
+            0.74,
+            0.75,
+            0.54,
+            0.78
+          ]
+        }
+      ]
+    },
+    {
+      "what": "gpt-oss-120b, on demand in us-east-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "openai.gpt-oss-120b-1:0",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:26:17Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 9,
+          "wall_s": 16.17,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 82657,
+          "output_tokens": 461,
+          "ttfb_s": [
+            1.24,
+            0.52,
+            0.63,
+            0.53,
+            0.51,
+            0.62,
+            0.64,
+            0.62,
+            1.67
+          ]
+        },
+        {
+          "start": "2026-12-17T00:26:48Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 10,
+          "wall_s": 16.25,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 92110,
+          "output_tokens": 553,
+          "ttfb_s": [
+            0.42,
+            0.68,
+            0.63,
+            0.52,
+            0.6,
+            0.61,
+            0.62,
+            0.65,
+            0.64,
+            0.63
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Amazon Ergo 1.0, global profile from ca-central-1",
+      "max_tokens": 4096,
+      "parallel": 1,
+      "profile": "global.amazon.ergo-1.0",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:27:20Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 19.96,
+          "throttles": 1,
+          "backoff_s": 2,
+          "input_tokens": 57511,
+          "output_tokens": 477,
+          "ttfb_s": [
+            3.79,
+            1.61,
+            1.87,
+            1.69,
+            1.71,
+            1.97
+          ]
+        },
+        {
+          "start": "2026-12-17T00:27:55Z",
+          "ended": "turn_limit",
+          "solved": false,
+          "turns": 12,
+          "wall_s": 41.29,
+          "throttles": 3,
+          "backoff_s": 6,
+          "input_tokens": 113350,
+          "output_tokens": 1174,
+          "ttfb_s": [
+            1.49,
+            1.35,
+            1.32,
+            1.67,
+            1.4,
+            1.35,
+            3,
+            2.62,
+            3.11,
+            1.43,
+            1.64,
+            3.1
+          ]
+        }
+      ]
+    },
+    {
+      "what": "Kimi K3.1 alone, us profile from ca-central-1, three sessions at once",
+      "max_tokens": 4096,
+      "parallel": 3,
+      "profile": "us.moonshotai.kimi-k3.1",
+      "sessions": [
+        {
+          "start": "2026-12-17T00:29:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 14.36,
+          "throttles": 1,
+          "backoff_s": 2,
+          "input_tokens": 48301,
+          "output_tokens": 582,
+          "ttfb_s": [
+            2.62,
+            1.15,
+            1.44,
+            1.03,
+            0.97
+          ]
+        },
+        {
+          "start": "2026-12-17T00:29:35Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 5,
+          "wall_s": 40.61,
+          "throttles": 4,
+          "backoff_s": 30,
+          "input_tokens": 48484,
+          "output_tokens": 588,
+          "ttfb_s": [
+            1.2,
+            1.19,
+            0.97,
+            1.05,
+            1.14
+          ]
+        },
+        {
+          "start": "2026-12-17T00:29:06Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 5,
+          "wall_s": 83.89,
+          "throttles": 10,
+          "backoff_s": 72,
+          "input_tokens": 37330,
+          "output_tokens": 509,
+          "ttfb_s": [
+            2.53,
+            1.23,
+            1.26,
+            1.19
+          ]
+        },
+        {
+          "start": "2026-12-17T00:29:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 87.23,
+          "throttles": 9,
+          "backoff_s": 72,
+          "input_tokens": 57625,
+          "output_tokens": 599,
+          "ttfb_s": [
+            1.33,
+            1.18,
+            1.24,
+            1.11,
+            1.03,
+            0.96
+          ]
+        },
+        {
+          "start": "2026-12-17T00:30:48Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 4,
+          "wall_s": 75.89,
+          "throttles": 9,
+          "backoff_s": 68,
+          "input_tokens": 27632,
+          "output_tokens": 393,
+          "ttfb_s": [
+            1.18,
+            1.23,
+            1.32
+          ]
+        },
+        {
+          "start": "2026-12-17T00:30:45Z",
+          "ended": "gave_up",
+          "solved": false,
+          "turns": 3,
+          "wall_s": 81.37,
+          "throttles": 10,
+          "backoff_s": 76,
+          "input_tokens": 18076,
+          "output_tokens": 280,
+          "ttfb_s": [
+            1.23,
+            1.15
+          ]
+        }
+      ]
+    },
+    {
+      "what": "a pool right after (Kimi K3.1 us profile, then GLM 5, Kimi K2.5 and DeepSeek V3.2 on demand in us-east-1), three sessions at once",
+      "max_tokens": 4096,
+      "parallel": 3,
+      "pool": [
+        "kimi-k3.1@us.moonshotai.kimi-k3.1",
+        "zai.glm-5@zai.glm-5@us-east-1",
+        "moonshotai.kimi-k2.5@moonshotai.kimi-k2.5@us-east-1",
+        "deepseek.v3.2@deepseek.v3.2@us-east-1"
+      ],
+      "sessions": [
+        {
+          "start": "2026-12-17T00:32:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 14.67,
+          "throttles": 1,
+          "backoff_s": 0,
+          "input_tokens": 56690,
+          "output_tokens": 183,
+          "ttfb_s": [
+            2.05,
+            0.75,
+            1.07,
+            1.15,
+            1,
+            1.33
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:32:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 15.74,
+          "throttles": 1,
+          "backoff_s": 0,
+          "input_tokens": 56548,
+          "output_tokens": 174,
+          "ttfb_s": [
+            2.1,
+            2.74,
+            0.95,
+            1.19,
+            0.99,
+            1.05
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:32:06Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 8,
+          "wall_s": 26.68,
+          "throttles": 1,
+          "backoff_s": 0,
+          "input_tokens": 75078,
+          "output_tokens": 230,
+          "ttfb_s": [
+            7.64,
+            1.26,
+            2.53,
+            1.18,
+            1.25,
+            0.84,
+            1.23,
+            1.39
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:32:37Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 6,
+          "wall_s": 15.1,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 56277,
+          "output_tokens": 204,
+          "ttfb_s": [
+            0.61,
+            1.01,
+            1.79,
+            4.19,
+            0.98,
+            0.97
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:32:48Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 14.93,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 65884,
+          "output_tokens": 224,
+          "ttfb_s": [
+            1.3,
+            1.01,
+            0.64,
+            1.11,
+            1.12,
+            1.93,
+            0.78
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        },
+        {
+          "start": "2026-12-17T00:32:36Z",
+          "ended": "done",
+          "solved": true,
+          "turns": 7,
+          "wall_s": 37.95,
+          "throttles": 0,
+          "backoff_s": 0,
+          "input_tokens": 65768,
+          "output_tokens": 220,
+          "ttfb_s": [
+            1.12,
+            0.86,
+            1.99,
+            1.96,
+            1.41,
+            0.84,
+            1.1
+          ],
+          "answered_by": [
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5",
+            "zai.glm-5"
+          ]
+        }
+      ]
+    }
+  ],
+  "quotas_us_east_1": {
+    "what": "the account's default quotas in us-east-1, read with Service Quotas on 2026-12-17, during the runs",
+    "Kimi K2.5 on-demand tokens per minute (L-B8D04761)": 100000000,
+    "Kimi K2.5 on-demand requests per minute (L-C1711F26)": 1000,
+    "GLM 5 on-demand tokens per minute (L-99316427)": 100000000,
+    "GLM 5 on-demand requests per minute (L-7BF266A9)": 1000,
+    "Kimi K3.1 cross-region tokens per minute (L-B37A8021)": 1000000
+  },
+  "coding_scores": {
+    "source": "Epoch AI, SWE-bench Verified (benchmark_data.zip, swe_bench_verified.csv, read 2026-12-16, CC BY 4.0), percent of tasks solved",
+    "models": {
+      "kimi-k2.5": 73.8,
+      "glm-5": 72.1
+    },
+    "note": "Epoch's MirrorCode, which the Models box shows, hasn't scored either model; none of the other models run here is in Epoch's SWE-bench Verified table"
+  },
+  "model_cards": {
+    "kimi-k2.5": "context 256K, max output 16K; in-Region only (no inference profile); Legacy since 2026-10-25, end of life 2027-04-25",
+    "glm-5": "context 200K, max output 128K; in-Region only (no inference profile); Legacy since 2026-10-25, end of life 2027-04-25"
+  },
+  "findings": [
+    "Every model called on demand in us-east-1 fixed the bug in both of its sessions, with no 429: GLM 5, Kimi K2.5, DeepSeek V3.2, Devstral 2, MiniMax M2.5, Qwen3 Coder Next, Mistral Large 3 and gpt-oss-120b.",
+    "Amazon Ergo 1.0 through its global profile was throttled (4 throttles in two sessions) and ran out of turns in one of them without the fix.",
+    "Kimi K3.1 alone, three sessions at once: 3 of 6 sessions gave up (still throttled after 60 s of backoff), and the three that finished lost up to 72 s to backoff.",
+    "The pool, started right after while Kimi K3.1 was still throttled: 6 of 6 sessions fixed the bug, none waited; each request Kimi K3.1 refused went to GLM 5 at once.",
+    "These on-demand models have their own quotas, far above Kimi K3.1's cross-region one on this account, and weren't throttled together with it."
+  ],
+  "conclusion": "Models stronger than Nova 2 Lite exist on Bedrock for this account, but not in Canada and not through a global profile: they are called on demand in us-east-1. Kimi K2.5 and GLM 5, the two with a published coding score, become the catalog's backups (VRAMLESS.md, D22): a new Bedrock stack lists them, the gateway's pool moves a request Kimi K3.1 refuses to them at once, and it retries for at most 30 s once all of them refuse. Their requests are processed in us-east-1, which up says; routing: country leaves them out. Both reach end of life on Bedrock on 2027-04-25."
+}

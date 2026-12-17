@@ -76,6 +76,10 @@ type Request struct {
 	// or 429), so that the GPU answered it after all: credits, key_limit,
 	// busy, new_account, rate_limited or payment. Empty otherwise.
 	FallbackRefused string
+	// FrontierModel is the catalog name of the frontier model that answered:
+	// the stack's fallback or one of its backups, such as glm-5. Empty when
+	// the GPU answered, and in rows from before schema 4.
+	FrontierModel string
 }
 
 // Uptime is one stretch of time an instance ran. The gateway writes them, and

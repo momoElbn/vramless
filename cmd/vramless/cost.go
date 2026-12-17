@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
@@ -174,9 +175,22 @@ func fallbackPrices(ctx context.Context, load catalogLoader, cfg *config.Config,
 	if err != nil {
 		return meter.Prices{Fallback: name}, nil //nolint:nilerr // no route, no prices: the report says the cost is unknown
 	}
+	prices := bedrockPrices(name, route)
+	if bs, err := backupRoutes(c, stack); err == nil {
+		for _, b := range bs {
+			if prices.Backups == nil {
+				prices.Backups = map[string]meter.Prices{}
+			}
+			prices.Backups[b.Name] = bedrockPrices(b.Name, b.Route)
+		}
+	}
+	return prices, nil
+}
+
+func bedrockPrices(name string, route catalog.Route) meter.Prices {
 	p := route.Prices
 	return meter.Prices{Fallback: name, Profile: route.ProfileID, InPer1M: p.In, OutPer1M: p.Out,
-		CacheReadPer1M: p.CacheRead, CacheWritePer1M: p.CacheWrite}, nil
+		CacheReadPer1M: p.CacheRead, CacheWritePer1M: p.CacheWrite}
 }
 
 func writeCost(w io.Writer, rep meter.Report) error {

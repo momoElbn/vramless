@@ -298,6 +298,11 @@ stacks:
 		{"no model", `apis: { a: { base_url: "https://api.example.com/v1", location: x } }`, "model is missing"},
 		{"no location", `apis: { a: { base_url: "https://api.example.com/v1", model: m } }`, "location is missing"},
 		{"off", `apis: { "off": { base_url: "https://api.example.com/v1", model: m, location: x } }`, "not off"},
+		{"backups through openrouter", "stacks: { dev: { provider: openrouter, backups: [glm-5] } }", "backups answer through Bedrock"},
+		{"backups without a fallback", "stacks: { dev: { fallback: \"off\", cold_policy: wait, backups: [glm-5] } }", "backups answer through Bedrock"},
+		{"backup twice", "stacks: { dev: { backups: [glm-5, glm-5] } }", "listed twice"},
+		{"backup is the fallback", "stacks: { dev: { backups: [kimi-k3.1] } }", "is the fallback"},
+		{"backup off", "stacks: { dev: { backups: [\"off\"] } }", "not a catalog fallback name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.yaml))
@@ -305,6 +310,17 @@ stacks:
 				t.Errorf("Parse = %v, want an error with %q", err, tc.want)
 			}
 		})
+	}
+	// Backups round-trip, and a stack without them has none.
+	c, err = Parse([]byte("stacks: { dev: { backups: [kimi-k2.5, glm-5] }, prod: {} }"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Stacks["dev"].Backups; len(got) != 2 || got[0] != "kimi-k2.5" || got[1] != "glm-5" {
+		t.Errorf("dev backups = %v", got)
+	}
+	if got := c.Stacks["prod"].Backups; got != nil {
+		t.Errorf("prod backups = %v, want none", got)
 	}
 	// routing: country is fine with Bedrock.
 	if _, err := Parse([]byte("stacks: { dev: { provider: bedrock, routing: country } }")); err != nil {

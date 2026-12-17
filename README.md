@@ -29,14 +29,16 @@ Then it asks where frontier models run:
 
 | | Amazon Bedrock (recommended) | OpenRouter | Your own API |
 |---|---|---|---|
-| **What you need** | The AWS account Vramless already uses. The default model is Kimi K3.1 | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
+| **What you need** | The AWS account Vramless already uses. The default model is Kimi K3.1, with Kimi K2.5 and GLM 5 as backups | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
 | **Setup** | `init` checks the quota and, if you agree, makes one billed one-token call | `init` opens your browser: sign in, click *Authorize*. No key to copy. | `init` asks for the URL, the model, where it runs requests, and the key (not shown as you type) |
-| **Limits** | A new account's limit covers a developer's cold start but runs out under steady use, until AWS raises it ([what one new account got](bench/results/bedrock-agentic-2026-12-16.json)) | OpenRouter's, for each model; new accounts are limited for their first days | Your provider's |
+| **Limits** | A new account's limit on Kimi K3.1 runs out under steady use; the backups have their own and take over at once ([Kimi K3.1 alone](bench/results/bedrock-agentic-2026-12-16.json), [with backups](bench/results/bedrock-pool-2026-12-17.json)) | OpenRouter's, for each model; new accounts are limited for their first days | Your provider's |
 | **Who bills you** | AWS, on the same bill | OpenRouter, from prepaid credits: a second bill next to AWS | Your provider |
-| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; `routing: country` keeps them in the stack's country | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
+| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; the backups run in us-east-1 only; `routing: country` keeps requests in the stack's country (and leaves the backups out) | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
 | **Spending limits** | AWS Budgets | You can set a cap for the Vramless key on the authorize page (or prefill one: `init --spending-cap <USD>`) | Your provider's |
 
-Bedrock suits one developer's fallback. For a team, or hybrid mode all day, use OpenRouter or your own API, or ask AWS to raise the account's Bedrock limits.
+**Backups (Bedrock).** When Kimi K3.1 refuses a request (its limit, or throttling), the gateway sends it at once to the next model in the stack's `backups`, Kimi K2.5 then GLM 5, and stays on the one that answered for a minute. Only when all of them refuse does it wait, at most 30 s, before the request waits for the GPU. `init --backups off` turns them off; `init --backups <models>` names others from `vramless models`, where backups are marked. Both are on Bedrock's Legacy list, with end of life on 2027-04-25.
+
+Bedrock with its backups suits a developer's fallback. For a team, or hybrid mode all day, OpenRouter, your own API, or higher Bedrock limits from AWS may suit better.
 
 The keys are stored only in SSM in your AWS account (`/vramless/<stack>/openrouter-key`, `/vramless/<stack>/api/<name>/key`), never in a file, a log or opencode's config. `vramless down --remove` deletes them; an OpenRouter key also has to be revoked at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
 
@@ -50,7 +52,7 @@ Choose a model with `vramless models`. Its Frontier box shows, for each model:
 
 `--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](bench/results/).
 
-When the frontier provider refuses a request (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
+When the frontier provider still refuses a request after the backups and the short retry (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
 
 ```sh
 bin/vramless init                         # the questions; Bedrock is the default

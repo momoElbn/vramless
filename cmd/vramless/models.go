@@ -135,9 +135,13 @@ type frontierRow struct {
 	// zero-retention providers serve it with tool calls (OpenRouter only).
 	OpenRouter string `json:"openrouter_id,omitempty"`
 	Endpoints  int    `json:"zdr_endpoints,omitempty"`
-	// Profile is the inference profile the stack's routing picks; empty
-	// when it can't reach the model.
-	Profile   string  `json:"profile"`
+	// Profile is the inference profile the stack's routing picks, or the
+	// model ID of a model called on demand; empty when it can't reach the
+	// model.
+	Profile string `json:"profile"`
+	// OnDemand is the one Region a model called on demand runs in.
+	OnDemand  string  `json:"on_demand_region,omitempty"`
+	Backup    bool    `json:"backup,omitempty"`
 	InPer1M   float64 `json:"price_in_per_1m"`
 	OutPer1M  float64 `json:"price_out_per_1m"`
 	PriceDate string  `json:"price_date"`
@@ -256,8 +260,14 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 			continue
 		}
 		row.Profile, row.InPer1M, row.OutPer1M, row.QuotaCode = route.ProfileID, route.Prices.In, route.Prices.Out, route.QuotaCode
+		row.Backup = fb.Backup
+		if route.Region != "" {
+			// It runs in that Region only. Its quota is read there, and
+			// isn't shown.
+			row.OnDemand, row.Regions, row.QuotaCode = route.Region, []string{route.Region}, ""
+		}
 		v.Frontier[i] = row
-		if v.AWS {
+		if v.AWS && route.Region == "" {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -374,7 +384,9 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		for _, r := range v.Frontier {
 			mark, weights, price := row(r)
 			via, where, quota := "-", "", ""
-			if r.Profile != "" {
+			if r.OnDemand != "" {
+				via, where = "on demand", r.OnDemand+" only"
+			} else if r.Profile != "" {
 				via = strings.SplitN(r.Profile, ".", 2)[0]
 				where = countries(r.Regions, r.AnyRegion, v.AWS)
 			} else {
@@ -383,10 +395,14 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			if r.QuotaZero != nil && *r.QuotaZero {
 				quota = "needs a quota increase"
 			}
+			if r.Backup {
+				quota = strings.TrimPrefix(quota+", a backup", ", ")
+			}
 			fmt.Fprintf(tab, "%s %s (%s)\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", mark, r.Title, r.Name, weights, codingBar(r.Coding, utf8), aa(r), costMark(r.Cost, utf8), price, via, where, quota)
 		}
 	})
 	lines = append(lines, "", "* the default. "+codingNote(v.Coding), scoresNote(v.Scores), costNote(v.CostBasis))
+	lines = append(lines, "A backup answers when the fallback is busy, if the stack lists it under backups (vramless init --backups).")
 	lines = append(lines, fmt.Sprintf("Prices: Bedrock's Standard tier through the stack's routing (%s), read %s.", routing, newestPriceDate(cat)))
 	lines = append(lines, "Bedrock doesn't use the requests to train any model or share them with the model's maker.")
 	if !v.AWS {

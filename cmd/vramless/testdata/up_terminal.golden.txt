@@ -12,6 +12,7 @@
   Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in ca-central-1, us-east-1, us-east-2 or us-west-2.
   Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
   Bedrock data retention in ca-central-1: inherit (each model's own default; for most, abuse detection may keep flagged requests).
+  When Kimi K3.1 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
 
   ╭─ Estimated cost ───────────────────────────────────────────────────────────────────────────╮
   │                                                                                            │

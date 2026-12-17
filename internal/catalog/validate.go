@@ -201,8 +201,8 @@ func (f Fallback) validate(name string) []error {
 		if f.OpenRouter == "" {
 			add("give openrouter, bedrock_model_id, or both")
 		}
-		if len(f.Profiles) > 0 || len(f.Quotas) > 0 || len(f.Prices) > 0 || f.Endpoint != "" {
-			add("profiles, quotas, prices and endpoint are Bedrock's: they need bedrock_model_id")
+		if len(f.Profiles) > 0 || len(f.OnDemand) > 0 || len(f.Quotas) > 0 || len(f.Prices) > 0 || f.Endpoint != "" || f.Backup {
+			add("profiles, on_demand, quotas, prices, endpoint and backup are Bedrock's: they need bedrock_model_id")
 		}
 	} else {
 		errs = append(errs, f.validateBedrock(name)...)
@@ -226,8 +226,19 @@ func (f Fallback) validateBedrock(name string) []error {
 	if !strings.Contains(f.BedrockModelID, ".") {
 		add("bedrock_model_id %q: want <maker>.<model>", f.BedrockModelID)
 	}
-	if len(f.Profiles) == 0 {
-		add("profiles: give at least one of ca, us or global")
+	if len(f.Profiles) == 0 && len(f.OnDemand) == 0 {
+		add("profiles: give at least one of ca, us or global, or an on_demand Region")
+	}
+	for _, g := range slices.Sorted(maps.Keys(f.OnDemand)) {
+		region := f.OnDemand[g]
+		switch {
+		case g == GeoGlobal || !validGeo(g):
+			add("on_demand: %q is not ca or us", g)
+		case !regionRE.MatchString(region) || Country(region) != g:
+			add("on_demand.%s %q: want an AWS Region in %s", g, region, g)
+		case f.Profiles[g] != "":
+			add("on_demand.%s: the model has a %s profile; give one or the other", g, g)
+		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(f.Profiles)) {
 		id := f.Profiles[g]
@@ -251,8 +262,8 @@ func (f Fallback) validateBedrock(name string) []error {
 	}
 	for _, g := range slices.Sorted(maps.Keys(f.Prices)) {
 		p := f.Prices[g]
-		if f.Profiles[g] == "" {
-			add("prices.%s: the model has no %s profile", g, g)
+		if f.Profiles[g] == "" && f.OnDemand[g] == "" {
+			add("prices.%s: the model has no %s profile or on_demand Region", g, g)
 		}
 		if p.In < 0 || p.Out < 0 || p.CacheRead < 0 || p.CacheWrite < 0 {
 			add("prices.%s: prices can't be negative", g)
@@ -277,6 +288,7 @@ var (
 	quotaCodeRE    = regexp.MustCompile(`^L-[0-9A-F]{8}$`)
 	openRouterRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
 	nameRE         = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
+	regionRE       = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 	hfRepoRE       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	revisionRE     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	imageRE        = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)

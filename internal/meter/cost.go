@@ -44,6 +44,20 @@ type Prices struct {
 	// read from and written to the cache. Zero means the input price.
 	CacheReadPer1M  float64 `json:"price_cache_read_per_1m,omitempty"`
 	CacheWritePer1M float64 `json:"price_cache_write_per_1m,omitempty"`
+	// Backups are the prices of the stack's backups (D22), by catalog name:
+	// a request a backup answered is priced at its own.
+	Backups map[string]Prices `json:"backups,omitempty"`
+}
+
+// of returns the prices of the frontier model that answered: the fallback
+// when model is empty (rows from before schema 4) or the fallback, else
+// that backup's. ok is false for a model the prices don't cover.
+func (p Prices) of(model string) (Prices, bool) {
+	if model == "" || model == p.Fallback {
+		return p, true
+	}
+	b, ok := p.Backups[model]
+	return b, ok
 }
 
 // Known reports whether both prices are set.
@@ -85,7 +99,13 @@ type Totals struct {
 	// FrontierCostUSD is nil when there are Bedrock tokens and the catalog
 	// has no price for them.
 	FrontierCostUSD *float64 `json:"frontier_cost_usd"`
+
+	// byModel are the frontier tokens by the model that answered, to price
+	// each at its own.
+	byModel map[string]*tokens
 }
+
+type tokens struct{ prompt, completion, read, write int }
 
 func (t *Totals) add(r Request) {
 	t.Requests++
@@ -109,6 +129,18 @@ func (t *Totals) add(r Request) {
 		t.FrontierCompletionTokens += r.CompletionTokens
 		t.FrontierCacheReadTokens += r.CacheReadTokens
 		t.FrontierCacheWriteTokens += r.CacheWriteTokens
+		if t.byModel == nil {
+			t.byModel = map[string]*tokens{}
+		}
+		m := t.byModel[r.FrontierModel]
+		if m == nil {
+			m = &tokens{}
+			t.byModel[r.FrontierModel] = m
+		}
+		m.prompt += r.PromptTokens
+		m.completion += r.CompletionTokens
+		m.read += r.CacheReadTokens
+		m.write += r.CacheWriteTokens
 		if r.FallbackReason != "" {
 			if t.FallbackReasons == nil {
 				t.FallbackReasons = map[string]int{}
@@ -124,11 +156,16 @@ func (t *Totals) price(p Prices) {
 		t.FrontierCostUSD = &zero
 		return
 	}
-	if !p.Known() {
-		t.FrontierCostUSD = nil
-		return
+	var c float64
+	for model, n := range t.byModel {
+		mp, ok := p.of(model)
+		if !ok || !mp.Known() {
+			t.FrontierCostUSD = nil
+			return
+		}
+		c += mp.cost(n.prompt, n.completion, n.read, n.write)
 	}
-	c := round6(p.cost(t.FrontierPromptTokens, t.FrontierCompletionTokens, t.FrontierCacheReadTokens, t.FrontierCacheWriteTokens))
+	c = round6(c)
 	t.FrontierCostUSD = &c
 }
 

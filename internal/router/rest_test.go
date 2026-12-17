@@ -133,3 +133,54 @@ func TestFallbackNameAndRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+// noWaitSeen records whether the request's context said not to wait, and
+// answers through a stream that names a frontier model, as the pool does.
+type noWaitSeen struct {
+	backend.Backend
+	noWait atomic.Bool
+}
+
+type namedStream struct{ backend.Stream }
+
+func (namedStream) FrontierModel() string { return "glm-5" }
+
+func (f *noWaitSeen) Chat(ctx context.Context, req *backend.Request) (backend.Stream, error) {
+	f.noWait.Store(backend.NoWait(ctx))
+	st, err := f.Backend.Chat(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return namedStream{st}, nil
+}
+
+func TestOverflowDoesntWaitForTheFrontierModel(t *testing.T) {
+	fb := &noWaitSeen{Backend: mock.New(mock.Config{})}
+	states := wake.NewFake(wake.Ready)
+	r := newRouter(t, Config{GPU: mock.New(mock.Config{}), Fallback: fb, FallbackName: "bedrock", States: states,
+		ColdPolicy: config.ColdFallback, MaxConcurrency: 1})
+	first, err := r.Open(t.Context(), chatReq(false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Stream.Close()
+	second, err := r.Open(t.Context(), chatReq(false), nil) // the GPU is full
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = second.Stream.Close()
+	if second.FallbackReason != ReasonOverload || !fb.noWait.Load() || second.FrontierModel != "glm-5" {
+		t.Errorf("overflow: reason %q, no-wait %v, model %q; want overload, true, glm-5", second.FallbackReason, fb.noWait.Load(), second.FrontierModel)
+	}
+
+	// A cold GPU: the request may wait for the frontier model.
+	states.Set(wake.Cold)
+	third, err := r.Open(t.Context(), chatReq(false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = third.Stream.Close()
+	if third.FallbackReason != ReasonCold || fb.noWait.Load() {
+		t.Errorf("cold: reason %q, no-wait %v; want cold, false", third.FallbackReason, fb.noWait.Load())
+	}
+}

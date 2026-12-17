@@ -23,7 +23,7 @@ type initOptions struct {
 	stack, model, fallback, idleTimeout string
 	// The frontier models (Phase 10A): where they run, the hybrid model,
 	// and the person's own API.
-	provider, hybrid                       string
+	provider, hybrid, backups              string
 	apiName, apiURL, apiModel, apiLocation string
 	noBrowser, keyStdin                    bool
 	spendingCap                            float64
@@ -63,6 +63,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that plans in hybrid mode, your API's name, or off")
+	f.StringVar(&o.backups, "backups", "", "with Bedrock: comma-separated frontier models that answer when the fallback is busy, or off (default: the catalog's backups)")
 	f.BoolVar(&o.noBrowser, "no-browser", false, "connect OpenRouter without opening a browser: open the link elsewhere and paste the code")
 	f.Float64Var(&o.spendingCap, "spending-cap", 0, "prefill a spending cap for the OpenRouter key, in USD (you can change it on OpenRouter's page)")
 	f.BoolVar(&o.keyStdin, "key-stdin", false, "read the OpenRouter key, or your API's key, from the first line of stdin")
@@ -245,6 +246,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if stack.Provider != config.ProviderBedrock && stack.Routing != catalog.RoutingAuto {
 		stack.Routing = catalog.RoutingAuto // routing picks Bedrock profiles only
 	}
+	if stack.Backups, err = chooseBackups(cat, stack, plan, o.backups); err != nil {
+		return err
+	}
 	if fallback == config.FallbackOff && stack.ColdPolicy == config.ColdFallback {
 		stack.ColdPolicy = config.ColdWait
 		u.Detailf("\nWithout a fallback, requests wait for the GPU (cold_policy: wait).")
@@ -255,6 +259,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 			u.Donef("Fallback  off %s", u.Dim("· requests wait for the GPU"))
 		} else {
 			u.Donef("Fallback  %s %s", fallback, u.Dim("· answers through "+via+" while the GPU is off"))
+		}
+		if len(stack.Backups) > 0 {
+			u.Donef("Backups  %s %s", strings.Join(stack.Backups, ", "), u.Dim("· answer through Bedrock when "+fallback+" is busy"))
 		}
 		if plan.hybrid != config.HybridOff {
 			u.Donef("Hybrid  %s %s", plan.hybrid, u.Dim("· plans through "+via))

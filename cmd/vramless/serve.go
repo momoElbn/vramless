@@ -22,6 +22,7 @@ import (
 	"github.com/momoElbn/vramless/internal/backend"
 	"github.com/momoElbn/vramless/internal/backend/bedrock"
 	"github.com/momoElbn/vramless/internal/backend/openai"
+	"github.com/momoElbn/vramless/internal/backend/pool"
 	"github.com/momoElbn/vramless/internal/backend/vllm"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
@@ -312,11 +313,46 @@ func serveHTTP(ctx context.Context, ln net.Listener, h http.Handler, logger *slo
 	return nil
 }
 
-// frontierBackend is the stack's frontier model: the person's own API
-// when the fallback names one, else the catalog's model through the stack's
+// frontierBackend is the stack's frontier model, in a pool with its backups
+// (D22): the pool moves a refused request on to the next model, and retries
+// for a short while once they all refused. The fallback is the person's
+// own API when it names one, else the catalog's model through the stack's
 // provider (OpenRouter, or Bedrock through the inference profile its
 // routing picks). It returns the backend's name for the router.
 func frontierBackend(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
+	clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
+	first, name, err := frontierModel(ctx, load, cfg, stackName, stack, clients, logger)
+	if err != nil {
+		return nil, "", err
+	}
+	members := []pool.Member{{Name: stack.Fallback, Backend: first}}
+	if len(stack.Backups) > 0 {
+		cat, err := load()
+		if err != nil {
+			return nil, "", err
+		}
+		bs, err := backupRoutes(cat, stack)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, b := range bs {
+			bb, err := bedrock.New(bedrock.Config{Client: clients.Bedrock, Model: b.Fallback, ProfileID: b.Route.ProfileID, Region: b.Route.Region, Credentials: clients.Credentials, Logger: logger})
+			if err != nil {
+				return nil, "", err
+			}
+			members = append(members, pool.Member{Name: b.Name, Backend: bb})
+			logger.Info("backup", slog.String("model", b.Name), slog.String("profile", b.Route.ProfileID), slog.String("region", b.Route.Region))
+		}
+	}
+	p, err := pool.New(pool.Config{Members: members, Logger: logger})
+	if err != nil {
+		return nil, "", err
+	}
+	return p, name, nil
+}
+
+// frontierModel is the stack's fallback model alone.
+func frontierModel(ctx context.Context, load catalogLoader, cfg *config.Config, stackName string, stack config.Stack,
 	clients *awsx.Clients, logger *slog.Logger) (backend.Backend, string, error) {
 	if a, ok := cfg.APIs[stack.Fallback]; ok {
 		key, err := awsx.ReadSecret(ctx, clients.SSM, awsx.ProviderAPIKeyParam(stackName, stack.Fallback))

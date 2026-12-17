@@ -98,7 +98,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use ergo, glm-5.4,"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use ergo, glm-5, glm-5.4,"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -338,5 +338,49 @@ func TestInitNamesTheFixWhenTheProfileCantBeLoaded(t *testing.T) {
 	}
 	if h.configFile() != "" {
 		t.Error("init wrote the config")
+	}
+}
+
+// A Bedrock stack gets the catalog's backups that its routing reaches
+// (D22); --backups names others or turns them off.
+func TestInitGivesBedrockStacksBackups(t *testing.T) {
+	h := newHarness(t)
+	out, err := h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	contains(t, h.configFile(), "backups:\n      - glm-5\n      - kimi-k2.5\n")
+
+	for _, tc := range []struct {
+		args []string
+		want string // in the config, or "" for no backups
+	}{
+		{[]string{"--backups", "kimi-k2.5"}, "backups:\n      - kimi-k2.5\n"},
+		{[]string{"--backups", "off"}, ""},
+	} {
+		h := newHarness(t)
+		if out, err := h.init("", append([]string{"--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m"}, tc.args...)...); err != nil {
+			t.Fatalf("init %v: %v\n%s", tc.args, err, out)
+		}
+		if got := h.configFile(); tc.want == "" && strings.Contains(got, "backups") || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("init %v wrote:\n%s", tc.args, got)
+		}
+	}
+
+	// Under routing: country, none reaches Canada, so the stack gets none,
+	// and naming one is refused.
+	h = newHarness(t)
+	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
+	if out, err := h.init("", "--provider", "bedrock", "--fallback", "sonnet", "--idle-timeout", "15m"); err != nil || strings.Contains(h.configFile(), "backups") {
+		t.Errorf("routing country: %v\n%s\n%s", err, out, h.configFile())
+	}
+	if _, err := h.init("", "--provider", "bedrock", "--fallback", "sonnet", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback glm-5 has no ca inference profile") {
+		t.Errorf("a backup routing country can't reach: %v", err)
+	}
+
+	// OpenRouter has no backups, and asking for one is refused.
+	h = newHarness(t)
+	if _, err := h.init("", "--provider", "openrouter", "--fallback", "off", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "need --provider bedrock") {
+		t.Errorf("backups with OpenRouter: %v", err)
 	}
 }

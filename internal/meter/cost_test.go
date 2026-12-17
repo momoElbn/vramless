@@ -234,3 +234,24 @@ func TestReportGolden(t *testing.T) {
 		}
 	}
 }
+
+// A request a backup answered is priced at the backup's prices; one from a
+// model the prices don't cover leaves the cost unknown.
+func TestBackupsArePricedAtTheirOwn(t *testing.T) {
+	p := Prices{Fallback: "kimi-k3.1", InPer1M: 4, OutPer1M: 20,
+		Backups: map[string]Prices{"glm-5": {Fallback: "glm-5", InPer1M: 1, OutPer1M: 3}}}
+	reqs := []Request{
+		{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 1_000_000, CompletionTokens: 100_000, FrontierModel: "kimi-k3.1"},
+		{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 1_000_000, CompletionTokens: 100_000, FrontierModel: "glm-5"},
+		{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 1_000_000}, // before schema 4: the fallback
+	}
+	rep := Summarize("dev", t0, t0.Add(time.Hour), ByModel, p, reqs, nil)
+	// 4 + 2 for Kimi K3.1, 1 + 0.3 for GLM 5, 4 for the older row.
+	if c := rep.Total.FrontierCostUSD; c == nil || *c != 11.3 {
+		t.Errorf("cost = %v, want 11.3", c)
+	}
+	reqs = append(reqs, Request{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 10, FrontierModel: "kimi-k2.5"})
+	if c := Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil).Total.FrontierCostUSD; c != nil {
+		t.Errorf("cost with an unpriced backup = %v, want unknown", *c)
+	}
+}

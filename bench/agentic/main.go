@@ -118,7 +118,7 @@ func run() error {
 		title      = flag.String("name", "", "the model's name, with -bedrock-id")
 		cachePts   = flag.Bool("cache-points", false, "send Converse cache points, with -bedrock-id")
 		profile    = flag.String("profile", "", "the inference profile to call (required without -pool)")
-		poolSpec   = flag.String("pool", "", "comma-separated model@profile, where model is a catalog fallback or a Bedrock model ID")
+		poolSpec   = flag.String("pool", "", "comma-separated model@profile[@region], where model is a catalog fallback or a Bedrock model ID, profile an inference profile or a model ID called on demand, and region the Bedrock Region to call (default -region)")
 		parallel   = flag.Int("parallel", 1, "sessions at once")
 		region     = flag.String("region", "ca-central-1", "the stack's region")
 		sessions   = flag.Int("sessions", 1, "sessions one after the other, for each of -parallel")
@@ -156,9 +156,18 @@ func run() error {
 		res.Model, res.ModelID, res.Profile = model.Name, model.BedrockModelID, *profile
 	} else {
 		for _, spec := range strings.Split(*poolSpec, ",") {
-			m, prof, ok := strings.Cut(strings.TrimSpace(spec), "@")
-			if !ok {
-				return fmt.Errorf("-pool %q: want model@profile", spec)
+			parts := strings.Split(strings.TrimSpace(spec), "@")
+			if len(parts) < 2 || len(parts) > 3 {
+				return fmt.Errorf("-pool %q: want model@profile[@region]", spec)
+			}
+			m, prof := parts[0], parts[1]
+			c := client
+			if len(parts) == 3 && parts[2] != *region {
+				rc, err := config.LoadDefaultConfig(ctx, config.WithRegion(parts[2]), config.WithRetryMaxAttempts(1))
+				if err != nil {
+					return fmt.Errorf("AWS configuration: %w", err)
+				}
+				c = bedrockruntime.NewFromConfig(rc)
 			}
 			var model catalog.Fallback
 			if strings.Contains(m, ".") {
@@ -169,11 +178,11 @@ func run() error {
 			if err != nil {
 				return err
 			}
-			r, err := newRoute(client, model, prof)
+			r, err := newRoute(c, model, prof)
 			if err != nil {
 				return err
 			}
-			r.name = m + "@" + prof
+			r.name = strings.Join(parts, "@")
 			pool = append(pool, r)
 			res.Pool = append(res.Pool, r.name)
 		}

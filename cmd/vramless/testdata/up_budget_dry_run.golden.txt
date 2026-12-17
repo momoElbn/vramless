@@ -7,6 +7,7 @@ Checking the account:
 Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in ca-central-1, us-east-1, us-east-2 or us-west-2.
 Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
 Bedrock data retention in ca-central-1: inherit (each model's own default; for most, abuse detection may keep flagged requests).
+When Kimi K3.1 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
   The budget model is Qwen4 35B-A3B at 4-bit on one L4 or T4 GPU (g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge), served by llama.cpp. Its context isn't measured yet: scripts/check-budget-model.sh measures it, and until then llama.cpp chooses it and opencode isn't told a limit.
 
 Planning the AWS setup (terraform plan)...

@@ -358,7 +358,7 @@ func TestUpFailures(t *testing.T) {
 		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
 		{name: "two models", args: []string{"--budget", "--model", "dev-tiny"}, want: "not both"},
 		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
-		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use ergo, glm-5.4,"},
+		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use ergo, glm-5, glm-5.4,"},
 		{
 			name: "credentials", want: "check(s) failed", wantOutput: "aws sso login",
 			broken: func(_ *testing.T, h *harness) { h.cloud.Errors["GetCallerIdentity"] = errors.New("expired") },

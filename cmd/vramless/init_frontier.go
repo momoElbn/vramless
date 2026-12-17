@@ -159,7 +159,7 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 		plan.provider = config.ProviderOpenRouter
 	case choiceBedrock:
 		plan.provider = config.ProviderBedrock
-		u.Notef("Bedrock: on a new AWS account, Kimi K3.1 covers a cold start, but its limit runs out under steady use (a team, or hybrid mode all day) until AWS raises it; bench/results/bedrock-agentic-2026-12-16.json has what one such account got. OpenRouter or your own API suit heavier use.")
+		u.Notef("Bedrock: on a new AWS account, Kimi K3.1's limit runs out under steady use (a team, or hybrid mode all day) until AWS raises it. Its backups, other models on Bedrock with their own limits, then answer (--backups). bench/results/ has what one such account got.")
 	default:
 		return plan, fmt.Errorf("--provider %s: use openrouter, bedrock or api", choice)
 	}
@@ -183,6 +183,35 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 		return plan, err
 	}
 	return plan, plan.checkBedrock(ctx, u, ask, cat, clients, stack, o, terminal, explicit)
+}
+
+// chooseBackups returns the stack's backups (D22): those of --backups, none
+// with off, else the catalog's backups that the stack's routing reaches.
+// Only a catalog fallback on Bedrock has backups.
+func chooseBackups(cat *catalog.Catalog, stack config.Stack, plan frontierPlan, flag string) ([]string, error) {
+	bedrockFallback := stack.Provider == config.ProviderBedrock && stack.Fallback != config.FallbackOff && stack.Fallback != plan.apiName
+	switch {
+	case flag == config.FallbackOff:
+		return nil, nil
+	case flag == "" && !bedrockFallback:
+		return nil, nil
+	case flag == "":
+		return defaultBackups(cat, stack), nil
+	case !bedrockFallback:
+		return nil, errors.New("--backups: backups answer through Bedrock when a catalog fallback is busy there; they need --provider bedrock and a catalog fallback")
+	}
+	var names []string
+	for _, n := range strings.Split(flag, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			names = append(names, n)
+		}
+	}
+	s := stack
+	s.Backups = names
+	if _, err := backupRoutes(cat, s); err != nil {
+		return nil, fmt.Errorf("--backups: %w", err)
+	}
+	return names, nil
 }
 
 // setWork sets the fallback and hybrid models for the workflow.

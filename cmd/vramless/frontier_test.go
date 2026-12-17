@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
+	"github.com/momoElbn/vramless/internal/backend/pool"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -135,4 +137,43 @@ func TestFrontierStatementRegions(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant %q", name, out.String(), want)
 		}
 	}
+}
+
+// With backups, serve's fallback is a pool: the fallback first, then each
+// backup on its own route. up says where each one runs.
+func TestFrontierBackendWithBackups(t *testing.T) {
+	ctx := context.Background()
+	cloud := awsfake.New("ca-central-1")
+	logger := slog.New(slog.DiscardHandler)
+	s := stackWith("kimi-k3.1", catalog.RoutingAuto)
+	s.Backups = []string{"kimi-k2.5", "glm-5"}
+	b, name, err := frontierBackend(ctx, models.Load, &config.Config{}, "dev", s, cloud.Clients(), logger)
+	if err != nil || name != "bedrock" {
+		t.Fatalf("backend: %v, %s, %v", b, name, err)
+	}
+	p, ok := b.(*pool.Pool)
+	if !ok || !slices.Equal(p.Names(), []string{"kimi-k3.1", "kimi-k2.5", "glm-5"}) {
+		t.Fatalf("backend = %T %v, want a pool of kimi-k3.1, kimi-k2.5, glm-5", b, b)
+	}
+
+	s.Backups = []string{"nova-9"}
+	if _, _, err := frontierBackend(ctx, models.Load, &config.Config{}, "dev", s, cloud.Clients(), logger); err == nil || !strings.Contains(err.Error(), "backups: ") {
+		t.Errorf("an unknown backup: %v", err)
+	}
+
+	cat, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Backups = []string{"kimi-k2.5", "glm-5"}
+	bs, err := backupRoutes(cat, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	backupStatement(ui.New(&out, ui.Env{}), cat.Fallbacks["kimi-k3.1"], bs)
+	contains(t, out.String(), "When Kimi K3.1 is busy, the next request goes to Kimi K2.5 (kimi-k2.5, processed in us-east-1 only), then GLM 5 (glm-5, processed in us-east-1 only).")
+	out.Reset()
+	backupStatement(ui.New(&out, ui.Env{}), cat.Fallbacks["kimi-k3.1"], nil)
+	contains(t, out.String(), "the gateway retries it for up to 30s, then the request waits for the GPU")
 }

@@ -343,6 +343,38 @@ fallbacks:
       global: { in: 2, out: 6, cache_read: 0.5 }
     price_date: 2026-12-15
 
+  # Backups (D22): they answer when the fallback is busy. No inference
+  # profile reaches them from Canada; each is called on demand in us-east-1.
+  # Both are Legacy on Bedrock, with end of life on 2027-04-25: replace them
+  # before then.
+  kimi-k2.5:
+    name: Kimi K2.5
+    bedrock_model_id: moonshotai.kimi-k2.5
+    open_weights: true
+    backup: true
+    endpoint: converse
+    on_demand: { us: us-east-1 }
+    quotas: { geo: L-B8D04761 }
+    context: 256000
+    max_output: 16000
+    prices:
+      us: { in: 0.6, out: 3 }
+    price_date: 2026-12-16
+
+  glm-5:
+    name: GLM 5
+    bedrock_model_id: zai.glm-5
+    open_weights: true
+    backup: true
+    endpoint: converse
+    on_demand: { us: us-east-1 }
+    quotas: { geo: L-99316427 }
+    context: 200000
+    max_output: 128000
+    prices:
+      us: { in: 1, out: 3.2 }
+    price_date: 2026-12-16
+
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
   # One small GPU: an L4 (g6, gr6) or a T4 (g4dn, 16 GB). llama.cpp computes

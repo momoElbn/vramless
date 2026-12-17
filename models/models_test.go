@@ -50,10 +50,10 @@ func TestCatalogContents(t *testing.T) {
 	if got, want := c.HasProfile(catalog.GeoCanada), []string{"haiku", "sonnet"}; !slices.Equal(got, want) {
 		t.Errorf("models with a Canada profile: %v, want %v", got, want)
 	}
-	// Every frontier model of the plan's Frontier box, each with its model
-	// card's context and at least one priced profile.
-	want := []string{"ergo", "glm-5.4", "gpt-5.4", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
-		"gpt-6.3-astra", "grok-4.6", "grok-4.7", "haiku", "kimi-k3", "kimi-k3.1", "opus", "sonnet"}
+	// Every frontier model of the plan's Frontier box and the backups (D22),
+	// each with its model card's context and at least one priced profile.
+	want := []string{"ergo", "glm-5", "glm-5.4", "gpt-5.4", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
+		"gpt-6.3-astra", "grok-4.6", "grok-4.7", "haiku", "kimi-k2.5", "kimi-k3", "kimi-k3.1", "opus", "sonnet"}
 	if got := slices.Sorted(maps.Keys(c.Fallbacks)); !slices.Equal(got, want) {
 		t.Errorf("fallbacks = %v, want %v", got, want)
 	}
@@ -64,6 +64,21 @@ func TestCatalogContents(t *testing.T) {
 		}
 		if f.Context == 0 || !priced {
 			t.Errorf("fallback %s: context %d, prices %v: want the card's context and a price", name, f.Context, f.Prices)
+		}
+	}
+	// The backups: each reached from the default Region under routing auto,
+	// and not reached under routing country.
+	if got, want := c.Backups(), []string{"glm-5", "kimi-k2.5"}; !slices.Equal(got, want) {
+		t.Errorf("backups = %v, want %v", got, want)
+	}
+	for _, name := range c.Backups() {
+		f := c.Fallbacks[name]
+		r, err := f.Route("ca-central-1", catalog.RoutingAuto)
+		if err != nil || r.Region != "us-east-1" || r.ProfileID != f.BedrockModelID || !r.Prices.Known() {
+			t.Errorf("backup %s from ca-central-1: route %+v, err %v; want on demand in us-east-1, priced", name, r, err)
+		}
+		if _, err := f.Route("ca-central-1", catalog.RoutingCountry); err == nil {
+			t.Errorf("backup %s: routing country reached it from Canada", name)
 		}
 	}
 	for _, m := range c.Models {

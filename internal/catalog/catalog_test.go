@@ -117,6 +117,9 @@ func TestInvalidFixtures(t *testing.T) {
 		"bad-status":            `model "big": status "beta"`,
 		"bad-instance-type":     `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
 		"fallback-named-off":    `fallback "off": use lowercase`,
+		// A model called on demand, in one Region.
+		"on-demand-wrong-country": `fallback "sonnet": on_demand.ca "us-east-1": want an AWS Region in ca`,
+		"on-demand-and-profile":   `fallback "sonnet": on_demand.us: the model has a us profile`,
 		// The engine, and the files llama.cpp reads.
 		"unknown-engine":              `model "gguf": engine "tgi": want vllm or llamacpp`,
 		"llamacpp-without-files":      `model "gguf": engine llamacpp needs files`,
@@ -208,6 +211,20 @@ func TestRoute(t *testing.T) {
 		case tt.want != "" && (err != nil || got.ProfileID != tt.want):
 			t.Errorf("%s from %s, %s: got %+v, %v; want %s", tt.f.Name, tt.region, tt.routing, got, err, tt.want)
 		}
+	}
+	// A model called on demand in us-east-1: routing auto reaches it from
+	// Canada, by its ID and in that Region; routing country doesn't.
+	onDemand := Fallback{Name: "GLM", BedrockModelID: "zai.glm-5", OnDemand: map[Geo]string{"us": "us-east-1"}, Prices: map[Geo]Prices{"us": {In: 1, Out: 3.2}}}
+	if r, err := onDemand.Route("ca-central-1", RoutingAuto); err != nil || r.ProfileID != "zai.glm-5" || r.Region != "us-east-1" || r.Geo != GeoUS || r.Prices.In != 1 {
+		t.Errorf("on demand from ca-central-1: %+v, %v", r, err)
+	}
+	for _, rt := range []Routing{RoutingCountry, RoutingGlobal} {
+		if _, err := onDemand.Route("ca-central-1", rt); !errors.Is(err, ErrNoRoute) {
+			t.Errorf("on demand, routing %s: %v, want ErrNoRoute", rt, err)
+		}
+	}
+	if r, err := onDemand.Route("us-west-2", RoutingCountry); err != nil || r.Region != "us-east-1" {
+		t.Errorf("on demand from us-west-2, routing country: %+v, %v", r, err)
 	}
 	if r, _ := withCA.Route("ca-central-1", RoutingAuto); r.Geo != GeoCanada || r.Prices.In != 2.2 {
 		t.Errorf("route = %+v: want the ca profile with its prices", r)

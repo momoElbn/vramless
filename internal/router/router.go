@@ -117,6 +117,9 @@ type Answer struct {
 	// refused a request (402 or 429), just now or within its rest: the
 	// cause Classify gave. The GPU answered instead, once ready.
 	FallbackRefused string
+	// FrontierModel is the frontier model that answered, when the fallback
+	// is a pool of them (its stream says which); "" otherwise.
+	FrontierModel string
 }
 
 // ErrUnknownModel is returned for a model the stack doesn't serve.
@@ -507,11 +510,20 @@ func (r *Router) openGPU(ctx context.Context, req *backend.Request, waited time.
 }
 
 func (r *Router) openFallback(ctx context.Context, req *backend.Request, why string, waited time.Duration) (*Answer, error) {
+	if why == ReasonOverload {
+		// The GPU is up: a busy frontier model shouldn't make the request
+		// wait when the GPU's queue can take it.
+		ctx = backend.WithNoWait(ctx)
+	}
 	first, st, err := open(ctx, r.fallback, req)
 	if err != nil {
 		return nil, err
 	}
-	return &Answer{First: first, Stream: st, Backend: r.fallbackName, ColdWait: waited, FallbackReason: why}, nil
+	a := &Answer{First: first, Stream: st, Backend: r.fallbackName, ColdWait: waited, FallbackReason: why}
+	if m, ok := st.(interface{ FrontierModel() string }); ok {
+		a.FrontierModel = m.FrontierModel()
+	}
+	return a, nil
 }
 
 // acquire takes a GPU slot. It fails when the GPU is full and there is a
