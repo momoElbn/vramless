@@ -146,6 +146,9 @@ func TestStatusShowsTheFallbacks(t *testing.T) {
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny}}\n")
 	contains(t, h.status(), "Frontier: Kimi K3.1 answers while the GPU is off or busy, through Bedrock (us.moonshotai.kimi-k3.1)",
 		"3 answered by the frontier model (cold 2, overload 1)")
+	// With backups, status names them and where they run.
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, backups: [kimi-k2.5, glm-5]}}\n")
+	contains(t, h.status(), "through Bedrock (us.moonshotai.kimi-k3.1); when it is busy, Kimi K2.5 (us-east-1 only), then GLM 5 (us-east-1 only)")
 
 	// Under cold_policy wait it only takes what a busy GPU can't; a quota
 	// of 0 (Sonnet's, in the fake as in the account) is a problem to fix.

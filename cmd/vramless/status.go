@@ -415,7 +415,20 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 			found.add(fmt.Sprintf("the fallback, %s: %s", fb.Name, q.Problem), q.Fix)
 		}
 	}
-	return fmt.Sprintf("%s answers %s, through Bedrock (%s)", fb.Name, when, route.ProfileID)
+	line := fmt.Sprintf("%s answers %s, through Bedrock (%s)", fb.Name, when, route.ProfileID)
+	bs, err := backupRoutes(cat, stack)
+	if err != nil {
+		found.add(err.Error(), "vramless init")
+		return line
+	}
+	var names []string
+	for _, b := range bs {
+		names = append(names, fmt.Sprintf("%s (%s)", b.Fallback.Name, where(b.Route)))
+	}
+	if len(names) > 0 {
+		line += "; when it is busy, " + strings.Join(names, ", then ")
+	}
+	return line
 }
 
 // reasons writes fallback counts by reason: " (cold 3, overload 1)".
