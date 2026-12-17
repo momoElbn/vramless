@@ -53,7 +53,8 @@ type Config struct {
 	// Auth checks every /v1/* request. Required: the gateway never runs
 	// open.
 	Auth Authenticator
-	// Models are the model IDs that GET /v1/models lists.
+	// Models are the model IDs that GET /v1/models lists: the GPU's, then
+	// the hybrid model's when hybrid mode is on.
 	Models []string
 	// Logger gets one line per request. Nil means slog.Default().
 	Logger *slog.Logger
@@ -244,6 +245,9 @@ func (s *Server) completion(path string) http.HandlerFunc {
 		}
 		if ans.FrontierModel != "" {
 			attrs = append(attrs, slog.String("frontier_model", ans.FrontierModel))
+		}
+		if ans.Hybrid {
+			attrs = append(attrs, slog.Bool("hybrid", true))
 		}
 		annotate(w, attrs...)
 		prefix := ""

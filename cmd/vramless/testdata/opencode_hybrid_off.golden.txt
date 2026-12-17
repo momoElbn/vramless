@@ -1,0 +1,28 @@
+opencode 2.5.1, --hybrid off
+
+opencode.json:
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "vramless": {
+      "models": {
+        "dev-tiny": {
+          "limit": {
+            "context": 32768,
+            "output": 4096
+          },
+          "name": "dev-tiny (Vramless)"
+        }
+      },
+      "name": "Vramless (your AWS)",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "apiKey": "{env:VRAMLESS_API_KEY}",
+        "baseURL": "http://127.0.0.1:4141/v1"
+      }
+    }
+  }
+}
+
+OPENCODE_CONFIG_CONTENT:
+{"model":"vramless/dev-tiny"}

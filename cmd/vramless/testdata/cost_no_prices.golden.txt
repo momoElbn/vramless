@@ -1,8 +1,9 @@
 Stack dev, 2026-12-09 12:00 to 2026-12-16 12:00 (UTC)
 
-  GROUP  REQUESTS  FAILED  GPU  FRONTIER  PROMPT TOK  COMPLETION TOK  FRONTIER COST
-  total         4       1    2         1     1007000          501000        unknown
+  GROUP  REQUESTS  FAILED  GPU  FALLBACK  HYBRID  PROMPT TOK  COMPLETION TOK  FRONTIER COST
+  total         5       1    2         1       1     1207000          521000        unknown
 
 Frontier: the catalog has no price for ergo yet, so token costs are unknown.
+Hybrid: 1 plan agent request(s), 200000 prompt and 20000 completion tokens, unknown (no price for kimi-k3.1).
 GPU: 2.00 h, $2.5000
 Total: unknown

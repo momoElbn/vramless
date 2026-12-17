@@ -33,8 +33,10 @@ func newCostCmd(load catalogLoader, now func() time.Time, or openrouter.Client) 
 		Long: `Show what the current stack (VRAMLESS_STACK, "dev" by default) cost over the
 last --since (7d by default; Go durations such as 36h also work).
 
-Frontier cost is the tokens the fallback answered, at its prices: on Bedrock
-the model catalog's; on OpenRouter the median price of the zero-retention
+FALLBACK counts the requests the fallback took for the GPU, and HYBRID those of
+opencode's plan agent in hybrid mode; the Hybrid line prices them apart.
+Frontier cost is the tokens of both, at each model's prices: on Bedrock the
+model catalog's; on OpenRouter the median price of the zero-retention
 providers that serve it, read from OpenRouter now (an estimate: OpenRouter
 picks the provider per request, and ` + "`vramless status`" + ` shows what the key
 really spent). A price that isn't known, such as your own API's, leaves the
@@ -71,7 +73,7 @@ Reads ~/.vramless/usage.db, which "vramless serve" writes.`,
 			if err != nil {
 				return err
 			}
-			prices, err := fallbackPrices(cmd.Context(), load, cfg, stack, or)
+			prices, err := frontierPrices(cmd.Context(), load, cfg, stack, or)
 			if err != nil {
 				return err
 			}
@@ -141,29 +143,82 @@ func parseSince(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// fallbackPrices returns the catalog's prices for the stack's frontier
-// model, through the inference profile its routing picks. A stack with no
-// fallback has no prices, and nothing to charge them to.
-func fallbackPrices(ctx context.Context, load catalogLoader, cfg *config.Config, stack config.Stack, or openrouter.Client) (meter.Prices, error) {
-	name := stack.Fallback
-	if name == "" || name == config.FallbackOff {
-		return meter.Prices{}, nil
+// frontierPrices returns the prices of the stack's frontier models: its
+// fallback, through the inference profile its routing picks, with its
+// backups, and in Hybrid the hybrid model's. A stack with no fallback has
+// no fallback prices, and nothing to charge them to.
+func frontierPrices(ctx context.Context, load catalogLoader, cfg *config.Config, stack config.Stack, or openrouter.Client) (meter.Prices, error) {
+	var c *catalog.Catalog
+	catalogOf := func() (*catalog.Catalog, error) {
+		if c != nil {
+			return c, nil
+		}
+		var err error
+		c, err = load()
+		return c, err
 	}
+	var eps []openrouter.Endpoint
+	var epsErr error
+	read := false
+	endpoints := func() ([]openrouter.Endpoint, error) {
+		if !read {
+			eps, epsErr = or.ZDREndpoints(ctx)
+			read = true
+		}
+		return eps, epsErr
+	}
+	var prices meter.Prices
+	if name := stack.Fallback; name != "" && name != config.FallbackOff {
+		var err error
+		if prices, err = modelPrices(catalogOf, endpoints, cfg, stack, name, "fallback"); err != nil {
+			return prices, err
+		}
+		if _, api := cfg.APIs[name]; !api && stack.Provider != config.ProviderOpenRouter && prices.Profile != "" {
+			cat, err := catalogOf()
+			if err != nil {
+				return prices, err
+			}
+			if bs, err := backupRoutes(cat, stack); err == nil {
+				for _, b := range bs {
+					if prices.Backups == nil {
+						prices.Backups = map[string]meter.Prices{}
+					}
+					prices.Backups[b.Name] = bedrockPrices(b.Name, b.Route)
+				}
+			}
+		}
+	}
+	if name := stack.Hybrid; name != "" && name != config.HybridOff {
+		h, err := modelPrices(catalogOf, endpoints, cfg, stack, name, "hybrid")
+		if err != nil {
+			return prices, err
+		}
+		prices.Hybrid = &h
+	}
+	return prices, nil
+}
+
+// modelPrices are one frontier model's prices through the stack's provider:
+// none for the person's API, OpenRouter's typical price, or the catalog's
+// for the profile the routing picks on Bedrock. A price that can't be found
+// is left at zero, and the report says the cost is unknown.
+func modelPrices(catalogOf func() (*catalog.Catalog, error), endpoints func() ([]openrouter.Endpoint, error),
+	cfg *config.Config, stack config.Stack, name, role string) (meter.Prices, error) {
 	if _, ok := cfg.APIs[name]; ok {
 		return meter.Prices{Fallback: name, Profile: "your API"}, nil // its prices aren't known here
 	}
-	c, err := load()
+	c, err := catalogOf()
 	if err != nil {
 		return meter.Prices{}, err
 	}
 	fb, ok := c.Fallbacks[name]
 	if !ok {
-		return meter.Prices{}, fmt.Errorf("the stack's fallback %q is not in the catalog", name)
+		return meter.Prices{}, fmt.Errorf("the stack's %s %q is not in the catalog", role, name)
 	}
 	if stack.Provider == config.ProviderOpenRouter {
-		eps, err := or.ZDREndpoints(ctx)
+		eps, err := endpoints()
 		if err != nil {
-			return meter.Prices{Fallback: name, Profile: "OpenRouter"}, nil //nolint:nilerr // unreachable: the report says the cost is unknown
+			return meter.Prices{Fallback: name, Profile: "OpenRouter"}, nil //nolint:nilerr // the report says the cost is unknown
 		}
 		p, ok := openrouter.TypicalPrices(eps, fb.OpenRouter)
 		if !ok {
@@ -175,16 +230,7 @@ func fallbackPrices(ctx context.Context, load catalogLoader, cfg *config.Config,
 	if err != nil {
 		return meter.Prices{Fallback: name}, nil //nolint:nilerr // no route, no prices: the report says the cost is unknown
 	}
-	prices := bedrockPrices(name, route)
-	if bs, err := backupRoutes(c, stack); err == nil {
-		for _, b := range bs {
-			if prices.Backups == nil {
-				prices.Backups = map[string]meter.Prices{}
-			}
-			prices.Backups[b.Name] = bedrockPrices(b.Name, b.Route)
-		}
-	}
-	return prices, nil
+	return bedrockPrices(name, route), nil
 }
 
 func bedrockPrices(name string, route catalog.Route) meter.Prices {
@@ -198,14 +244,14 @@ func writeCost(w io.Writer, rep meter.Report) error {
 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	row := func(key string, t meter.Totals) {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.FrontierRequests,
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t\n", key, t.Requests, t.Failed, t.GPURequests, t.FallbackRequests(), t.HybridRequests,
 			t.PromptTokens, t.CompletionTokens, money(t.FrontierCostUSD))
 	}
 	label := "GROUP"
 	if rep.By != meter.ByNone {
 		label = strings.ToUpper(string(rep.By))
 	}
-	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tFRONTIER\tPROMPT TOK\tCOMPLETION TOK\tFRONTIER COST\t\n", label)
+	fmt.Fprintf(tw, "%s\tREQUESTS\tFAILED\tGPU\tFALLBACK\tHYBRID\tPROMPT TOK\tCOMPLETION TOK\tFRONTIER COST\t\n", label)
 	for _, g := range rep.Groups {
 		row(g.Key, g.Totals)
 	}
@@ -231,6 +277,9 @@ func writeCost(w io.Writer, rep meter.Report) error {
 		fmt.Fprintf(w, "Frontier: %s on Bedrock at %s in and %s out per 1M tokens.\n", rep.Prices.Fallback,
 			money(&rep.Prices.InPer1M), money(&rep.Prices.OutPer1M))
 	}
+	if h := rep.Prices.Hybrid; h != nil || rep.Total.HybridRequests > 0 {
+		writeHybridCost(w, rep)
+	}
 	if rep.GPU.Hours == 0 {
 		fmt.Fprintln(w, "GPU: no instance time recorded.")
 	} else {
@@ -242,6 +291,26 @@ func writeCost(w io.Writer, rep meter.Report) error {
 	}
 	_, err := fmt.Fprintf(w, "Total: %s\n", money(rep.TotalCostUSD))
 	return err
+}
+
+// writeHybridCost says what the plan agent's requests cost (Phase 10B),
+// apart from the fallback's: they are in FRONTIER COST too.
+func writeHybridCost(w io.Writer, rep meter.Report) {
+	t := rep.Total
+	fmt.Fprintf(w, "Hybrid: %d plan agent request(s), %d prompt and %d completion tokens, %s", t.HybridRequests,
+		t.HybridPromptTokens, t.HybridCompletionTokens, money(t.HybridCostUSD))
+	switch h := rep.Prices.Hybrid; {
+	case h == nil:
+		fmt.Fprintln(w, " (hybrid mode is off now).")
+	case h.Profile == "your API":
+		fmt.Fprintln(w, " (your API's prices aren't known).")
+	case !h.Known():
+		fmt.Fprintf(w, " (no price for %s).\n", h.Fallback)
+	case h.Profile == "OpenRouter":
+		fmt.Fprintf(w, ", %s on OpenRouter at %s in and %s out per 1M tokens (an estimate).\n", h.Fallback, money(&h.InPer1M), money(&h.OutPer1M))
+	default:
+		fmt.Fprintf(w, ", %s on Bedrock at %s in and %s out per 1M tokens.\n", h.Fallback, money(&h.InPer1M), money(&h.OutPer1M))
+	}
 }
 
 // money formats a dollar amount; nil is an amount that can't be known.

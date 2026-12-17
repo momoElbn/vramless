@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/ui/uitest"
 )
@@ -52,6 +54,36 @@ func TestStatusOnATerminal(t *testing.T) {
 	h.onATerminal()
 	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n")
 	golden(t, "status_terminal.golden.txt", seen(t, h, h.status()))
+}
+
+// Hybrid mode (Phase 10B): the plan agent's model, and today's hybrid
+// requests apart from the fallback's, on the same day.
+func TestStatusWithHybridOnATerminal(t *testing.T) {
+	h := newHarness(t)
+	h.onATerminal()
+	writeConfig(t, h.home, "stacks:\n  dev:\n    model: dev-tiny\n    hybrid: kimi-k3.1\n")
+	store, err := meter.OpenSQLite(filepath.Join(h.home, ".vramless", "usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for _, r := range []meter.Request{
+		{TS: now, Stack: "dev", Model: "vramless/dev-tiny", Backend: meter.BackendBedrock, Status: 200, Duration: time.Second,
+			PromptTokens: 1_000_000, CompletionTokens: 100_000, FallbackReason: "cold", FrontierModel: "ergo"},
+		{TS: now, Stack: "dev", Model: "vramless/kimi-k3.1", Backend: meter.BackendBedrock, Status: 200, Duration: time.Second,
+			PromptTokens: 200_000, CompletionTokens: 20_000, FrontierModel: "kimi-k3.1"},
+		{TS: now, Stack: "dev", Model: "vramless/kimi-k3.1", Backend: meter.BackendBedrock, Status: 200, Duration: time.Second,
+			PromptTokens: 100_000, CompletionTokens: 10_000, FrontierModel: "kimi-k3.1"},
+	} {
+		if err := store.Record(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = store.Close()
+	out := seen(t, h, h.status())
+	golden(t, "status_hybrid_terminal.golden.txt", out)
+	contains(t, out, "Hybrid    Kimi K3.1 answers opencode's plan agent, through Bedrock (us.moonshotai.kimi-k3.1)",
+		"3 request(s), 1 answered by the fallback (cold 1)", "Planning  2 hybrid request(s) today, 300,000 prompt and 30,000 completion tokens ($")
 }
 
 // What was run on 2026-12-15: removing twice, then purging, said nothing on

@@ -58,3 +58,14 @@ func TestDetectVersion(t *testing.T) {
 		t.Errorf("failing run: err = %v", err)
 	}
 }
+
+func TestAgentModels(t *testing.T) {
+	for v, want := range map[Version]bool{
+		{2, 5, 1}: true, {2, 5, 2}: true, {2, 6, 0}: true,
+		{2, 5, 0}: false, {2, 3, 2}: false, {1, 9, 9}: false, {3, 0, 0}: false,
+	} {
+		if got := v.AgentModels(); got != want {
+			t.Errorf("%s.AgentModels() = %v, want %v", v, got, want)
+		}
+	}
+}

@@ -39,7 +39,7 @@ func TestStatus(t *testing.T) {
 	out := h.status()
 	contains(t, out, "Stack dev in ca-central-1, model dev-tiny", "GPU:      READY: i-", "m7i.xlarge, ca-central-1a",
 		"Idle:     turns off in 14m0s without a request", "Gateway:  running on http://127.0.0.1:4141/v1",
-		"Today:", "h of GPU time", "0 request(s), 0 answered by the frontier model")
+		"Today:", "h of GPU time", "0 request(s), 0 answered by the fallback")
 	if strings.Contains(out, "Problems:") {
 		t.Errorf("a healthy stack has problems:\n%s", out)
 	}
@@ -145,7 +145,7 @@ func TestStatusShowsTheFallbacks(t *testing.T) {
 	// A config written before provider existed keeps Bedrock.
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny}}\n")
 	contains(t, h.status(), "Frontier: Amazon Ergo 1.0 answers while the GPU is off or busy, through Bedrock (us.amazon.ergo-1.0)",
-		"3 answered by the frontier model (cold 2, overload 1)")
+		"3 answered by the fallback (cold 2, overload 1)")
 	// With backups, status names them and where they run.
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, backups: [kimi-k2.5, glm-5, deepseek-v3.2]}}\n")
 	contains(t, h.status(), "through Bedrock (us.amazon.ergo-1.0); when it is busy, Kimi K2.5 (us-east-1 only), then GLM 5 (us-east-1 only), then DeepSeek V3.2 (us-east-1 only)")

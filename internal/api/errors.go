@@ -103,6 +103,18 @@ func writeRouterError(w http.ResponseWriter, err error) {
 			append(errorJSON(http.StatusServiceUnavailable, codeGPUUnavailable, err.Error()), '\n'))
 		return
 	}
+	var refused *router.RefusedError
+	if errors.As(err, &refused) {
+		// The provider's status and Retry-After, with the cause in the
+		// message: opencode shows the message.
+		retry := ""
+		if n, perr := strconv.Atoi(refused.HTTP.RetryAfter); perr == nil && n >= 0 {
+			retry = refused.HTTP.RetryAfter
+		}
+		status := refused.HTTP.StatusCode
+		writeErrorBody(w, status, retry, append(errorJSON(status, refused.Cause, refused.Msg), '\n'))
+		return
+	}
 	switch status, code := routerErrorStatus(err); code {
 	case codeModelNotFound, codeBackend:
 		writeError(w, status, code, err.Error())
@@ -116,7 +128,10 @@ func writeRouterError(w http.ResponseWriter, err error) {
 func routerErrorStatus(err error) (int, string) {
 	var unavailable *router.UnavailableError
 	var broken *router.BrokenError
+	var refused *router.RefusedError
 	switch {
+	case errors.As(err, &refused):
+		return refused.HTTP.StatusCode, refused.Cause
 	case errors.As(err, &unavailable):
 		return http.StatusServiceUnavailable, codeGPUUnavailable
 	case errors.Is(err, router.ErrUnknownModel):

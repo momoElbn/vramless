@@ -18,10 +18,14 @@ var testPrices = Prices{Fallback: "test-fallback", InPer1M: 1, OutPer1M: 2}
 // with two instances.
 func fixture() ([]Request, []Uptime) {
 	req := func(minutes int, model, backend, session string, prompt, completion, status int) Request {
-		return Request{
+		r := Request{
 			TS: t0.Add(time.Duration(minutes) * time.Minute), Stack: "dev", Model: model, Backend: backend,
 			PromptTokens: prompt, CompletionTokens: completion, Duration: time.Second, Status: status, SessionID: session,
 		}
+		if Frontier(backend) {
+			r.FallbackReason = "cold" // the fallback answered for the GPU
+		}
+		return r
 	}
 	reqs := []Request{
 		req(0, "qwen4-35b", BackendBedrock, "s-a", 1_000_000, 500_000, 200), // the GPU was cold
@@ -253,5 +257,40 @@ func TestBackupsArePricedAtTheirOwn(t *testing.T) {
 	reqs = append(reqs, Request{TS: t0, Backend: BackendBedrock, Status: 200, PromptTokens: 10, FrontierModel: "kimi-k2.5"})
 	if c := Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil).Total.FrontierCostUSD; c != nil {
 		t.Errorf("cost with an unpriced backup = %v, want unknown", *c)
+	}
+}
+
+// A hybrid request (Phase 10B) is a frontier request without a fallback
+// reason: it is counted and priced apart, at the hybrid model's prices, and
+// is still part of the frontier totals.
+func TestHybridApartFromTheFallback(t *testing.T) {
+	p := Prices{Fallback: "ergo", InPer1M: 1, OutPer1M: 2,
+		Hybrid: &Prices{Fallback: "kimi-k3.1", InPer1M: 4, OutPer1M: 20}}
+	reqs := []Request{
+		{TS: t0, Model: "vramless/qwen4-35b", Backend: BackendBedrock, Status: 200, PromptTokens: 1_000_000, CompletionTokens: 100_000,
+			FallbackReason: "cold", FrontierModel: "ergo"},
+		{TS: t0, Model: "vramless/kimi-k3.1", Backend: BackendBedrock, Status: 200, PromptTokens: 500_000, CompletionTokens: 50_000,
+			FrontierModel: "kimi-k3.1"},
+		{TS: t0, Model: "vramless/qwen4-35b", Backend: BackendGPU, Status: 200, PromptTokens: 10, CompletionTokens: 1},
+	}
+	rep := Summarize("dev", t0, t0.Add(time.Hour), ByModel, p, reqs, nil)
+	tot := rep.Total
+	if tot.FrontierRequests != 2 || tot.HybridRequests != 1 || tot.FallbackRequests() != 1 ||
+		tot.HybridPromptTokens != 500_000 || tot.HybridCompletionTokens != 50_000 || tot.FallbackReasons["cold"] != 1 {
+		t.Errorf("totals = %+v", tot)
+	}
+	// Ergo: 1 + 0.2; Kimi K3.1: 2 + 1.
+	if tot.HybridCostUSD == nil || *tot.HybridCostUSD != 3 || tot.FrontierCostUSD == nil || *tot.FrontierCostUSD != 4.2 {
+		t.Errorf("hybrid cost %v, frontier cost %v; want 3 and 4.2", tot.HybridCostUSD, tot.FrontierCostUSD)
+	}
+	// --by model splits them.
+	if len(rep.Groups) != 2 || rep.Groups[0].Key != "vramless/kimi-k3.1" || rep.Groups[0].HybridRequests != 1 ||
+		rep.Groups[1].HybridRequests != 0 || rep.Groups[1].FallbackRequests() != 1 {
+		t.Errorf("groups = %+v", rep.Groups)
+	}
+	// Without the hybrid model's prices its cost is unknown, never 0.
+	p.Hybrid = nil
+	if c := Summarize("dev", t0, t0.Add(time.Hour), ByNone, p, reqs, nil).Total.HybridCostUSD; c != nil {
+		t.Errorf("hybrid cost without its prices = %v, want unknown", *c)
 	}
 }
