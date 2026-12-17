@@ -49,7 +49,7 @@ On OpenRouter, also turn on **ZDR endpoints only** at [openrouter.ai/settings/pr
 Choose a model with `vramless models`. Its Frontier box shows, for each model:
 - a coding bar: [Epoch AI](https://epoch.ai/benchmarks)'s MirrorCode score, 0–100 (CC BY 4.0);
 - the Artificial Analysis Intelligence Index, a general score;
-- a cost level, low, medium or high: the model's price for a typical request compared with the other models, weighed by your own last 30 days of use;
+- a cost level, low, medium or high: the model's price for a typical request as a multiple of the cheapest model listed (low under 2×, medium under 5×, high from 5×), weighed by your own last 30 days of use;
 - the price per 1M tokens.
 
 `--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](bench/results/).

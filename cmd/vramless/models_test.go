@@ -152,19 +152,34 @@ func TestModelsBoxes(t *testing.T) {
 }
 
 func TestCostLevelsAndBars(t *testing.T) {
-	rows := []frontierRow{{Name: "a", InPer1M: 1, OutPer1M: 1}, {Name: "b", InPer1M: 2, OutPer1M: 2}, {Name: "c", InPer1M: 3, OutPer1M: 3},
-		{Name: "d", InPer1M: 3, OutPer1M: 3}, {Name: "e"}}
+	// By the multiple of the cheapest: under 2x low, under 5x medium, else
+	// high; close prices share a level, and no price gets none.
+	rows := []frontierRow{{Name: "a", InPer1M: 1, OutPer1M: 1}, {Name: "b", InPer1M: 1.9, OutPer1M: 1.9}, {Name: "c", InPer1M: 2, OutPer1M: 2},
+		{Name: "d", InPer1M: 4.9, OutPer1M: 4.9}, {Name: "e", InPer1M: 5, OutPer1M: 5}, {Name: "f"}}
 	setCostLevels(rows, costBasis{InputShare: 0.5})
-	for i, want := range []string{"low", "medium", "high", "high", ""} {
+	for i, want := range []string{"low", "low", "medium", "medium", "high", ""} {
 		if rows[i].Cost != want {
 			t.Errorf("%s: %q, want %q", rows[i].Name, rows[i].Cost, want)
 		}
 	}
+	// The catalog's prices, half and half: Ergo is low next to the cheapest
+	// backup, and Kimi K3.1 high.
+	rows = []frontierRow{{Name: "ergo", InPer1M: 1.1, OutPer1M: 3.3}, {Name: "kimi-k3.1", InPer1M: 4.4, OutPer1M: 22},
+		{Name: "deepseek-v3.2", InPer1M: 0.62, OutPer1M: 1.85}}
+	setCostLevels(rows, costBasis{InputShare: 0.5})
+	if rows[0].Cost != "low" || rows[1].Cost != "high" || rows[2].Cost != "low" {
+		t.Errorf("catalog prices: %+v", rows)
+	}
 	// The mix matters: input-heavy use makes cheap input the cheaper model.
 	rows = []frontierRow{{Name: "cheap-in", InPer1M: 1, OutPer1M: 20}, {Name: "cheap-out", InPer1M: 5, OutPer1M: 5}}
 	setCostLevels(rows, costBasis{InputShare: 0.95})
-	if rows[0].Cost != "low" || rows[1].Cost != "high" {
+	if rows[0].Cost != "low" || rows[1].Cost != "medium" {
 		t.Errorf("input-heavy: %+v", rows)
+	}
+	rows = []frontierRow{{Name: "cheap-in", InPer1M: 1, OutPer1M: 20}, {Name: "cheap-out", InPer1M: 5, OutPer1M: 5}}
+	setCostLevels(rows, costBasis{InputShare: 0.05})
+	if rows[0].Cost != "medium" || rows[1].Cost != "low" {
+		t.Errorf("output-heavy: %+v", rows)
 	}
 	score := func(v float64) *float64 { return &v }
 	for _, tc := range []struct {

@@ -29,12 +29,20 @@ const (
 	sortCost    = "cost"    // cheapest first, unknown prices last
 )
 
-// Cost levels: each third of the models shown, by what a typical request
-// costs. They are relative to each other, never dollar thresholds.
+// Cost levels: what a typical request costs, as a multiple of the cheapest
+// model shown. They compare the models; they are never dollar thresholds.
 const (
 	costLow    = "low"
 	costMedium = "medium"
 	costHigh   = "high"
+)
+
+// The multiples of the cheapest typical price where medium and high start:
+// a model up to twice the cheapest is still low, and one five times it or
+// more is high (D23).
+const (
+	mediumFrom = 2.0
+	highFrom   = 5.0
 )
 
 // codingSource says where the coding scores come from.
@@ -106,30 +114,28 @@ func (r frontierRow) typical(b costBasis) float64 {
 	return b.InputShare*r.InPer1M + (1-b.InputShare)*r.OutPer1M
 }
 
-// setCostLevels puts each priced row in the cheapest, middle or dearest
-// part of the priced rows: their distinct typical prices, cheapest to
-// dearest, spread evenly over low, medium and high (two prices are low and
-// high). Equal prices get the same level.
+// setCostLevels gives each priced row a level by its typical price as a
+// multiple of the cheapest row's: under mediumFrom low, under highFrom
+// medium, else high. Models at close prices share a level, however many
+// there are, and a row without a price gets none.
 func setCostLevels(rows []frontierRow, b costBasis) {
-	var prices []float64
+	cheapest := 0.0
 	for _, r := range rows {
-		if t := r.typical(b); t > 0 && !slices.Contains(prices, t) {
-			prices = append(prices, t)
+		if t := r.typical(b); t > 0 && (cheapest == 0 || t < cheapest) {
+			cheapest = t
 		}
 	}
-	slices.Sort(prices)
-	levels := []string{costLow, costMedium, costHigh}
 	for i := range rows {
 		t := rows[i].typical(b)
-		if t <= 0 {
-			continue
-		}
-		rank := slices.Index(prices, t)
-		if len(prices) == 1 {
+		switch {
+		case t <= 0:
+		case t < cheapest*mediumFrom:
 			rows[i].Cost = costLow
-			continue
+		case t < cheapest*highFrom:
+			rows[i].Cost = costMedium
+		default:
+			rows[i].Cost = costHigh
 		}
-		rows[i].Cost = levels[int(math.Round(float64(rank)*2/float64(len(prices)-1)))]
 	}
 }
 
@@ -288,9 +294,9 @@ func codingNote(c *codingSource) string {
 
 func costNote(b costBasis) string {
 	if b.FromUsage {
-		return fmt.Sprintf("Cost: low to high among these models, by the price of a typical request of your last 30 days (%.0f%% input tokens).", b.InputShare*100)
+		return fmt.Sprintf("Cost: a typical request of your last 30 days (%.0f%% input tokens) against the cheapest model shown: low under %gx, medium under %gx, high from %gx.", b.InputShare*100, mediumFrom, highFrom, highFrom)
 	}
-	return "Cost: low to high among these models, by the price of 1M input plus 1M output tokens (no usage yet to weigh them by)."
+	return fmt.Sprintf("Cost: 1M input plus 1M output tokens (no usage yet to weigh them by) against the cheapest model shown: low under %gx, medium under %gx, high from %gx.", mediumFrom, highFrom, highFrom)
 }
 
 // frontierProvider is the provider the box shows: --provider, else the

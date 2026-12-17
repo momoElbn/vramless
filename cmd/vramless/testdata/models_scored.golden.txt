@@ -12,11 +12,11 @@ Budget:
 Frontier (through OpenRouter):
     MODEL                   WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  ZDR PROVIDERS
   * Amazon Ergo 1.0 (ergo)  open     ########.. 155.0  -       10    low   0.9 / 2.8          1
-    Kimi K3.1 (kimi-k3.1)   open     ########## 160.0  40      11.5  high  2 / 5              2
+    Kimi K3.1 (kimi-k3.1)   open     ########## 160.0  40      11.5  low   2 / 5              2
   
   * the default. Score: Epoch AI's Capabilities Index (ECI), a general score across its benchmarks, not coding alone; the bar runs from 130 to the best shown. Read 2026-12-17 (epoch.ai, CC BY 4.0).
   Coding: Epoch AI's MirrorCode, the best setting it ran, 0–100, read 2026-12-16 (epoch.ai, CC BY 4.0); - where Epoch hasn't run the model.
   AA: Artificial Analysis's Intelligence Index v5, read 2026-12-15 (artificialanalysis.ai); a general score, not a coding one.
-  Cost: low to high among these models, by the price of 1M input plus 1M output tokens (no usage yet to weigh them by).
+  Cost: 1M input plus 1M output tokens (no usage yet to weigh them by) against the cheapest model shown: low under 2x, medium under 5x, high from 5x.
   Prices: the median of OpenRouter's zero-retention providers with tool calls, read now; Vramless sends requests only to such providers.
   OpenRouter bills you per request, from credits you buy (openrouter.ai/settings/credits).

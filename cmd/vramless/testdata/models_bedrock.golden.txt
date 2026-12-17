@@ -10,17 +10,17 @@ Budget:
   qwen4-35b-budget  g6.4xlarge, g6.2xlarge, gr6.4xlarge, g4dn.4xlarge  not measured  -
 
 Frontier (on Bedrock):
-       MODEL                          WEIGHTS  SCORE (ECI)       CODING  AA    COST    $ IN / OUT PER 1M  VIA        PROCESSED IN
-  ok * Amazon Ergo 1.0 (ergo)         open     ########.. 155.0  -       10    high    1.1 / 3.3          us         US
-  ok   DeepSeek V3.2 (deepseek-v3.2)  open     ###....... 140.0  -       9.25  low     0.62 / 1.85        on demand  us-east-1 only  a backup
-  ok   GLM 5 (glm-5)                  open     not scored        95.5    -     medium  1 / 3.2            on demand  us-east-1 only  a backup
-  ok   Kimi K2.5 (kimi-k2.5)          open     #####..... 145.0  -       -     medium  0.6 / 3            on demand  us-east-1 only  a backup
-  ok   Kimi K3.1 (kimi-k3.1)          open     ########## 160.0  40      11.5  high    4.4 / 22           us         CA, US
+       MODEL                          WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  VIA        PROCESSED IN
+  ok * Amazon Ergo 1.0 (ergo)         open     ########.. 155.0  -       10    low   1.1 / 3.3          us         US
+  ok   DeepSeek V3.2 (deepseek-v3.2)  open     ###....... 140.0  -       9.25  low   0.62 / 1.85        on demand  us-east-1 only  a backup
+  ok   GLM 5 (glm-5)                  open     not scored        95.5    -     low   1 / 3.2            on demand  us-east-1 only  a backup
+  ok   Kimi K2.5 (kimi-k2.5)          open     #####..... 145.0  -       -     low   0.6 / 3            on demand  us-east-1 only  a backup
+  ok   Kimi K3.1 (kimi-k3.1)          open     ########## 160.0  40      11.5  high  4.4 / 22           us         CA, US
   
   * the default. Score: Epoch AI's Capabilities Index (ECI), a general score across its benchmarks, not coding alone; the bar runs from 130 to the best shown. Read 2026-12-17 (epoch.ai, CC BY 4.0).
   Coding: Epoch AI's MirrorCode, the best setting it ran, 0–100, read 2026-12-16 (epoch.ai, CC BY 4.0); - where Epoch hasn't run the model.
   AA: Artificial Analysis's Intelligence Index v5, read 2026-12-15 (artificialanalysis.ai); a general score, not a coding one.
-  Cost: low to high among these models, by the price of 1M input plus 1M output tokens (no usage yet to weigh them by).
+  Cost: 1M input plus 1M output tokens (no usage yet to weigh them by) against the cheapest model shown: low under 2x, medium under 5x, high from 5x.
   ok: a new AWS account calls it as it is; no: it needs a request to AWS first (a quota increase, a form or a sales contact).
   A backup answers when the fallback is busy, if the stack lists it under backups (vramless init --backups).
   Prices: Bedrock's Standard tier through the stack's routing (auto), read 2026-12-17.
