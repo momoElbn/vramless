@@ -866,7 +866,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] `go run ./bench/frontier`: the result file has Epoch's coding scores, and `vramless models` shows the bars and cost levels.
 - [x] `go run ./bench/agentic` against a new account's Bedrock: agent sessions on Kimi K3.1, Kimi K3 and Nova 2 Lite, a smaller `max_tokens`, the global profile, and a pool with sessions at once. In `bench/results/bedrock-agentic-2026-12-16.json`.
 - [x] `go run ./bench/agentic` on the backup candidates (models on demand in us-east-1, and Ergo), then Kimi K3.1 alone and the pool with backups, three sessions at once while Kimi K3.1 is throttled. In `bench/results/bedrock-pool-2026-12-17.json`.
-- [ ] With the gateway (`vramless serve`) and a stack with backups: while Kimi K3.1 is throttled, opencode's requests are answered by a backup with no 429 reaching it, and `X-Vramless-Backend: bedrock` with `frontier_model` set in the usage rows.
+- [ ] With the gateway (`vramless serve`) and a stack with backups: while Kimi K3.1 is throttled, opencode's requests are answered by a backup with no 429 reaching it, and `X-Vramless-Backend: bedrock` with `frontier_model` set in the usage rows. (2026-12-17: passed with a probe script sending agent-shaped requests, not opencode itself, so still open: `bench/results/pool-live-2026-12-17.json`.)
 
 **Needs:** an OpenRouter account with a few dollars of credits (the person's). No AWS quota.
 
