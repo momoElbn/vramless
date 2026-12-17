@@ -98,7 +98,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use ergo, glm-5, glm-5.4,"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -156,32 +156,43 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 // with the quota's code, and without the flag the fallback goes off.
 func TestInitChecksTheFrontierModelsQuota(t *testing.T) {
 	h := newHarness(t)
-	out, err := h.init("", "--provider", "bedrock", "--fallback", "sonnet", "--idle-timeout", "15m", "--yes")
+	h.cloud.Quotas["L-B37A8021"] = 0
+	out, err := h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Bedrock quota for Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)",
-		"processed in ca-central-1 or ca-west-1.")
+	contains(t, out, "Bedrock quota for Kimi K3.1: the account's tokens-per-minute quota is 0 (L-B37A8021)",
+		"processed in ca-central-1, us-east-1, us-east-2 or us-west-2.")
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("Bedrock was called with a quota of 0")
 	}
-	contains(t, h.configFile(), "fallback: sonnet")
+	contains(t, h.configFile(), "fallback: kimi-k3.1")
 
+	// The default, Ergo, is read where it is called: us-east-1.
 	h = newHarness(t)
-	h.cloud.Quotas["L-B37A8021"] = 0
+	h.cloud.Quotas["L-6DEC8A2E"] = 0
 	out, err = h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "(L-B37A8021)", "Without a fallback, requests wait for the GPU")
+	contains(t, out, "(L-6DEC8A2E)", "processed in us-east-1, us-east-2, us-west-1 or us-west-2", "Without a fallback, requests wait for the GPU")
 	contains(t, h.configFile(), `fallback: "off"`)
 
-	// routing: country refuses a model without a Canada profile.
+	// routing: country: no model has a Canada profile. Named, it is refused;
+	// otherwise frontier models go off, with the reason.
 	h = newHarness(t)
 	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
 	out, err = h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA (those that have one: haiku, sonnet)") {
+	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA, where no frontier model on Bedrock has one") {
 		t.Errorf("init with routing country: %v\n%s", err, out)
+	}
+	out, err = h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
+	if err != nil {
+		t.Fatalf("init with routing country: %v\n%s", err, out)
+	}
+	contains(t, out, "routing: country keeps requests in CA, and no frontier model on Bedrock has a ca profile, so frontier models are off.")
+	if cfg := h.configFile(); !strings.Contains(cfg, `fallback: "off"`) || strings.Contains(cfg, "backups") {
+		t.Errorf("routing country wrote:\n%s", cfg)
 	}
 }
 
@@ -349,7 +360,7 @@ func TestInitGivesBedrockStacksBackups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, h.configFile(), "backups:\n      - glm-5\n      - kimi-k2.5\n")
+	contains(t, h.configFile(), "backups:\n      - kimi-k2.5\n      - glm-5\n      - deepseek-v3.2\n")
 
 	for _, tc := range []struct {
 		args []string
@@ -367,15 +378,12 @@ func TestInitGivesBedrockStacksBackups(t *testing.T) {
 		}
 	}
 
-	// Under routing: country, none reaches Canada, so the stack gets none,
-	// and naming one is refused.
+	// A backup routing: global can't reach (each runs in us-east-1 only) is
+	// refused.
 	h = newHarness(t)
-	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
-	if out, err := h.init("", "--provider", "bedrock", "--fallback", "sonnet", "--idle-timeout", "15m"); err != nil || strings.Contains(h.configFile(), "backups") {
-		t.Errorf("routing country: %v\n%s\n%s", err, out, h.configFile())
-	}
-	if _, err := h.init("", "--provider", "bedrock", "--fallback", "sonnet", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback glm-5 has no ca inference profile") {
-		t.Errorf("a backup routing country can't reach: %v", err)
+	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: global\n")
+	if _, err := h.init("", "--provider", "bedrock", "--fallback", "ergo", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback glm-5") {
+		t.Errorf("a backup routing global can't reach: %v", err)
 	}
 
 	// OpenRouter has no backups, and asking for one is refused.

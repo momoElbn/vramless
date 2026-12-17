@@ -1,0 +1,27 @@
+{
+  "source": "Epoch AI",
+  "benchmark": "MirrorCode",
+  "license": "CC BY 4.0",
+  "citation": "Epoch AI, 'Capabilities & benchmarking'. Published online at epoch.ai. Retrieved from https://epoch.ai/benchmarks",
+  "url": "https://epoch.ai/data/benchmark_data.zip",
+  "date": "2026-12-17",
+  "column": "Best score (across scorers)",
+  "models": {
+    "deepseek-v3.2": {
+      "score": null
+    },
+    "ergo": {
+      "score": null
+    },
+    "glm-5": {
+      "score": null
+    },
+    "kimi-k2.5": {
+      "score": null
+    },
+    "kimi-k3.1": {
+      "score": 43.3,
+      "version": "kimi-k3.1-pro-together_max"
+    }
+  }
+}

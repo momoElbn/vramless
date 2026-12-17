@@ -27,7 +27,7 @@ var costNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 func priced(in, out float64) catalogLoader {
 	return func() (*catalog.Catalog, error) {
 		fb := catalog.Fallback{Profiles: map[catalog.Geo]string{"us": "us.x"}, Prices: map[catalog.Geo]catalog.Prices{"us": {In: in, Out: out}}}
-		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"sonnet": fb, "kimi-k3.1": fb}}, nil
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": fb, "kimi-k3.1": fb}}, nil
 	}
 }
 
@@ -250,7 +250,7 @@ func TestCostThroughOpenRouter(t *testing.T) {
 	}))
 	defer srv.Close()
 	load := func() (*catalog.Catalog, error) {
-		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"kimi-k3.1": {OpenRouter: "m/k"}}}, nil
+		return &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"ergo": {OpenRouter: "m/k"}}}, nil
 	}
 	cmd := newCostCmd(load, func() time.Time { return costNow }, openrouter.Client{Site: srv.URL})
 	var out bytes.Buffer
@@ -259,6 +259,6 @@ func TestCostThroughOpenRouter(t *testing.T) {
 	if err := cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, out.String(), "Frontier: kimi-k3.1 on OpenRouter at $1.0000 in and $4.0000 out per 1M tokens, the median of its zero-retention providers now",
+	contains(t, out.String(), "Frontier: ergo on OpenRouter at $1.0000 in and $4.0000 out per 1M tokens, the median of its zero-retention providers now",
 		"$3.0000") // 1M in at $1, 0.5M out at $4
 }

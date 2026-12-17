@@ -24,6 +24,7 @@ type codingLoader func() (*results.Coding, error)
 // Sort orders of the Frontier box.
 const (
 	sortDefault = "default" // the default model first, then by name
+	sortScore   = "score"   // best Capabilities Index first, unscored last
 	sortCoding  = "coding"  // best coding score first, unscored last
 	sortCost    = "cost"    // cheapest first, unknown prices last
 )
@@ -144,19 +145,25 @@ func cmpFloat(a, b float64) int {
 
 // sortFrontier orders rows by --sort.
 func sortFrontier(rows []frontierRow, by string, b costBasis) {
-	switch by {
-	case sortCoding:
-		slices.SortStableFunc(rows, func(x, y frontierRow) int {
+	best := func(score func(frontierRow) *float64) func(x, y frontierRow) int {
+		return func(x, y frontierRow) int {
+			sx, sy := score(x), score(y)
 			switch {
-			case x.Coding == nil && y.Coding == nil:
+			case sx == nil && sy == nil:
 				return 0
-			case x.Coding == nil:
+			case sx == nil:
 				return 1
-			case y.Coding == nil:
+			case sy == nil:
 				return -1
 			}
-			return cmpFloat(*y.Coding, *x.Coding)
-		})
+			return cmpFloat(*sy, *sx)
+		}
+	}
+	switch by {
+	case sortScore:
+		slices.SortStableFunc(rows, best(func(r frontierRow) *float64 { return r.Capability }))
+	case sortCoding:
+		slices.SortStableFunc(rows, best(func(r frontierRow) *float64 { return r.Coding }))
 	case sortCost:
 		slices.SortStableFunc(rows, func(x, y frontierRow) int {
 			tx, ty := x.typical(b), y.typical(b)
@@ -190,26 +197,74 @@ func openRouterPrices(ctx context.Context, or openrouter.Client, rows []frontier
 	return true
 }
 
+// eciFloor is where the Capabilities Index bar starts: the frontier models
+// all score well above it, so a bar from 0 would show no difference.
+const eciFloor = 130
+
 // codingBar draws a 0–100 score as a bar ten cells wide, then the score.
 func codingBar(score *float64, utf8 bool) string {
 	if score == nil {
 		return "not scored"
 	}
-	s := min(max(*score, 0), 100)
+	return bar(*score/100, fmt.Sprintf("%g", *score), utf8)
+}
+
+// eciBar draws a Capabilities Index as a bar from eciFloor to top, the best
+// shown, then the index.
+func eciBar(score *float64, top float64, utf8 bool) string {
+	if score == nil {
+		return "not scored"
+	}
+	frac := 1.0
+	if top > eciFloor {
+		frac = (*score - eciFloor) / (top - eciFloor)
+	}
+	return bar(frac, fmt.Sprintf("%.1f", *score), utf8)
+}
+
+// bar draws a share of 0–1 ten cells wide, then label.
+func bar(frac float64, label string, utf8 bool) string {
+	s := min(max(frac, 0), 1) * 100
 	const width = 10
 	if !utf8 {
 		full := int(math.Round(s / 10))
-		return strings.Repeat("#", full) + strings.Repeat(".", width-full) + fmt.Sprintf(" %g", *score)
+		return strings.Repeat("#", full) + strings.Repeat(".", width-full) + " " + label
 	}
 	eighths := int(math.Round(s / 100 * width * 8))
 	full, part := eighths/8, eighths%8
-	bar := strings.Repeat("█", full)
+	b := strings.Repeat("█", full)
 	cells := full
 	if part > 0 {
-		bar += string([]rune("▏▎▍▌▋▊▉")[part-1])
+		b += string([]rune("▏▎▍▌▋▊▉")[part-1])
 		cells++
 	}
-	return bar + strings.Repeat("░", width-cells) + fmt.Sprintf(" %g", *score)
+	return b + strings.Repeat("░", width-cells) + " " + label
+}
+
+// topScore is the best Capabilities Index among rows, or 0.
+func topScore(rows []frontierRow) float64 {
+	top := 0.0
+	for _, r := range rows {
+		if r.Capability != nil {
+			top = max(top, *r.Capability)
+		}
+	}
+	return top
+}
+
+// mirrorCode shows a MirrorCode score, or "-" where Epoch hasn't run it.
+func mirrorCode(score *float64) string {
+	if score == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%g", *score)
+}
+
+func capabilityNote(s *scoreSource) string {
+	if s == nil {
+		return "Score: none yet (bench/frontier hasn't been run for this release)."
+	}
+	return fmt.Sprintf("Score: %s's Capabilities Index (ECI), a general score across its benchmarks, not coding alone; the bar runs from %d to the best shown. Read %s (epoch.ai, CC BY 4.0).", s.Source, eciFloor, s.Date)
 }
 
 // costMark shows a cost level.
@@ -228,7 +283,7 @@ func codingNote(c *codingSource) string {
 	if c == nil {
 		return "Coding: no score yet (bench/frontier hasn't been run for this release)."
 	}
-	return fmt.Sprintf("Coding: %s's %s, the best setting it ran, 0–100, read %s (epoch.ai, %s).", c.Source, c.Benchmark, c.Date, c.License)
+	return fmt.Sprintf("Coding: %s's %s, the best setting it ran, 0–100, read %s (epoch.ai, %s); - where Epoch hasn't run the model.", c.Source, c.Benchmark, c.Date, c.License)
 }
 
 func costNote(b costBasis) string {

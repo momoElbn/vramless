@@ -104,8 +104,9 @@ vramless status [--stack dev]
     - the Artificial Analysis Intelligence Index as a number, marked general;
     - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: the box's distinct typical-request prices, cheapest to dearest, spread evenly over the three levels (two prices are low and high; equal prices share a level). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or threshold is written in the code, and a model without a price gets no level;
     - for Bedrock, the regions and the quota as above; for OpenRouter, how many zero-retention providers serve it.
+  - **Frontier, from D23 (2026-12-17):** `vramless models` starts with the headline. Each Bedrock row starts with a green circle when a new account calls the model as it is (the catalog's `out_of_box_checked`), the account's quota for it isn't 0 and the routing reaches it, else a red one with the reason (`ok` and `no` without UTF-8); a line under the box says what each means. The bar becomes Epoch AI's Capabilities Index (ECI) from the newest `frontier-capability-<date>.json`, a general score fitted across Epoch's benchmarks, marked as not coding alone, drawn from 130 to the best model shown (the frontier models all score well above 130, and a bar from 0 would hide their differences); the number after it. MirrorCode stays as a number (CODING), "-" where Epoch hasn't run the model. The Artificial Analysis column shows only when it scores a model shown. `--sort score` orders by the index.
 
-    `--sort coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. A note under the box says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
+    `--sort score|coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. A note under the box says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
 
   `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask, and from Phase 10A Epoch AI ("Epoch AI, Capabilities & benchmarking, epoch.ai", CC BY 4.0). `vramless models list` keeps Phase 1's table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
@@ -157,7 +158,7 @@ stacks:
     max_uptime: 12h
     cold_policy: fallback       # fallback | wait | error
     wait_timeout: 10m
-    fallback: kimi-k3.1         # a frontier model (the catalog's fallbacks), an apis name | off
+    fallback: ergo              # a frontier model (the catalog's fallbacks), an apis name | off
     provider: bedrock           # bedrock | openrouter: where the catalog's frontier models are reached (Phase 10A)
     hybrid: off                 # a frontier model or an apis name answers opencode's plan agent | off (init asks from Phase 10A; served from Phase 10B)
     routing: auto               # auto | country | global: which Bedrock inference profile the frontier model is reached through
@@ -172,9 +173,9 @@ Rules:
 - `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
-- `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`kimi-k3.1`). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
+- `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`ergo`, D23). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
 - Phase 10A adds `provider: bedrock` after `fallback`: `bedrock` (the default) or `openrouter`, where the catalog's frontier models are reached; `routing` applies to Bedrock only. It also adds `apis.<name>` at the top level, the person's own OpenAI-compatible endpoints: `base_url` (HTTPS), `model`, `location` (where the provider processes requests, as the person states it), `context` and `max_output`, and optional prices with a date. An API's name can't be a catalog name or `off`; `fallback` and `hybrid` may name it, whatever `provider` says.
-- Phase 10A also adds `backups` after `provider`: a list of the catalog's frontier models that answer, through Bedrock, when the fallback is busy (D22). It needs `provider: bedrock` and a catalog fallback; a backup can't be the fallback, `off`, or listed twice, and the stack's `routing` must reach it (`up` and `serve` refuse it otherwise). No key, or an empty list, means none: the fallback alone, retried for a short while. `init` writes the catalog's backups that the routing reaches (`backup: true`; today `kimi-k2.5` and `glm-5`) into a new Bedrock stack; `--backups` names others or `off`. They are not in the example above, which is what a stack without `init` gets.
+- Phase 10A also adds `backups` after `provider`: a list of the catalog's frontier models that answer, through Bedrock, when the fallback is busy (D22). It needs `provider: bedrock` and a catalog fallback; a backup can't be the fallback, `off`, or listed twice, and the stack's `routing` must reach it (`up` and `serve` refuse it otherwise). No key, or an empty list, means none: the fallback alone, retried for a short while. `init` writes the catalog's backups that the routing reaches (`backup: <rank>`, in that order; today `kimi-k2.5`, `glm-5` and `deepseek-v3.2`) into a new Bedrock stack; `--backups` names others or `off`. They are not in the example above, which is what a stack without `init` gets.
 - Phase 10B adds `hybrid: off` after `fallback`: `off` or a frontier model, which then answers opencode's plan agent. Like `fallback`, it names an entry of the catalog's `fallbacks` (the frontier models on Bedrock). The two are independent: hybrid mode works with the fallback off, and the other way round.
 - `telemetry.otlp_endpoint` is the base URL of an OTLP/HTTP collector, such as `http://127.0.0.1:4318`; spans go to `<base>/v1/traces`. Empty (the default) turns tracing off.
 - The file is written atomically with mode 0600, in a directory with mode 0700.
@@ -198,7 +199,7 @@ models:
                 --language-model-only, --load-format, runai_streamer]
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
-    fallback: kimi-k3.1
+    fallback: ergo
   - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
@@ -218,28 +219,14 @@ models:
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
-fallbacks:   # the frontier models on Bedrock (D19), as the Frontier box shows them; profiles from ListInferenceProfiles, 2026-12-15
-  kimi-k3.1:     { bedrock_model_id: moonshotai.kimi-k3.1, open_weights: true, default: true,
+fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of the box (D23), as the Frontier box shows them
+  ergo:          { bedrock_model_id: amazon.ergo-1.0, open_weights: true, default: true, out_of_box_checked: 2026-12-17,
+                   profiles: { us: us.amazon.ergo-1.0, global: global.amazon.ergo-1.0 }, call_in: { us: us-east-1 } }   # D23
+  kimi-k3.1:     { bedrock_model_id: moonshotai.kimi-k3.1, open_weights: true, out_of_box_checked: 2026-12-17,
                    profiles: { us: us.moonshotai.kimi-k3.1, global: global.moonshotai.kimi-k3.1 } }
-  kimi-k3:       { bedrock_model_id: moonshotai.kimi-k3, open_weights: true,
-                   profiles: { us: us.moonshotai.kimi-k3, global: global.moonshotai.kimi-k3 } }
-  kimi-k2.5:     { bedrock_model_id: moonshotai.kimi-k2.5, open_weights: true, backup: true, on_demand: { us: us-east-1 } }   # D22
-  glm-5:         { bedrock_model_id: zai.glm-5, open_weights: true, backup: true, on_demand: { us: us-east-1 } }             # D22
-  ergo:          { bedrock_model_id: amazon.ergo-1.0, open_weights: true, profiles: { global: global.amazon.ergo-1.0 } }
-  glm-5.4:       { bedrock_model_id: zai.glm-5.4, open_weights: true, profiles: { global: global.zai.glm-5.4 } }
-  gpt-6.3-astra: { bedrock_model_id: openai.gpt-6.3-astra, profiles: { us: us.openai.gpt-6.3-astra, global: global.openai.gpt-6.3-astra } }
-  gpt-6-sol:     { bedrock_model_id: openai.gpt-6-sol, profiles: { us: us.openai.gpt-6-sol, global: global.openai.gpt-6-sol } }
-  gpt-6-luna:    { bedrock_model_id: openai.gpt-6-luna, profiles: { us: us.openai.gpt-6-luna, global: global.openai.gpt-6-luna } }
-  gpt-6.1-sol:   { bedrock_model_id: openai.gpt-6.1-sol, profiles: { us: us.openai.gpt-6.1-sol, global: global.openai.gpt-6.1-sol } }
-  gpt-6.1-terra: { bedrock_model_id: openai.gpt-6.1-terra, profiles: { us: us.openai.gpt-6.1-terra, global: global.openai.gpt-6.1-terra } }
-  gpt-5.4:       { bedrock_model_id: openai.gpt-5.4, profiles: { us: us.openai.gpt-5.4, global: global.openai.gpt-5.4 } }
-  sonnet:        { bedrock_model_id: anthropic.claude-sonnet-5-5,
-                   profiles: { ca: ca.anthropic.claude-sonnet-5-5, us: us.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 } }
-  haiku:         { bedrock_model_id: anthropic.claude-haiku-5-5,
-                   profiles: { ca: ca.anthropic.claude-haiku-5-5, us: us.anthropic.claude-haiku-5-5, global: global.anthropic.claude-haiku-5-5 } }
-  opus:          { bedrock_model_id: anthropic.claude-opus-5-5, profiles: { us: us.anthropic.claude-opus-5-5, global: global.anthropic.claude-opus-5-5 } }
-  grok-4.7:      { bedrock_model_id: xai.grok-4.7, profiles: { us: us.xai.grok-4.7, global: global.xai.grok-4.7 } }
-  grok-4.6:      { bedrock_model_id: xai.grok-4.6, profiles: { us: us.xai.grok-4.6, global: global.xai.grok-4.6 } }
+  kimi-k2.5:     { bedrock_model_id: moonshotai.kimi-k2.5, open_weights: true, backup: 1, call_in: { us: us-east-1 }, ... }      # D22
+  glm-5:         { bedrock_model_id: zai.glm-5, open_weights: true, backup: 2, call_in: { us: us-east-1 }, ... }                 # D22
+  deepseek-v3.2: { bedrock_model_id: deepseek.v3.2, open_weights: true, backup: 3, call_in: { us: us-east-1 }, ... }             # D23
 # Every entry also has: name (as shown, "Kimi K3.1"); endpoint: converse; context and max_output from its model card
 # (max_output left out when the card states none); retention: zero (the card says Bedrock keeps nothing) or required
 # (the model fails under data retention mode none); cache_points: true when the model takes Converse's explicit
@@ -255,10 +242,13 @@ fallbacks:   # the frontier models on Bedrock (D19), as the Frontier box shows t
 # list was checked. The Bedrock fields stay where they are (bedrock_model_id and the fields after it): an entry needs
 # openrouter, bedrock_model_id or both, and the Bedrock rules apply only to an entry that has bedrock_model_id.
 # (The first draft of this contract moved them under bedrock:; keeping them flat kept every Phase 10 file valid.)
-# From Phase 10A (D22) an entry may have, instead of a profile for a country, on_demand: { us: us-east-1 }: the model is
-# called by its ID, without an inference profile, in that one Region (which must be in that country), and its geo quota
-# is its on-demand one there. Routing treats it like that country's profile. backup: true marks the models a new
-# Bedrock stack gets as backups (config contract).
+# From Phase 10A (D22, D23) an entry may have call_in: { us: us-east-1 }: the Region, in that country, Bedrock is called
+# in for that country rather than the stack's. With a us profile, that profile is called there (Ergo's us profile is
+# offered only from us-east-1); without one, the model is called by its ID, on demand, and runs in that one Region.
+# Its geo quota is then the one in that Region, and routing treats it like that country's profile. backup: <rank>
+# marks the models a new Bedrock stack gets as backups, 1 first (config contract); no two share a rank.
+# out_of_box_checked: <YYYY-MM-DD> is the day a new account called the model without a quota request, a form or a
+# sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0.
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
@@ -846,6 +836,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `bench/agentic` (added 2026-12-16, D21): replays a coding agent's session (tools, a growing context, streaming) against Bedrock through the Vramless Bedrock adapter, with backoff on throttling, an optional pool of profiles across models, and sessions at once; the result goes to `bench/results/bedrock-agentic-<date>.json`.
 - `X-Vramless-Backend: openrouter|api` and the same `backend` values in usage rows (contracts).
 - The frontier pool (added 2026-12-17, D22; routing contract): `internal/backend/pool` moves a refused request to the stack's next frontier model at once and waits at most 30 s once all refuse. Backups (config and catalog contracts): Kimi K2.5 and GLM 5, called on demand in us-east-1, the strongest models `bench/agentic` found that a new account reaches without the Kimi limit (`bench/results/bedrock-pool-2026-12-17.json`). `up` names each backup and the Region its requests are processed in, `vramless models` marks them, and usage rows record which model answered (`frontier_model`, meter schema 4), so `vramless cost` prices each request at that model's prices (the cost is unknown for a model the stack's prices don't cover). `bench/agentic` pool entries take a Region: `model@profile@region`.
+- The out-of-the-box catalog (added 2026-12-17, D23): the catalog keeps only frontier models a new account calls on Bedrock without a quota request, a form or a sales contact, checked by calling each (`bench/results/bedrock-out-of-box-2026-12-17.json`): Amazon Ergo 1.0, the new default, through its us profile called in us-east-1 (`call_in`, catalog contract); Kimi K3.1; and the backups Kimi K2.5, GLM 5 and DeepSeek V3.2, in that order (`backup: <rank>`). The 12 others (Claude, GPT and Grok, GLM 5.4, Kimi K3) are removed: each was refused or had a quota of 0. With no Canada profile left, `init` under `routing: country` turns frontier models off and says why. The checks of a model called in another Region (its profile's Regions, its quota and `init`'s one-token call) are made in that Region (`awsx.Clients.In`).
+- `vramless models` (D23): the headline first; a green circle on each Frontier row a new account can call as it is (the catalog's `out_of_box_checked`), red when it can't, when the account's quota for it is 0, or when the routing doesn't reach it (`ok` and `no` without UTF-8). The bar becomes Epoch's Capabilities Index, a general score, from 130 to the best model shown, which `bench/frontier` reads from the same Epoch zip into `bench/results/frontier-capability-<date>.json`; MirrorCode stays as a number (CODING) where Epoch ran it; the AA column shows only when it scores a model shown. `--sort score` sorts by the index. Every command's headline has a blank line above it.
 - `down --remove` also deletes the provider keys from SSM, and says the OpenRouter key works until it is revoked at OpenRouter.
 - The README's frontier section, and the start of the site (`site/`, which Phase 11 finishes): a page in the look of the ad drafts with a whole section on the frontier setup and what each provider needs.
 
@@ -857,7 +849,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Golden files: `vramless models` with bars, "not scored", the three cost levels and a model without a price, for both providers; `status` with the month's OpenRouter spend, credits used up and a new account's limit.
 - [x] `bench/frontier` tests against a small made-up Epoch zip.
 - [x] `bench/agentic` tests against a scripted fake model: a session that fixes the bug after one throttle, giving up after the longest backoff, an error ending the session with the account ID left out, the made-up project's tools, and a pool moving on without waiting, then backing off once every profile has refused.
-- [x] Pool tests: a refused request moves on at once and stays on the model that answered, back to the first after a minute; the wait only once all refuse, 2, 4, 8, 16 s and no more than 30 s; overflow gets one pass and no wait; `Retry-After` and a closed model's longer rest; a 400 not moved; cancel ends the wait. Router: overflow marks the request no-wait and the answering model reaches the usage row. Catalog, config and `init` tests for `on_demand`, `backup` and `backups`, including `routing: country`.
+- [x] Pool tests: a refused request moves on at once and stays on the model that answered, back to the first after a minute; the wait only once all refuse, 2, 4, 8, 16 s and no more than 30 s; overflow gets one pass and no wait; `Retry-After` and a closed model's longer rest; a 400 not moved; cancel ends the wait. Router: overflow marks the request no-wait and the answering model reaches the usage row. Catalog, config and `init` tests for `call_in`, `backup` and `backups`, including `routing: country`.
+- [x] Catalog, `bench/frontier` and `vramless models` tests for D23: the five models, each with a price and `out_of_box_checked`; Ergo's us profile called in us-east-1; the backups' order; `routing: country` turning frontier models off; the Capabilities Index read from a made-up Epoch zip; the circles (red for a quota of 0 or no route), the bar, `--sort score`, no AA column without AA scores, and the headline's blank line.
 
 **🟠 Live checks**
 - [ ] With a new OpenRouter account: `init` connects it in the browser and the key is only in SSM; with credits added, Phase 10's cold start answers from OpenRouter with tool calls (`X-Vramless-Backend: openrouter`), and `status` shows the month's spend.

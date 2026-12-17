@@ -70,7 +70,7 @@ that backend's TLS certificate (the SHA-256 of its DER encoding, in hex)
 instead of checking it against CAs.
 
 While the GPU is off, starting, being reclaimed or full, the stack's frontier
-model on Bedrock answers (its fallback, Kimi K3.1 by default), through the
+model on Bedrock answers (its fallback, Amazon Ergo 1.0 by default), through the
 inference profile its routing picks. With --backend-url there is no fallback.
 
 Every completion request is recorded in ~/.vramless/usage.db (see

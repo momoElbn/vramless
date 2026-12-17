@@ -37,23 +37,26 @@ func TestCatalogContents(t *testing.T) {
 			t.Errorf("model %s is missing", id)
 		}
 	}
-	// Kimi K3.1 is the default frontier model (VRAMLESS.md, D19), reached
-	// from ca-central-1 through its US profile.
-	if got := c.DefaultFallback(); got != "kimi-k3.1" {
-		t.Errorf("the default fallback is %q, want kimi-k3.1", got)
+	// Amazon Ergo 1.0 is the default frontier model (VRAMLESS.md, D23),
+	// reached from ca-central-1 through its US profile, called in us-east-1.
+	if got := c.DefaultFallback(); got != "ergo" {
+		t.Errorf("the default fallback is %q, want ergo", got)
 	}
-	r, err := c.Fallbacks["kimi-k3.1"].Route("ca-central-1", catalog.RoutingAuto)
-	if err != nil || r.ProfileID != "us.moonshotai.kimi-k3.1" || !r.Prices.Known() {
+	r, err := c.Fallbacks["ergo"].Route("ca-central-1", catalog.RoutingAuto)
+	if err != nil || r.ProfileID != "us.amazon.ergo-1.0" || r.Region != "us-east-1" || r.OnDemand || !r.Prices.Known() {
+		t.Errorf("ergo from ca-central-1: %+v, %v; want its US profile in us-east-1, priced", r, err)
+	}
+	r, err = c.Fallbacks["kimi-k3.1"].Route("ca-central-1", catalog.RoutingAuto)
+	if err != nil || r.ProfileID != "us.moonshotai.kimi-k3.1" || r.Region != "" || !r.Prices.Known() {
 		t.Errorf("kimi-k3.1 from ca-central-1: %+v, %v; want its US profile, priced", r, err)
 	}
-	// Only Anthropic's models have a Canada profile.
-	if got, want := c.HasProfile(catalog.GeoCanada), []string{"haiku", "sonnet"}; !slices.Equal(got, want) {
-		t.Errorf("models with a Canada profile: %v, want %v", got, want)
+	// None has a Canada profile: routing country leaves no frontier model.
+	if got := c.HasProfile(catalog.GeoCanada); len(got) != 0 {
+		t.Errorf("models with a Canada profile: %v, want none", got)
 	}
-	// Every frontier model of the plan's Frontier box and the backups (D22),
-	// each with its model card's context and at least one priced profile.
-	want := []string{"ergo", "glm-5", "glm-5.4", "gpt-5.4", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.1-terra",
-		"gpt-6.3-astra", "grok-4.6", "grok-4.7", "haiku", "kimi-k2.5", "kimi-k3", "kimi-k3.1", "opus", "sonnet"}
+	// Only models a new account calls out of the box (D23), each with its
+	// model card's context and at least one priced profile.
+	want := []string{"deepseek-v3.2", "ergo", "glm-5", "kimi-k2.5", "kimi-k3.1"}
 	if got := slices.Sorted(maps.Keys(c.Fallbacks)); !slices.Equal(got, want) {
 		t.Errorf("fallbacks = %v, want %v", got, want)
 	}
@@ -62,19 +65,19 @@ func TestCatalogContents(t *testing.T) {
 		for _, p := range f.Prices {
 			priced = priced || p.Known()
 		}
-		if f.Context == 0 || !priced {
-			t.Errorf("fallback %s: context %d, prices %v: want the card's context and a price", name, f.Context, f.Prices)
+		if f.Context == 0 || !priced || !f.OutOfBox() {
+			t.Errorf("fallback %s: context %d, prices %v, out of box %q: want the card's context, a price and the day it was checked", name, f.Context, f.Prices, f.OutOfBoxChecked)
 		}
 	}
-	// The backups: each reached from the default Region under routing auto,
-	// and not reached under routing country.
-	if got, want := c.Backups(), []string{"glm-5", "kimi-k2.5"}; !slices.Equal(got, want) {
+	// The backups, strongest first: each on demand in us-east-1 under
+	// routing auto, and not reached under routing country.
+	if got, want := c.Backups(), []string{"kimi-k2.5", "glm-5", "deepseek-v3.2"}; !slices.Equal(got, want) {
 		t.Errorf("backups = %v, want %v", got, want)
 	}
 	for _, name := range c.Backups() {
 		f := c.Fallbacks[name]
 		r, err := f.Route("ca-central-1", catalog.RoutingAuto)
-		if err != nil || r.Region != "us-east-1" || r.ProfileID != f.BedrockModelID || !r.Prices.Known() {
+		if err != nil || r.Region != "us-east-1" || !r.OnDemand || r.ProfileID != f.BedrockModelID || !r.Prices.Known() {
 			t.Errorf("backup %s from ca-central-1: route %+v, err %v; want on demand in us-east-1, priced", name, r, err)
 		}
 		if _, err := f.Route("ca-central-1", catalog.RoutingCountry); err == nil {
@@ -82,8 +85,8 @@ func TestCatalogContents(t *testing.T) {
 		}
 	}
 	for _, m := range c.Models {
-		if f := m.FallbackName(); f != "" && f != "kimi-k3.1" {
-			t.Errorf("model %s falls back to %s, want the default kimi-k3.1", m.ID, f)
+		if f := m.FallbackName(); f != "" && f != "ergo" {
+			t.Errorf("model %s falls back to %s, want the default ergo", m.ID, f)
 		}
 	}
 }

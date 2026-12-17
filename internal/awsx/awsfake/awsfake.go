@@ -158,11 +158,16 @@ func New(region string) *Cloud {
 		VCPUs: map[string]int32{
 			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16,
 		},
-		// The Spot quotas, and Kimi K3.1's tokens per minute (US and global).
-		Quotas:    map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32, "L-B37A8021": 1e6, "L-8D6762F0": 1e6},
-		Retention: "inherit",
-		PublicIP:  "127.0.0.1",
-		Errors:    map[string]error{},
+		// The Spot quotas, and the tokens per minute of the catalog's frontier
+		// models: Kimi K3.1 (US and global), Ergo (US, from us-east-1, and
+		// global), then the backups on demand in us-east-1. Any other is 0.
+		Quotas: map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32, "L-B37A8021": 1e6, "L-8D6762F0": 1e6,
+			"L-6DEC8A2E": 1e7, "L-A0973153": 1e7, "L-B8D04761": 1e8, "L-99316427": 1e8, "L-C43703DE": 1e8},
+		// Ergo's us profile exists only from us-east-1, and routes there.
+		ProfileRegions: map[string][]string{"us.amazon.ergo-1.0": {"us-east-1", "us-east-2", "us-west-1", "us-west-2"}},
+		Retention:      "inherit",
+		PublicIP:       "127.0.0.1",
+		Errors:         map[string]error{},
 	}
 }
 

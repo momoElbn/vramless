@@ -411,7 +411,7 @@ func fallbackLine(ctx context.Context, load catalogLoader, clients *awsx.Clients
 		return stack.Fallback + ", which the stack's routing can't reach"
 	}
 	if clients != nil {
-		if q := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
+		if q := awsx.BedrockQuotaCheck(ctx, clients.In(route.Region), fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
 			found.add(fmt.Sprintf("the fallback, %s: %s", fb.Name, q.Problem), q.Fix)
 		}
 	}

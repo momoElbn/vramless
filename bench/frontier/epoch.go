@@ -36,30 +36,67 @@ const epochBenchmark = "MirrorCode"
 // "not scored". Check new versions by hand: a near name (gpt-6.2-astra for
 // gpt-6.3-astra) is another model.
 var epochModels = map[string]string{
-	"kimi-k3.1":     "kimi-k3.1-pro-together", // Kimi K3.1 Pro, as Together serves it
-	"sonnet":        "claude-sonnet-5-5",
-	"haiku":         "claude-haiku-5-5",
-	"opus":          "claude-opus-5-5",
-	"gpt-6-sol":     "gpt-6-sol",
-	"gpt-6-luna":    "gpt-6-luna",
-	"gpt-6.1-sol":   "gpt-6.1-sol",
-	"gpt-6.1-terra": "gpt-6.1-terra",
-	"gpt-5.4":       "gpt-5.4-2026-03-05",
-	"grok-4.7":      "grok-4.7",
-	"grok-4.6":      "grok-4.6",
+	"kimi-k3.1": "kimi-k3.1-pro-together", // Kimi K3.1 Pro, as Together serves it
+	// Epoch hasn't run Ergo, Kimi K2.5, GLM 5 or DeepSeek V3.2 on MirrorCode
+	// (2026-12-17).
 }
 
-// codingFromEpoch reads Epoch's zip and scores each catalog model on
-// MirrorCode: the best of the settings Epoch ran it at, times 100.
-func codingFromEpoch(ctx context.Context, client *http.Client, zipURL, date string, cat *catalog.Catalog) (results.Coding, error) {
+// eciFile is the Epoch Capabilities Index in the zip: one score per model,
+// fitted across Epoch's benchmarks (a general score, not a coding one).
+const eciFile = "epoch_capabilities_index/eci_scores.csv"
+
+// eciModels are the index's model names ("Model" column) for the catalog's
+// models. A model it doesn't list is "not scored".
+var eciModels = map[string]string{
+	"ergo":          "Amazon Ergo",
+	"kimi-k3.1":     "Kimi K3.1 Pro",
+	"kimi-k2.5":     "Kimi K2.5",
+	"glm-5":         "GLM-5",
+	"deepseek-v3.2": "DeepSeek-V3.2",
+}
+
+// openEpoch downloads Epoch's zip.
+func openEpoch(ctx context.Context, client *http.Client, zipURL string) (*zip.Reader, error) {
 	data, err := download(ctx, client, zipURL)
 	if err != nil {
-		return results.Coding{}, err
+		return nil, err
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return results.Coding{}, fmt.Errorf("epoch: the zip: %w", err)
+		return nil, fmt.Errorf("epoch: the zip: %w", err)
 	}
+	return zr, nil
+}
+
+// capabilityFromEpoch scores each catalog model on the Epoch Capabilities
+// Index.
+func capabilityFromEpoch(zr *zip.Reader, zipURL, date string, cat *catalog.Catalog) (results.Frontier, error) {
+	rows, err := readCSV(zr, eciFile)
+	if err != nil {
+		return results.Frontier{}, err
+	}
+	res := results.Frontier{Source: "Epoch AI", Index: "Epoch Capabilities Index", License: "CC BY 4.0", Citation: epochCitation,
+		URL: zipURL, Date: date, Models: map[string]results.FrontierScore{}}
+	for _, name := range slices.Sorted(maps.Keys(cat.Fallbacks)) {
+		var score results.FrontierScore
+		for _, r := range rows {
+			if want := eciModels[name]; want != "" && r["Model"] == want {
+				if f, err := strconv.ParseFloat(r["eci"], 64); err == nil && f > 0 {
+					score = results.FrontierScore{Score: &f, Name: r["Model"]}
+				}
+			}
+		}
+		if score.Score == nil {
+			slog.Warn("not in Epoch's Capabilities Index", slog.String("model", name), slog.String("epoch", eciModels[name]))
+		}
+		res.Models[name] = score
+	}
+	return res, nil
+}
+
+// codingFromEpoch scores each catalog model on MirrorCode: the best of the
+// settings Epoch ran it at, times 100.
+func codingFromEpoch(zr *zip.Reader, zipURL, date string, cat *catalog.Catalog) (results.Coding, error) {
 	meta, err := readCSV(zr, "benchmark_metadata.csv")
 	if err != nil {
 		return results.Coding{}, err

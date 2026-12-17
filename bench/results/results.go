@@ -29,8 +29,22 @@ type Frontier struct {
 	Version string `json:"version"`
 	URL     string `json:"url"`
 	Date    string `json:"date"` // YYYY-MM-DD the source was read
+	// License and Citation are how the data may be reused and must be
+	// credited, when the source says.
+	License  string `json:"license,omitempty"`
+	Citation string `json:"citation,omitempty"`
 	// Models are by catalog fallback name.
 	Models map[string]FrontierScore `json:"models"`
+}
+
+// CapabilityPrefix starts the name of bench/frontier's Epoch Capabilities
+// Index files: frontier-capability-<YYYY-MM-DD>.json, in Frontier's shape.
+const CapabilityPrefix = "frontier-capability-"
+
+// NewestCapability returns the newest committed Epoch Capabilities Index
+// result, or nil when none is committed yet.
+func NewestCapability() (*Frontier, error) {
+	return newestIndex(files, CapabilityPrefix)
 }
 
 // FrontierScore is a model's score, or why it has none.
@@ -48,7 +62,11 @@ func NewestFrontier() (*Frontier, error) {
 }
 
 func newestFrontier(fsys fs.FS) (*Frontier, error) {
-	names, err := fs.Glob(fsys, FrontierPrefix+"*.json")
+	return newestIndex(fsys, FrontierPrefix)
+}
+
+func newestIndex(fsys fs.FS, prefix string) (*Frontier, error) {
+	names, err := fs.Glob(fsys, prefix+"*.json")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +82,7 @@ func newestFrontier(fsys fs.FS) (*Frontier, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", newest, err)
 	}
-	if want := strings.TrimSuffix(strings.TrimPrefix(path.Base(newest), FrontierPrefix), ".json"); f.Date != want {
+	if want := strings.TrimSuffix(strings.TrimPrefix(path.Base(newest), prefix), ".json"); f.Date != want {
 		return nil, fmt.Errorf("%s: date %q, want %q as its name says", newest, f.Date, want)
 	}
 	return &f, nil

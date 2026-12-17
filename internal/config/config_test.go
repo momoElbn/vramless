@@ -301,7 +301,7 @@ stacks:
 		{"backups through openrouter", "stacks: { dev: { provider: openrouter, backups: [glm-5] } }", "backups answer through Bedrock"},
 		{"backups without a fallback", "stacks: { dev: { fallback: \"off\", cold_policy: wait, backups: [glm-5] } }", "backups answer through Bedrock"},
 		{"backup twice", "stacks: { dev: { backups: [glm-5, glm-5] } }", "listed twice"},
-		{"backup is the fallback", "stacks: { dev: { backups: [kimi-k3.1] } }", "is the fallback"},
+		{"backup is the fallback", "stacks: { dev: { backups: [ergo] } }", "is the fallback"},
 		{"backup off", "stacks: { dev: { backups: [\"off\"] } }", "not a catalog fallback name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

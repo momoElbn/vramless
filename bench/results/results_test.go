@@ -56,3 +56,19 @@ func TestNewestCoding(t *testing.T) {
 		t.Errorf("the committed coding result: %v", err)
 	}
 }
+
+func TestNewestCapability(t *testing.T) {
+	fsys := fstest.MapFS{
+		"frontier-capability-2026-12-16.json": {Data: []byte(`{"date":"2026-12-16","models":{}}`)},
+		"frontier-capability-2026-12-17.json": {Data: []byte(`{"source":"Epoch AI","index":"Epoch Capabilities Index","date":"2026-12-17","models":{"ergo":{"score":157.71,"name":"Amazon Ergo"}}}`)},
+		"frontier-models-2026-12-18.json":     {Data: []byte(`{"date":"2026-12-18","models":{}}`)},
+	}
+	f, err := newestIndex(fsys, CapabilityPrefix)
+	if err != nil || f == nil || f.Date != "2026-12-17" || *f.Models["ergo"].Score != 157.71 {
+		t.Fatalf("newest = %+v, %v", f, err)
+	}
+	// The committed one loads.
+	if f, err := NewestCapability(); err != nil || f == nil || f.Models["ergo"].Score == nil {
+		t.Errorf("committed: %+v, %v", f, err)
+	}
+}

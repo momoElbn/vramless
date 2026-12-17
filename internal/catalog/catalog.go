@@ -219,15 +219,20 @@ type Fallback struct {
 	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
 	Endpoint       Endpoint  `yaml:"endpoint,omitempty"`
 	Retention      Retention `yaml:"retention,omitempty"`
-	// Backup marks a model that a new Bedrock stack gets as a backup of its
-	// fallback (D22).
-	Backup bool `yaml:"backup,omitempty"`
+	// Backup ranks a model that a new Bedrock stack gets as a backup of its
+	// fallback (D22): 1 first. Zero: not a backup.
+	Backup int `yaml:"backup,omitempty"`
+	// OutOfBoxChecked is the day (YYYY-MM-DD) a new account called the
+	// model without a quota request, a form or a sales contact (D23). Empty:
+	// it needs one of them.
+	OutOfBoxChecked string `yaml:"out_of_box_checked,omitempty"`
 	// Profiles are the system-defined inference profile IDs by Geo.
 	Profiles map[Geo]string `yaml:"profiles,omitempty"`
-	// OnDemand are the Regions, by Geo, where the model is called by its ID
-	// without an inference profile: it runs in that Region only. A Geo has a
-	// profile or a Region, not both.
-	OnDemand map[Geo]string `yaml:"on_demand,omitempty"`
+	// CallIn are the Regions, by Geo, Bedrock is called in when that isn't
+	// the stack's: the Geo's profile there (Ergo's us profile exists only
+	// from us-east-1), or, without one, the model by its ID on demand, which
+	// runs in that Region only (D22, D23).
+	CallIn map[Geo]string `yaml:"call_in,omitempty"`
 	// Quotas are the Service Quotas codes of the model's tokens-per-minute
 	// quotas in Bedrock: QuotaGeo for its ca and us profiles or its
 	// on-demand calls, QuotaGlobal for its global profile.
@@ -280,9 +285,11 @@ type Route struct {
 	// ProfileID is the inference profile, or the model ID when the model is
 	// called on demand.
 	ProfileID string
-	// Region is set when the model is called on demand: the one Region it
-	// runs in, which may not be the stack's.
-	Region    string
+	// Region is the Bedrock Region to call when it isn't the stack's.
+	Region string
+	// OnDemand: the model is called by its ID, without a profile, and runs
+	// in Region only.
+	OnDemand  bool
 	Prices    Prices // zero when the catalog has none for this profile
 	QuotaCode string // the tokens-per-minute quota it counts against; "" when not known
 }
@@ -317,10 +324,10 @@ func (f Fallback) Route(region string, r Routing) (Route, error) {
 			if g == GeoGlobal {
 				quota = f.Quotas[QuotaGlobal]
 			}
-			return Route{Geo: g, ProfileID: id, Prices: f.Prices[g], QuotaCode: quota}, nil
+			return Route{Geo: g, ProfileID: id, Region: f.CallIn[g], Prices: f.Prices[g], QuotaCode: quota}, nil
 		}
-		if region := f.OnDemand[g]; region != "" {
-			return Route{Geo: g, ProfileID: f.BedrockModelID, Region: region, Prices: f.Prices[g], QuotaCode: f.Quotas[QuotaGeo]}, nil
+		if region := f.CallIn[g]; region != "" {
+			return Route{Geo: g, ProfileID: f.BedrockModelID, Region: region, OnDemand: true, Prices: f.Prices[g], QuotaCode: f.Quotas[QuotaGeo]}, nil
 		}
 	}
 	return Route{}, fmt.Errorf("%s: routing %s from %s: %w", f.Name, r, region, ErrNoRoute)
@@ -337,16 +344,20 @@ func (c *Catalog) DefaultFallback() string {
 	return ""
 }
 
-// Backups returns, sorted, the names of the fallbacks marked backup.
+// Backups returns the names of the fallbacks marked backup, by rank.
 func (c *Catalog) Backups() []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
-		if c.Fallbacks[name].Backup {
+		if c.Fallbacks[name].Backup > 0 {
 			names = append(names, name)
 		}
 	}
+	slices.SortStableFunc(names, func(a, b string) int { return c.Fallbacks[a].Backup - c.Fallbacks[b].Backup })
 	return names
 }
+
+// OutOfBox reports whether a new account can call the model as it is.
+func (f Fallback) OutOfBox() bool { return f.OutOfBoxChecked != "" }
 
 // OnOpenRouter returns, sorted, the names of the fallbacks offered through
 // OpenRouter.
@@ -361,11 +372,11 @@ func (c *Catalog) OnOpenRouter() []string {
 }
 
 // HasProfile returns, sorted, the names of the fallbacks with a profile for
-// g, or an on-demand Region in it.
+// g, or a Region in it to call the model in.
 func (c *Catalog) HasProfile(g Geo) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
-		if f := c.Fallbacks[name]; f.Profiles[g] != "" || f.OnDemand[g] != "" {
+		if f := c.Fallbacks[name]; f.Profiles[g] != "" || f.CallIn[g] != "" {
 			names = append(names, name)
 		}
 	}

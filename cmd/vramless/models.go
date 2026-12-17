@@ -20,6 +20,7 @@ import (
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/pricing"
+	"github.com/momoElbn/vramless/internal/version"
 )
 
 // catalogLoader returns the model catalog; models.Load in the binary.
@@ -29,7 +30,15 @@ type catalogLoader func() (*catalog.Catalog, error)
 // results.NewestFrontier in the binary.
 type scoresLoader func() (*results.Frontier, error)
 
-func newModelsCmd(load catalogLoader, scores scoresLoader, coding codingLoader, env cloudEnv) *cobra.Command {
+// scoreLoaders are the committed scores the Frontier box shows: Epoch's
+// Capabilities Index (the bar), its MirrorCode (coding), and the Artificial
+// Analysis index (AA). Any may be nil.
+type scoreLoaders struct {
+	capability, aa scoresLoader
+	coding         codingLoader
+}
+
+func newModelsCmd(load catalogLoader, scores scoreLoaders, env cloudEnv) *cobra.Command {
 	var (
 		stack, provider, sortBy string
 		asJSON                  bool
@@ -44,12 +53,15 @@ Regular   the models that run on the stack's GPU, with the GPU's instance types,
 Budget    the budget model (vramless up --budget), the same way
 Frontier  the frontier models through the stack's provider (OpenRouter or
           Bedrock; --provider shows the other), one of which answers while the
-          GPU is off or busy (--fallback): open weights or not, a coding bar,
-          a general score, a cost level, and the price per 1M tokens
+          GPU is off or busy (--fallback): whether a new AWS account can call
+          it as it is (green) or needs a request to AWS first (red), open
+          weights or not, a score bar, a cost level, and the price per 1M
+          tokens
 
-The coding bar is Epoch AI's MirrorCode (0–100), and the general score the
-Artificial Analysis Intelligence Index, from the newest results of
-bench/frontier that this release has. The cost level ranks the models shown
+The bar is Epoch AI's Capabilities Index (ECI), a general score fitted
+across Epoch's benchmarks, from 130 to the best model shown; CODING is
+Epoch's MirrorCode (0–100), where Epoch has run the model. Both come from the
+newest results of bench/frontier that this release has. The cost level ranks the models shown
 from low to high by the price of a typical request: your last 30 days' mix of
 input and output tokens, or 1M of each. It compares them; it isn't a budget.
 
@@ -61,15 +73,15 @@ prices, inference profiles, quotas) and changes nothing; without AWS
 credentials those are left out.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !slices.Contains([]string{sortDefault, sortCoding, sortCost}, sortBy) {
-				return fmt.Errorf("--sort %s: use coding or cost", sortBy)
+			if !slices.Contains([]string{sortDefault, sortScore, sortCoding, sortCost}, sortBy) {
+				return fmt.Errorf("--sort %s: use score, coding or cost", sortBy)
 			}
-			return runModels(cmd.Context(), cmd.OutOrStdout(), load, scores, coding, env, modelsOptions{stack: stack, provider: provider, sort: sortBy, json: asJSON})
+			return runModels(cmd.Context(), cmd.OutOrStdout(), load, scores, env, modelsOptions{stack: stack, provider: provider, sort: sortBy, json: asJSON})
 		},
 	}
 	cmd.Flags().StringVar(&stack, "stack", "", "the stack whose region and routing to show (default: VRAMLESS_STACK, else dev)")
 	cmd.Flags().StringVar(&provider, "provider", "", "show the frontier models through openrouter or bedrock (default: the stack's provider)")
-	cmd.Flags().StringVar(&sortBy, "sort", sortDefault, "order the frontier models by coding (best first) or cost (cheapest first)")
+	cmd.Flags().StringVar(&sortBy, "sort", sortDefault, "order the frontier models by score (the ECI bar, best first), coding (MirrorCode) or cost (cheapest first)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the rows as JSON")
 	cmd.AddCommand(newModelsListCmd(load))
 	return cmd
@@ -92,9 +104,12 @@ type modelsView struct {
 	Regular  []gpuRow      `json:"regular"`
 	Budget   []gpuRow      `json:"budget"`
 	Frontier []frontierRow `json:"frontier"`
-	// Scores says where the coding scores come from; nil when this release
-	// has none.
+	// Scores says where the AA scores come from; nil when this release has
+	// none.
 	Scores *scoreSource `json:"scores"`
+	// Capability says where the ECI scores come from; nil when this release
+	// has none.
+	Capability *scoreSource `json:"capability"`
 	// Coding says where the coding scores come from; nil when this release
 	// has none.
 	Coding *codingSource `json:"coding"`
@@ -122,6 +137,11 @@ type frontierRow struct {
 	Title       string `json:"title"`
 	Default     bool   `json:"default"`
 	OpenWeights bool   `json:"open_weights"`
+	// OutOfBox: a new account calls it without a request to AWS (the
+	// catalog's out_of_box_checked), and this account's quota isn't 0.
+	OutOfBox bool `json:"out_of_box"`
+	// Capability is Epoch's Capabilities Index; nil when unscored.
+	Capability *float64 `json:"capability"`
 	// Score is the Artificial Analysis Intelligence Index, a general score;
 	// nil when unscored.
 	Score *float64 `json:"score"`
@@ -140,7 +160,9 @@ type frontierRow struct {
 	// model.
 	Profile string `json:"profile"`
 	// OnDemand is the one Region a model called on demand runs in.
-	OnDemand  string  `json:"on_demand_region,omitempty"`
+	OnDemand string `json:"on_demand_region,omitempty"`
+	// CallIn is the Bedrock Region it is called in, when not the stack's.
+	CallIn    string  `json:"call_in,omitempty"`
 	Backup    bool    `json:"backup,omitempty"`
 	InPer1M   float64 `json:"price_in_per_1m"`
 	OutPer1M  float64 `json:"price_out_per_1m"`
@@ -162,7 +184,7 @@ type scoreSource struct {
 	URL     string `json:"url"`
 }
 
-func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores scoresLoader, coding codingLoader, env cloudEnv, o modelsOptions) error {
+func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders scoreLoaders, env cloudEnv, o modelsOptions) error {
 	stackFlag := o.stack
 	cat, err := load()
 	if err != nil {
@@ -205,16 +227,26 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 		}
 	}
 
-	sc, err := scores()
-	if err != nil {
-		return err
+	var sc, eci *results.Frontier
+	if loaders.aa != nil {
+		if sc, err = loaders.aa(); err != nil {
+			return err
+		}
 	}
 	if sc != nil {
 		v.Scores = &scoreSource{Source: sc.Source, Index: sc.Index, Version: sc.Version, Date: sc.Date, URL: sc.URL}
 	}
+	if loaders.capability != nil {
+		if eci, err = loaders.capability(); err != nil {
+			return err
+		}
+	}
+	if eci != nil {
+		v.Capability = &scoreSource{Source: eci.Source, Index: eci.Index, Date: eci.Date, URL: eci.URL}
+	}
 	var cs *results.Coding
-	if coding != nil {
-		if cs, err = coding(); err != nil {
+	if loaders.coding != nil {
+		if cs, err = loaders.coding(); err != nil {
 			return err
 		}
 	}
@@ -239,9 +271,12 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 	slots := make(chan struct{}, 3) // Bedrock's control plane throttles a burst
 	for i, name := range names {
 		fb := cat.Fallbacks[name]
-		row := frontierRow{Name: name, Title: fb.Name, Default: name == def, OpenWeights: fb.OpenWeights, PriceDate: fb.PriceDate}
+		row := frontierRow{Name: name, Title: fb.Name, Default: name == def, OpenWeights: fb.OpenWeights, PriceDate: fb.PriceDate, OutOfBox: fb.OutOfBox()}
 		if sc != nil {
 			row.Score = sc.Models[name].Score
+		}
+		if eci != nil {
+			row.Capability = eci.Models[name].Score
 		}
 		if cs != nil {
 			row.Coding, row.CodingVersion = cs.Models[name].Score, cs.Models[name].Version
@@ -260,25 +295,27 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 			continue
 		}
 		row.Profile, row.InPer1M, row.OutPer1M, row.QuotaCode = route.ProfileID, route.Prices.In, route.Prices.Out, route.QuotaCode
-		row.Backup = fb.Backup
-		if route.Region != "" {
-			// It runs in that Region only. Its quota is read there, and
-			// isn't shown.
-			row.OnDemand, row.Regions, row.QuotaCode = route.Region, []string{route.Region}, ""
+		row.Backup = fb.Backup > 0
+		row.CallIn = route.Region
+		if route.OnDemand {
+			row.OnDemand, row.Regions = route.Region, []string{route.Region} // it runs there only
 		}
 		v.Frontier[i] = row
-		if v.AWS && route.Region == "" {
+		if v.AWS {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				slots <- struct{}{}
 				defer func() { <-slots }()
 				r := &v.Frontier[i]
-				if rs, anywhere, err := awsx.ProfileRegions(ctx, clients, route.ProfileID); err == nil {
-					r.Regions, r.AnyRegion = rs, anywhere
+				at := clients.In(route.Region) // Bedrock is called there
+				if !route.OnDemand {           // a model on demand has no profile to read
+					if rs, anywhere, err := awsx.ProfileRegions(ctx, at, route.ProfileID); err == nil {
+						r.Regions, r.AnyRegion = rs, anywhere
+					}
 				}
 				if route.QuotaCode != "" {
-					q := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode)
+					q := awsx.BedrockQuotaCheck(ctx, at, fb.Name, route.QuotaCode)
 					if q.Problem == "" || !q.Warning {
 						zero := q.Problem != ""
 						r.QuotaZero = &zero
@@ -306,6 +343,7 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, scores sc
 
 func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Catalog) {
 	u := env.output(out)
+	u.Headline(version.Get().Short())
 	routing := v.Routing
 	fmt.Fprintf(out, "Stack %s · %s · routing %s\n\n", v.Stack, v.Region, routing)
 	gpuLines := func(rows []gpuRow) []string {
@@ -350,26 +388,43 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		return mark, weights, price
 	}
+	// AA is shown only when it scores a model shown.
+	withAA := false
+	for _, r := range v.Frontier {
+		withAA = withAA || r.Score != nil
+	}
 	aa := func(r frontierRow) string {
-		if r.Score == nil {
-			return "-"
+		if !withAA {
+			return ""
 		}
-		return fmt.Sprintf("%g", *r.Score)
+		if r.Score == nil {
+			return "\t-"
+		}
+		return fmt.Sprintf("\t%g", *r.Score)
+	}
+	aaHead, aaNote := "", []string{}
+	if withAA {
+		aaHead, aaNote = "\tAA", []string{scoresNote(v.Scores)}
+	}
+	top := topScore(v.Frontier)
+	notes := func(lines []string) []string {
+		lines = append(lines, "", "* the default. "+capabilityNote(v.Capability), codingNote(v.Coding))
+		return append(append(lines, aaNote...), costNote(v.CostBasis))
 	}
 	var lines []string
 	if v.Provider == string(config.ProviderOpenRouter) {
 		lines = tableLines(func(tab io.Writer) {
-			fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tCODING\tAA\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
+			fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
 			for _, r := range v.Frontier {
 				mark, weights, price := row(r)
 				providers := "-"
 				if r.Endpoints > 0 {
 					providers = fmt.Sprint(r.Endpoints)
 				}
-				fmt.Fprintf(tab, "%s %s (%s)\t%s\t%s\t%s\t%s\t%s\t%s\n", mark, r.Title, r.Name, weights, codingBar(r.Coding, utf8), aa(r), costMark(r.Cost, utf8), price, providers)
+				fmt.Fprintf(tab, "%s %s (%s)\t%s\t%s\t%s%s\t%s\t%s\t%s\n", mark, r.Title, r.Name, weights, eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, providers)
 			}
 		})
-		lines = append(lines, "", "* the default. "+codingNote(v.Coding), scoresNote(v.Scores), costNote(v.CostBasis))
+		lines = notes(lines)
 		if v.OpenRouterPrices {
 			lines = append(lines, "Prices: the median of OpenRouter's zero-retention providers with tool calls, read now; Vramless sends requests only to such providers.")
 		} else {
@@ -379,11 +434,18 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		u.Box("Frontier (through OpenRouter)", lines...)
 		return
 	}
+	// Each row starts with its circle, which a terminal draws two cells
+	// wide: the table is laid out with a one-cell stand-in, and the header
+	// gets the cell back.
+	green, red := "🟢", "🔴"
+	if !utf8 {
+		green, red = "ok", "no"
+	}
 	lines = tableLines(func(tab io.Writer) {
-		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tCODING\tAA\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
+		fmt.Fprintln(tab, "    MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
 		for _, r := range v.Frontier {
 			mark, weights, price := row(r)
-			via, where, quota := "-", "", ""
+			via, where, note := "-", "", ""
 			if r.OnDemand != "" {
 				via, where = "on demand", r.OnDemand+" only"
 			} else if r.Profile != "" {
@@ -392,16 +454,36 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			} else {
 				where = r.NoRouteWhy
 			}
-			if r.QuotaZero != nil && *r.QuotaZero {
-				quota = "needs a quota increase"
+			switch {
+			case r.QuotaZero != nil && *r.QuotaZero:
+				note = "needs a quota increase"
+			case !r.OutOfBox:
+				note = "needs a request to AWS"
 			}
 			if r.Backup {
-				quota = strings.TrimPrefix(quota+", a backup", ", ")
+				note = strings.TrimPrefix(note+", a backup", ", ")
 			}
-			fmt.Fprintf(tab, "%s %s (%s)\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", mark, r.Title, r.Name, weights, codingBar(r.Coding, utf8), aa(r), costMark(r.Cost, utf8), price, via, where, quota)
+			fmt.Fprintf(tab, "%s %s %s (%s)\t%s\t%s\t%s%s\t%s\t%s\t%s\t%s\t%s\n", circleStandIn(r.ready()), mark, r.Title, r.Name, weights,
+				eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, via, where, note)
 		}
 	})
-	lines = append(lines, "", "* the default. "+codingNote(v.Coding), scoresNote(v.Scores), costNote(v.CostBasis))
+	for i, l := range lines {
+		switch {
+		case i == 0:
+			l = " " + l
+		case strings.HasPrefix(l, standInGreen):
+			l = green + strings.TrimPrefix(l, standInGreen)
+		case strings.HasPrefix(l, standInRed):
+			l = red + strings.TrimPrefix(l, standInRed)
+		}
+		lines[i] = l
+	}
+	lines = notes(lines)
+	if utf8 {
+		lines = append(lines, fmt.Sprintf("%s a new AWS account calls it as it is · %s it needs a request to AWS first (a quota increase, a form or a sales contact).", green, red))
+	} else {
+		lines = append(lines, "ok: a new AWS account calls it as it is; no: it needs a request to AWS first (a quota increase, a form or a sales contact).")
+	}
 	lines = append(lines, "A backup answers when the fallback is busy, if the stack lists it under backups (vramless init --backups).")
 	lines = append(lines, fmt.Sprintf("Prices: Bedrock's Standard tier through the stack's routing (%s), read %s.", routing, newestPriceDate(cat)))
 	lines = append(lines, "Bedrock doesn't use the requests to train any model or share them with the model's maker.")
@@ -409,6 +491,25 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		lines = append(lines, u.Dim("No Regions or quotas: AWS couldn't be read (check AWS_PROFILE)."))
 	}
 	u.Box("Frontier (on Bedrock)", lines...)
+}
+
+// The one-cell stand-ins of the circles while the table is laid out.
+const (
+	standInGreen = "\x01"
+	standInRed   = "\x02"
+)
+
+func circleStandIn(ready bool) string {
+	if ready {
+		return standInGreen
+	}
+	return standInRed
+}
+
+// ready: a new account calls the model as it is, this account's quota for
+// it isn't 0, and the stack's routing reaches it.
+func (r frontierRow) ready() bool {
+	return r.OutOfBox && (r.QuotaZero == nil || !*r.QuotaZero) && r.NoRouteWhy == ""
 }
 
 // tableLines lines up the tab-separated rows write writes.

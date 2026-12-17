@@ -1167,7 +1167,7 @@ func frontierCheck(ctx context.Context, u *ui.UI, clients *awsx.Clients, d deplo
 	switch d.via {
 	case "Bedrock":
 		frontierStatement(ctx, u, clients, d.stack.Fallback, d.frontier, d.route)
-		if q := awsx.BedrockQuotaCheck(ctx, clients, d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
+		if q := awsx.BedrockQuotaCheck(ctx, clients.In(d.route.Region), d.frontier.Name, d.route.QuotaCode); q.Problem != "" {
 			q.Warning = true // the GPU still works; the fallback's requests would fail
 			showChecks(u, []awsx.Check{q})
 		}

@@ -142,7 +142,7 @@ func Defaults() Stack {
 		MaxUptime:   Duration(12 * time.Hour),
 		ColdPolicy:  ColdFallback,
 		WaitTimeout: Duration(10 * time.Minute),
-		Fallback:    "kimi-k3.1",
+		Fallback:    "ergo",
 		Provider:    ProviderBedrock,
 		Hybrid:      HybridOff,
 		Routing:     catalog.RoutingAuto,

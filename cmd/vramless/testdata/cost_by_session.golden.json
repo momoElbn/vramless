@@ -4,7 +4,7 @@
   "until": "2026-12-16T12:00:00Z",
   "by": "session",
   "prices": {
-    "fallback": "kimi-k3.1",
+    "fallback": "ergo",
     "profile": "us.x",
     "price_in_per_1m": 1,
     "price_out_per_1m": 2

@@ -3,6 +3,8 @@
 //
 //   - a coding score: Epoch AI's MirrorCode, from its free benchmark data
 //     (CC BY 4.0), into bench/results/frontier-coding-<date>.json;
+//   - a general score from the same data: the Epoch Capabilities Index, into
+//     bench/results/frontier-capability-<date>.json (D23);
 //   - a general score, when AA_API_KEY is set: the Artificial Analysis
 //     Intelligence Index, from the free tier of its data API, into
 //     bench/results/frontier-models-<date>.json.
@@ -88,27 +90,45 @@ func main() {
 	}
 }
 
-// runCoding writes Epoch's coding scores.
+// runCoding writes Epoch's coding scores, then its Capabilities Index, and
+// returns the coding file's path.
 func runCoding(ctx context.Context, client *http.Client, zipURL, date, outDir string, cat *catalog.Catalog) (string, error) {
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return "", fmt.Errorf("-date %q: want YYYY-MM-DD", date)
 	}
-	res, err := codingFromEpoch(ctx, client, zipURL, date, cat)
+	zr, err := openEpoch(ctx, client, zipURL)
 	if err != nil {
 		return "", err
 	}
+	coding, err := codingFromEpoch(zr, zipURL, date, cat)
+	if err != nil {
+		return "", err
+	}
+	capability, err := capabilityFromEpoch(zr, zipURL, date, cat)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(outDir, results.CodingPrefix+date+".json")
+	if err := writeJSON(path, coding); err != nil {
+		return "", err
+	}
+	capPath := filepath.Join(outDir, results.CapabilityPrefix+date+".json")
+	if err := writeJSON(capPath, capability); err != nil {
+		return "", err
+	}
+	fmt.Println("wrote", capPath)
+	return path, nil
+}
+
+func writeJSON(path string, v any) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(res); err != nil {
-		return "", err
+	if err := enc.Encode(v); err != nil {
+		return err
 	}
-	path := filepath.Join(outDir, results.CodingPrefix+date+".json")
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil { //nolint:gosec // G306: a result file committed to the repository
-		return "", err
-	}
-	return path, nil
+	return os.WriteFile(path, buf.Bytes(), 0o644) //nolint:gosec // G306: a result file committed to the repository
 }
 
 // page is one page of the language models, as far as it is read.

@@ -1,3 +1,4 @@
+
 ██╗   ██╗██████╗  █████╗ ███╗   ███╗██╗     ███████╗███████╗███████╗
 ██║   ██║██╔══██╗██╔══██╗████╗ ████║██║     ██╔════╝██╔════╝██╔════╝
 ██║   ██║██████╔╝███████║██╔████╔██║██║     █████╗  ███████╗███████╗
@@ -9,27 +10,27 @@
   Setting up stack dev · dev-tiny · ca-central-1
 
   ✓ Account ready
-  Frontier model: Kimi K3.1 (kimi-k3.1) through us.moonshotai.kimi-k3.1, processed in ca-central-1, us-east-1, us-east-2 or us-west-2.
+  Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in us-east-1, us-east-2, us-west-1 or us-west-2.
   Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
-  Bedrock data retention in ca-central-1: inherit (each model's own default; for most, abuse detection may keep flagged requests).
-  When Kimi K3.1 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
+  Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
+  When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
 
-  ╭─ Estimated cost ───────────────────────────────────────────────────────────────────────────╮
-  │                                                                                            │
-  │  ≈ $4.82–$7.75 a month                                                                     │
-  │                                                                                            │
-  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle                                 │
-  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now                                  │
-  │  with its 40 GiB disk and public IPv4 address                                              │
-  │  Not in it: the weights in S3 and the logs. Spot prices change.                            │
-  │                                                                                            │
-  │  It turns itself off after 15m without a request, and after 12h at the latest.             │
-  │  The first start copies Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face into your       │
-  │  bucket.                                                                                   │
-  │  While the GPU is off or busy, Kimi K3.1 answers through Bedrock, per token: $4.4 in, $22  │
-  │  out per 1M (catalog, 2026-12-15).                                                         │
-  │                                                                                            │
-  ╰────────────────────────────────────────────────────────────────────────────────────────────╯
+  ╭─ Estimated cost ─────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                              │
+  │  ≈ $4.82–$7.75 a month                                                                       │
+  │                                                                                              │
+  │  29 h a month: 3 days a week, 2 hours a day, plus 15m idle                                   │
+  │  Spot m7i.xlarge or m6i.xlarge at $0.10–$0.20 an hour now                                    │
+  │  with its 40 GiB disk and public IPv4 address                                                │
+  │  Not in it: the weights in S3 and the logs. Spot prices change.                              │
+  │                                                                                              │
+  │  It turns itself off after 15m without a request, and after 12h at the latest.               │
+  │  The first start copies Qwen/Qwen2.5-Coder-1.5B-Instruct from Hugging Face into your         │
+  │  bucket.                                                                                     │
+  │  While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in,  │
+  │  $3.3 out per 1M (catalog, 2026-12-17).                                                      │
+  │                                                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
 
   ✓ AWS setup ready
   ✓ opencode connected

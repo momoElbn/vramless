@@ -19,7 +19,7 @@ func epochZip(t *testing.T, metadata, mirrorcode string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	for name, body := range map[string]string{"benchmark_metadata.csv": metadata, "mirrorcode.csv": mirrorcode, "README.md": "CC BY 4.0"} {
+	for name, body := range map[string]string{"benchmark_metadata.csv": metadata, "mirrorcode.csv": mirrorcode, "README.md": "CC BY 4.0", eciFile: testECI} {
 		w, err := zw.Create(name)
 		if err != nil {
 			t.Fatal(err)
@@ -44,11 +44,20 @@ const testMirrorcode = "Model version,mean_score,Best score (across scorers),Rel
 	"claude-sonnet-5-5-preview_max,1,1,2026-10-01\n" + // another model: not a setting of claude-sonnet-5-5
 	"gpt-6.2-astra_max,0.67,0.67,2026-11-01\n"
 
+const testECI = "Model,Display name,eci,eci_ci_low,eci_ci_high,date\n" +
+	"Kimi K3.1 Pro,Kimi K3.1 Pro,160.82,158.67,163.13,2026-10-23\n" +
+	"Amazon Ergo,Amazon Ergo,157.72,155.47,160.23,2026-12-01\n" +
+	"Amazon Ergo Mini,Amazon Ergo Mini,140,139,141,2026-12-01\n" // another model
+
 func TestCodingFromEpoch(t *testing.T) {
+	// Made-up catalog names for the made-up zip's models.
+	saved := epochModels
+	epochModels = map[string]string{"kimi-k3.1": saved["kimi-k3.1"], "sonnet": "claude-sonnet-5-5", "gpt-6.3-astra": "gpt-6.3-astra"}
+	t.Cleanup(func() { epochModels = saved })
 	zipData := epochZip(t, testMetadata, testMirrorcode)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(zipData) }))
 	defer srv.Close()
-	cat := &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"sonnet": {}, "kimi-k3.1": {}, "gpt-6.3-astra": {}}}
+	cat := &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{"sonnet": {}, "kimi-k3.1": {}, "gpt-6.3-astra": {}, "ergo": {}, "glm-5": {}}}
 	dir := t.TempDir()
 	path, err := runCoding(t.Context(), srv.Client(), srv.URL+"/benchmark_data.zip", "2026-12-16", dir, cat)
 	if err != nil {
@@ -76,6 +85,28 @@ func TestCodingFromEpoch(t *testing.T) {
 	}
 	if s := got.Models["gpt-6.3-astra"]; s.Score != nil {
 		t.Errorf("gpt-6.3-astra = %+v: Epoch hasn't run it (gpt-6.2-astra is another model)", s)
+	}
+
+	// The Capabilities Index, from the same zip, in its own file.
+	data, err = os.ReadFile(filepath.Join(dir, "frontier-capability-2026-12-16.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var eci results.Frontier
+	if err := json.Unmarshal(data, &eci); err != nil {
+		t.Fatal(err)
+	}
+	if eci.Source != "Epoch AI" || eci.Index != "Epoch Capabilities Index" || eci.License != "CC BY 4.0" || eci.Date != "2026-12-16" {
+		t.Errorf("capability header = %+v", eci)
+	}
+	if s := eci.Models["ergo"]; s.Score == nil || *s.Score != 157.72 || s.Name != "Amazon Ergo" {
+		t.Errorf("ergo = %+v, want 157.72 from Amazon Ergo", s)
+	}
+	if s := eci.Models["kimi-k3.1"]; s.Score == nil || *s.Score != 160.82 {
+		t.Errorf("kimi-k3.1 = %+v", s)
+	}
+	if s := eci.Models["glm-5"]; s.Score != nil {
+		t.Errorf("glm-5 = %+v: not in the made-up index", s)
 	}
 }
 

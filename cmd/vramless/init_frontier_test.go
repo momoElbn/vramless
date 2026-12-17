@@ -50,8 +50,7 @@ func newFakeOpenRouter(t *testing.T) *fakeOpenRouter {
 		_, _ = io.WriteString(w, `{"data":[
 		 {"model_id":"moonshotai/kimi-k3.1-pro","service_tier":null,"status":0,"pricing":{"prompt":"0.000001","completion":"0.000004"},"supported_parameters":["tools"]},
 		 {"model_id":"moonshotai/kimi-k3.1-pro","service_tier":null,"status":0,"pricing":{"prompt":"0.000003","completion":"0.000006"},"supported_parameters":["tools"]},
-		 {"model_id":"anthropic/claude-sonnet-5.5","service_tier":null,"status":0,"pricing":{"prompt":"0.000003","completion":"0.000015"},"supported_parameters":["tools"]},
-		 {"model_id":"anthropic/claude-opus-5.5","service_tier":null,"status":0,"pricing":{"prompt":"0.000005","completion":"0.000025"},"supported_parameters":["tools"]},
+		 {"model_id":"amazon/ergo-1.0","service_tier":null,"status":0,"pricing":{"prompt":"0.0000009","completion":"0.0000028"},"supported_parameters":["tools"]},
 		 {"model_id":"z-ai/glm-5.4","service_tier":null,"status":0,"pricing":{"prompt":"0.0000006","completion":"0.0000022"},"supported_parameters":["tools"]},
 		 {"model_id":"openai/gpt-6-luna","service_tier":null,"status":0,"pricing":{"prompt":"0.0000001","completion":"0.0000004"},"supported_parameters":["tools"]},
 		 {"model_id":"x-ai/grok-4.7","service_tier":null,"status":0,"pricing":{"prompt":"0.000002","completion":"0.00001"},"supported_parameters":["tools"]}
@@ -76,13 +75,13 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	contains(t, out, "Where should frontier models run?", "1. Bedrock (recommended)", "2. OpenRouter", "3. Your own API",
 		"Open this page in a browser, authorize Vramless, and paste the code it shows:", or.srv.URL+"/auth?",
 		"code_challenge_method=S256", "ZDR endpoints only", "OpenRouter connected: key \"vramless-dev\"",
-		"The account has never bought credits", "Which frontier model answers while the GPU is off?", "1. Kimi K3.1 (kimi-k3.1, the default, open weights)",
+		"The account has never bought credits", "Which frontier model answers while the GPU is off?", "1. Amazon Ergo 1.0 (ergo, the default, open weights)",
 		"Which frontier model plans in hybrid mode?", "Hybrid is saved.", "frontier models through OpenRouter")
 	if got := h.cloud.Params[awsx.OpenRouterKeyParam("dev")]; got != testORKey {
 		t.Errorf("SSM has %q, want the new key", got)
 	}
 	cfg := h.configFile()
-	contains(t, cfg, "fallback: kimi-k3.1", "provider: openrouter", "hybrid: ")
+	contains(t, cfg, "fallback: ergo", "provider: openrouter", "hybrid: ")
 	if strings.Contains(cfg, "sk-or") || strings.Contains(out, testORKey) {
 		t.Error("the key is in the config or the output")
 	}
@@ -91,7 +90,7 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	}
 
 	// Run again: the stored key is kept, without a new exchange.
-	out, err = h.init("1\n2\n\n1\n15m\n") // fallback, OpenRouter, keep, Kimi K3.1, timeout
+	out, err = h.init("1\n2\n\n1\n15m\n") // fallback, OpenRouter, keep, Ergo, timeout
 	if err != nil {
 		t.Fatalf("init again: %v\n%s", err, out)
 	}
@@ -121,16 +120,16 @@ func TestInitOpenRouterWithoutATerminal(t *testing.T) {
 	}
 
 	// --key-stdin: checked, stored.
-	out, err = h.init(testORKey+"\n", "--yes", "--provider", "openrouter", "--fallback", "glm-5.4", "--key-stdin")
+	out, err = h.init(testORKey+"\n", "--yes", "--provider", "openrouter", "--fallback", "kimi-k3.1", "--key-stdin")
 	if err != nil {
 		t.Fatalf("init --key-stdin: %v\n%s", err, out)
 	}
-	contains(t, h.configFile(), "fallback: glm-5.4", "provider: openrouter")
+	contains(t, h.configFile(), "fallback: kimi-k3.1", "provider: openrouter")
 	if h.cloud.Params[awsx.OpenRouterKeyParam("dev")] != testORKey {
 		t.Error("the key wasn't stored")
 	}
 	// A wrong key isn't stored.
-	if _, err := h.init("sk-wrong\n", "--yes", "--provider", "openrouter", "--fallback", "glm-5.4", "--key-stdin"); err == nil {
+	if _, err := h.init("sk-wrong\n", "--yes", "--provider", "openrouter", "--fallback", "kimi-k3.1", "--key-stdin"); err == nil {
 		t.Error("a key OpenRouter refuses was accepted")
 	}
 }
@@ -168,10 +167,10 @@ func TestInitWithYourOwnAPI(t *testing.T) {
 		t.Errorf("a refused key: %v", err)
 	}
 	// A catalog model's name can't name an API.
-	_, err = h2.init("sk-mine\n", "--yes", "--provider", "api", "--api-name", "sonnet", "--api-url", api.URL+"/v1",
-		"--api-model", "m", "--api-location", "x", "--fallback", "sonnet", "--key-stdin")
+	_, err = h2.init("sk-mine\n", "--yes", "--provider", "api", "--api-name", "ergo", "--api-url", api.URL+"/v1",
+		"--api-model", "m", "--api-location", "x", "--fallback", "ergo", "--key-stdin")
 	if err == nil || !strings.Contains(err.Error(), "catalog model's") {
-		t.Errorf("an API named sonnet: %v", err)
+		t.Errorf("an API named ergo: %v", err)
 	}
 	// Plain HTTP is refused before anything is sent.
 	_, err = h2.init("sk-mine\n", "--yes", "--provider", "api", "--api-name", "mine", "--api-url", "http://example.com/v1",

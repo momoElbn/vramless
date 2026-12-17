@@ -33,12 +33,12 @@ func TestFrontierRoute(t *testing.T) {
 		profile  string
 		err      string
 	}{
+		{"ergo", catalog.RoutingAuto, "us.amazon.ergo-1.0", ""},
+		{"ergo", catalog.RoutingGlobal, "global.amazon.ergo-1.0", ""},
 		{"kimi-k3.1", catalog.RoutingAuto, "us.moonshotai.kimi-k3.1", ""},
 		{"kimi-k3.1", catalog.RoutingGlobal, "global.moonshotai.kimi-k3.1", ""},
-		{"sonnet", catalog.RoutingAuto, "ca.anthropic.claude-sonnet-5-5", ""},
-		{"sonnet", catalog.RoutingCountry, "ca.anthropic.claude-sonnet-5-5", ""},
-		{"kimi-k3.1", catalog.RoutingCountry, "", "those that have one: haiku, sonnet"},
-		{"glm-5.4", catalog.RoutingAuto, "global.zai.glm-5.4", ""},
+		{"glm-5", catalog.RoutingAuto, "zai.glm-5", ""},
+		{"ergo", catalog.RoutingCountry, "", "where no frontier model on Bedrock has one; set routing to auto"},
 		{"nope", catalog.RoutingAuto, "", "is not in the catalog"},
 	} {
 		_, route, err := frontierRoute(cat, stackWith(tc.fallback, tc.routing))
@@ -57,21 +57,21 @@ func TestFrontierOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	cloud := awsfake.New("ca-central-1")
-	opts := frontierOptions(context.Background(), cat, cloud.Clients(), stackWith("kimi-k3.1", catalog.RoutingCountry))
-	if len(opts) != len(cat.Fallbacks)+1 || opts[0].Value != "kimi-k3.1" || opts[len(opts)-1].Value != config.FallbackOff {
+	opts := frontierOptions(context.Background(), cat, cloud.Clients(), stackWith("ergo", catalog.RoutingCountry))
+	if len(opts) != len(cat.Fallbacks)+1 || opts[0].Value != "ergo" || opts[len(opts)-1].Value != config.FallbackOff {
 		t.Fatalf("options = %+v: want the default first, every model, then off", opts)
 	}
 	for _, o := range opts[:len(opts)-1] {
-		noProfile := strings.Contains(o.Label, "no ca profile for routing: country")
-		if noProfile == (o.Value == "sonnet" || o.Value == "haiku") {
+		if !strings.Contains(o.Label, "no ca profile for routing: country") {
 			t.Errorf("%s: %q", o.Value, o.Label)
 		}
 	}
-	// The fake's Claude quotas are 0, as in the account read on 2026-12-15.
-	opts = frontierOptions(context.Background(), cat, cloud.Clients(), stackWith("kimi-k3.1", catalog.RoutingAuto))
+	// A quota of 0 is marked; Ergo's is read in us-east-1, where it is called.
+	cloud.Quotas["L-B37A8021"] = 0
+	opts = frontierOptions(context.Background(), cat, cloud.Clients(), stackWith("ergo", catalog.RoutingAuto))
 	for _, o := range opts {
 		quota := strings.Contains(o.Label, "needs a quota increase")
-		if o.Value == "kimi-k3.1" && quota || o.Value == "sonnet" && !quota {
+		if o.Value == "ergo" && quota || o.Value == "kimi-k3.1" && !quota {
 			t.Errorf("%s: %q", o.Value, o.Label)
 		}
 	}
@@ -123,11 +123,17 @@ func TestFrontierStatementRegions(t *testing.T) {
 	}
 	cloud := awsfake.New("ca-central-1")
 	for name, want := range map[string]string{
-		"glm-5.4":   "processed in any AWS Region Bedrock serves it in, worldwide (a global profile)",
-		"kimi-k3.1": "processed in ca-central-1, us-east-1, us-east-2 or us-west-2",
-		"sonnet":    "processed in ca-central-1 or ca-west-1",
+		"ergo/global": "processed in any AWS Region Bedrock serves it in, worldwide (a global profile)",
+		"kimi-k3.1":   "processed in ca-central-1, us-east-1, us-east-2 or us-west-2",
+		"ergo":        "processed in us-east-1, us-east-2, us-west-1 or us-west-2",
+		"glm-5":       "processed in us-east-1 only (called on demand, without an inference profile)",
 	} {
-		fb, route, err := frontierRoute(cat, stackWith(name, catalog.RoutingAuto))
+		routing := catalog.RoutingAuto
+		name, global := strings.CutSuffix(name, "/global")
+		if global {
+			routing = catalog.RoutingGlobal
+		}
+		fb, route, err := frontierRoute(cat, stackWith(name, routing))
 		if err != nil {
 			t.Fatal(err)
 		}

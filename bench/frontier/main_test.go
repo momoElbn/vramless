@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/momoElbn/vramless/bench/results"
+	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -47,10 +48,10 @@ func serve(t *testing.T, status int) (*httptest.Server, *[]string) {
 
 func TestRecordsEachFrontierModel(t *testing.T) {
 	srv, keys := serve(t, http.StatusOK)
-	cat, err := models.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The made-up pages' models: the catalog's no longer has Opus or GPT.
+	cat := &catalog.Catalog{Fallbacks: map[string]catalog.Fallback{
+		"opus": {Name: "Claude Opus 5.5"}, "gpt-6-sol": {Name: "GPT-6 Sol"}, "kimi-k3.1": {Name: "Kimi K3.1"}, "ergo": {Name: "Amazon Ergo 1.0"},
+	}}
 	dir := t.TempDir()
 	path, err := run(context.Background(), srv.Client(), srv.URL+"/api/v2", "k", "2026-12-15", dir, cat)
 	if err != nil {

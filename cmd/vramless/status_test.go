@@ -144,17 +144,18 @@ func TestStatusShowsTheFallbacks(t *testing.T) {
 	_ = store.Close()
 	// A config written before provider existed keeps Bedrock.
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny}}\n")
-	contains(t, h.status(), "Frontier: Kimi K3.1 answers while the GPU is off or busy, through Bedrock (us.moonshotai.kimi-k3.1)",
+	contains(t, h.status(), "Frontier: Amazon Ergo 1.0 answers while the GPU is off or busy, through Bedrock (us.amazon.ergo-1.0)",
 		"3 answered by the frontier model (cold 2, overload 1)")
 	// With backups, status names them and where they run.
-	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, backups: [kimi-k2.5, glm-5]}}\n")
-	contains(t, h.status(), "through Bedrock (us.moonshotai.kimi-k3.1); when it is busy, Kimi K2.5 (us-east-1 only), then GLM 5 (us-east-1 only)")
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, backups: [kimi-k2.5, glm-5, deepseek-v3.2]}}\n")
+	contains(t, h.status(), "through Bedrock (us.amazon.ergo-1.0); when it is busy, Kimi K2.5 (us-east-1 only), then GLM 5 (us-east-1 only), then DeepSeek V3.2 (us-east-1 only)")
 
 	// Under cold_policy wait it only takes what a busy GPU can't; a quota
-	// of 0 (Sonnet's, in the fake as in the account) is a problem to fix.
-	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: sonnet, cold_policy: wait}}\n")
-	contains(t, h.status(), "Frontier: Claude Sonnet 5.5 answers only when the GPU is busy or fails (cold_policy: wait), through Bedrock (ca.anthropic.claude-sonnet-5-5)",
-		"the fallback, Claude Sonnet 5.5: the account's tokens-per-minute quota is 0 (L-94A31E46)")
+	// of 0 is a problem to fix.
+	h.cloud.Quotas["L-B37A8021"] = 0
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: kimi-k3.1, cold_policy: wait}}\n")
+	contains(t, h.status(), "Frontier: Kimi K3.1 answers only when the GPU is busy or fails (cold_policy: wait), through Bedrock (us.moonshotai.kimi-k3.1)",
+		"the fallback, Kimi K3.1: the account's tokens-per-minute quota is 0 (L-B37A8021)")
 
 	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, fallback: \"off\", cold_policy: wait}}\n")
 	contains(t, h.status(), "Frontier: off (--fallback off)")

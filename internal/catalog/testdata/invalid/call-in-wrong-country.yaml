@@ -1,4 +1,4 @@
-# Invalid: on-demand-and-profile. Otherwise identical to valid.yaml.
+# Invalid: call-in-wrong-country. Otherwise identical to valid.yaml.
 models:
   - id: big
     status: stable
@@ -20,8 +20,7 @@ fallbacks:
     bedrock_model_id: example.model-1
     default: true
     endpoint: converse
-    profiles: { us: us.example.model-1 }
-    on_demand: { us: us-east-1 }
+    call_in: { ca: us-east-1 }
     context: 1000000
     max_output: 128000
 

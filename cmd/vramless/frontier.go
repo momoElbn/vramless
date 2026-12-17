@@ -26,12 +26,12 @@ func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, 
 		country := catalog.Country(stack.Region)
 		if stack.Routing == catalog.RoutingCountry {
 			have := cat.HasProfile(country)
-			alt := "no frontier model has one"
-			if len(have) > 0 {
-				alt = "those that have one: " + strings.Join(have, ", ")
+			if len(have) == 0 {
+				return fb, route, fmt.Errorf("fallback %s has no %s inference profile, and routing: country keeps requests in %s, where no frontier model on Bedrock has one; set routing to auto, or use --fallback off",
+					stack.Fallback, country, strings.ToUpper(string(country)))
 			}
-			return fb, route, fmt.Errorf("fallback %s has no %s inference profile, and routing: country keeps requests in %s (%s); choose one of them, set routing to auto, or use --fallback off",
-				stack.Fallback, country, strings.ToUpper(string(country)), alt)
+			return fb, route, fmt.Errorf("fallback %s has no %s inference profile, and routing: country keeps requests in %s (those that have one: %s); choose one of them, set routing to auto, or use --fallback off",
+				stack.Fallback, country, strings.ToUpper(string(country)), strings.Join(have, ", "))
 		}
 		return fb, route, fmt.Errorf("fallback %s: %w", stack.Fallback, err)
 	}
@@ -79,7 +79,7 @@ func defaultBackups(cat *catalog.Catalog, stack config.Stack) []string {
 // where says where a route's requests are processed when that is known
 // without AWS: the one Region of a model called on demand.
 func where(r catalog.Route) string {
-	if r.Region != "" {
+	if r.OnDemand {
 		return r.Region + " only"
 	}
 	return "the Regions of " + r.ProfileID
@@ -106,8 +106,8 @@ func backupStatement(u *ui.UI, fb catalog.Fallback, bs []backup) {
 // It only reads from AWS.
 func frontierStatement(ctx context.Context, u *ui.UI, c *awsx.Clients, name string, fb catalog.Fallback, route catalog.Route) {
 	regions := "the Regions of " + route.ProfileID
-	switch rs, anywhere, err := awsx.ProfileRegions(ctx, c, route.ProfileID); {
-	case route.Region != "":
+	switch rs, anywhere, err := awsx.ProfileRegions(ctx, c.In(route.Region), route.ProfileID); {
+	case route.OnDemand:
 		regions = route.Region + " only (called on demand, without an inference profile)"
 	case err != nil:
 	case anywhere:
@@ -152,7 +152,7 @@ func frontierOptions(ctx context.Context, cat *catalog.Catalog, c *awsx.Clients,
 		case err != nil:
 			label += " · no " + string(catalog.Country(stack.Region)) + " profile for routing: " + string(stack.Routing)
 		case c != nil:
-			if q := awsx.BedrockQuotaCheck(ctx, c, fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
+			if q := awsx.BedrockQuotaCheck(ctx, c.In(route.Region), fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
 				label += " · needs a quota increase (" + route.QuotaCode + ")"
 			}
 		}

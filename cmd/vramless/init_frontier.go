@@ -159,7 +159,14 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 		plan.provider = config.ProviderOpenRouter
 	case choiceBedrock:
 		plan.provider = config.ProviderBedrock
-		u.Notef("Bedrock: on a new AWS account, Kimi K3.1's limit runs out under steady use (a team, or hybrid mode all day) until AWS raises it. Its backups, other models on Bedrock with their own limits, then answer (--backups). bench/results/ has what one such account got.")
+		if country := catalog.Country(stack.Region); stack.Routing == catalog.RoutingCountry && len(cat.HasProfile(country)) == 0 &&
+			!explicit && (o.hybrid == "" || o.hybrid == config.HybridOff) {
+			u.Notef("routing: country keeps requests in %s, and no frontier model on Bedrock has a %s profile, so frontier models are off. Set routing to auto in ~/.vramless/config.yaml to use one.",
+				strings.ToUpper(string(country)), country)
+			plan.fallback, plan.hybrid = config.FallbackOff, config.HybridOff
+			return plan, nil
+		}
+		u.Notef("Bedrock: on a new AWS account, the frontier model's limit can run out under steady use (a team, or hybrid mode all day) until AWS raises it. Its backups, other models on Bedrock with their own limits, then answer (--backups). bench/results/ has what one such account got.")
 	default:
 		return plan, fmt.Errorf("--provider %s: use openrouter, bedrock or api", choice)
 	}
@@ -288,10 +295,11 @@ func (p *frontierPlan) checkBedrock(ctx context.Context, u *ui.UI, ask *asker, c
 		}
 		u.Linef("")
 		frontierStatement(ctx, u, clients, n, fb, route)
-		check := awsx.BedrockQuotaCheck(ctx, clients, fb.Name, route.QuotaCode)
+		at := clients.In(route.Region) // Bedrock is called there
+		check := awsx.BedrockQuotaCheck(ctx, at, fb.Name, route.QuotaCode)
 		ran := true
 		if check.Problem == "" {
-			if check, ran, err = bedrockProbe(ctx, u, ask, clients, route.ProfileID, o.yes, terminal); err != nil {
+			if check, ran, err = bedrockProbe(ctx, u, ask, at, route.ProfileID, o.yes, terminal); err != nil {
 				return err
 			}
 		}

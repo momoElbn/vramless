@@ -69,6 +69,16 @@ func (c *Catalog) Validate(evalResults fs.FS) error {
 		}
 	}
 
+	ranks := map[int]string{}
+	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
+		if r := c.Fallbacks[name].Backup; r > 0 {
+			if other, ok := ranks[r]; ok {
+				add("fallbacks %s and %s: both are backup %d", other, name, r)
+			}
+			ranks[r] = name
+		}
+	}
+
 	if len(c.Models) == 0 {
 		add("models: the catalog has none")
 	}
@@ -201,14 +211,22 @@ func (f Fallback) validate(name string) []error {
 		if f.OpenRouter == "" {
 			add("give openrouter, bedrock_model_id, or both")
 		}
-		if len(f.Profiles) > 0 || len(f.OnDemand) > 0 || len(f.Quotas) > 0 || len(f.Prices) > 0 || f.Endpoint != "" || f.Backup {
-			add("profiles, on_demand, quotas, prices, endpoint and backup are Bedrock's: they need bedrock_model_id")
+		if len(f.Profiles) > 0 || len(f.CallIn) > 0 || len(f.Quotas) > 0 || len(f.Prices) > 0 || f.Endpoint != "" || f.Backup != 0 {
+			add("profiles, call_in, quotas, prices, endpoint and backup are Bedrock's: they need bedrock_model_id")
 		}
 	} else {
 		errs = append(errs, f.validateBedrock(name)...)
 	}
 	if f.Context <= 0 {
 		add("context must be positive")
+	}
+	if f.Backup < 0 {
+		add("backup %d: a rank, 1 first", f.Backup)
+	}
+	if f.OutOfBoxChecked != "" {
+		if _, err := time.Parse(time.DateOnly, f.OutOfBoxChecked); err != nil {
+			add("out_of_box_checked %q: the day a new account called it, as YYYY-MM-DD", f.OutOfBoxChecked)
+		}
 	}
 	if f.MaxOutput < 0 || f.MaxOutput > f.Context {
 		add("max_output must be at most context (0 when the model card states none)")
@@ -226,18 +244,16 @@ func (f Fallback) validateBedrock(name string) []error {
 	if !strings.Contains(f.BedrockModelID, ".") {
 		add("bedrock_model_id %q: want <maker>.<model>", f.BedrockModelID)
 	}
-	if len(f.Profiles) == 0 && len(f.OnDemand) == 0 {
-		add("profiles: give at least one of ca, us or global, or an on_demand Region")
+	if len(f.Profiles) == 0 && len(f.CallIn) == 0 {
+		add("profiles: give at least one of ca, us or global, or a call_in Region")
 	}
-	for _, g := range slices.Sorted(maps.Keys(f.OnDemand)) {
-		region := f.OnDemand[g]
+	for _, g := range slices.Sorted(maps.Keys(f.CallIn)) {
+		region := f.CallIn[g]
 		switch {
 		case g == GeoGlobal || !validGeo(g):
-			add("on_demand: %q is not ca or us", g)
+			add("call_in: %q is not ca or us", g)
 		case !regionRE.MatchString(region) || Country(region) != g:
-			add("on_demand.%s %q: want an AWS Region in %s", g, region, g)
-		case f.Profiles[g] != "":
-			add("on_demand.%s: the model has a %s profile; give one or the other", g, g)
+			add("call_in.%s %q: want an AWS Region in %s", g, region, g)
 		}
 	}
 	for _, g := range slices.Sorted(maps.Keys(f.Profiles)) {
@@ -262,8 +278,8 @@ func (f Fallback) validateBedrock(name string) []error {
 	}
 	for _, g := range slices.Sorted(maps.Keys(f.Prices)) {
 		p := f.Prices[g]
-		if f.Profiles[g] == "" && f.OnDemand[g] == "" {
-			add("prices.%s: the model has no %s profile or on_demand Region", g, g)
+		if f.Profiles[g] == "" && f.CallIn[g] == "" {
+			add("prices.%s: the model has no %s profile or call_in Region", g, g)
 		}
 		if p.In < 0 || p.Out < 0 || p.CacheRead < 0 || p.CacheWrite < 0 {
 			add("prices.%s: prices can't be negative", g)
