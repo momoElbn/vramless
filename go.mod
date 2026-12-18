@@ -11,6 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.0
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.14
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.84.0
+	github.com/aws/aws-sdk-go-v2/service/bedrock v1.77.1
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.0
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.94.0
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.355.0
@@ -33,6 +34,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	modernc.org/sqlite v1.64.0
 )
@@ -44,7 +46,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.17 // indirect
-	github.com/aws/aws-sdk-go-v2/service/bedrock v1.77.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.29 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.18 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.17 // indirect
@@ -101,7 +102,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect

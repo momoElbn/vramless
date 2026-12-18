@@ -57,6 +57,7 @@ func TestCostAddsFixedCosts(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows looks for it
 	seedUsage(t, home)
 	withModel := func() (*catalog.Catalog, error) {
 		c, err := priced(1, 2)()

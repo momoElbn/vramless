@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -385,8 +386,8 @@ func TestUpFailures(t *testing.T) {
 			broken: func(t *testing.T, _ *harness) { t.Setenv(envAgentBinary, "/nowhere/vramless-agent") },
 		},
 		{
-			name: "windows", want: "WSL",
-			broken: func(_ *testing.T, h *harness) { h.env.goos = "windows" },
+			name: "an unsupported system", want: "macOS, Linux and Windows",
+			broken: func(_ *testing.T, h *harness) { h.env.goos = "freebsd" },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -522,7 +523,9 @@ func TestUpBudgetDryRun(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
 	out := h.mustUp("--budget", "--dry-run")
-	golden(t, "up_budget_dry_run.golden.txt", strings.ReplaceAll(out, h.home, "$HOME"))
+	// A path under the home directory is written with the separators the golden file uses.
+	out = regexp.MustCompile(`\$HOME[^\s)]*`).ReplaceAllStringFunc(strings.ReplaceAll(out, h.home, "$HOME"), filepath.ToSlash)
+	golden(t, "up_budget_dry_run.golden.txt", out)
 }
 
 // Strata's args are its image's settings, passed as they are (it answers to
@@ -710,4 +713,56 @@ func TestOpencodeEnvironPlanAgent(t *testing.T) {
 	if !slices.Contains(env, want) {
 		t.Errorf("env = %q, want %q", env, want)
 	}
+}
+
+// On Windows the gateway is a Scheduled Task, and everything it needs is in files
+// next to its definition: up writes them and starts the task, down removes both.
+func TestUpAndDownOnWindows(t *testing.T) {
+	h := newHarness(t)
+	h.env.goos = "windows"
+	h.env.user = `PC\me`
+	record := h.env.serviceRun
+	h.env.serviceRun = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		_, _ = record(ctx, name, args...)
+		if name == "powershell" { // Get-ScheduledTask: the task's state
+			return []byte("Running\r\n"), nil
+		}
+		return nil, nil
+	}
+
+	out := h.mustUp("--model", "dev-tiny", "--yes")
+	contains(t, out, "The gateway runs on http://127.0.0.1:4141/v1")
+	files := h.files()
+	contains(t, files[".vramless/stacks/dev/gateway.env"], "VRAMLESS_STACK=dev")
+	if strings.Contains(files[".vramless/stacks/dev/gateway.env"], "VRAMLESS_API_KEY") {
+		t.Error("the API key is in a file: it belongs in SSM")
+	}
+	if _, ok := files[".vramless/stacks/dev/gateway-task.xml"]; !ok {
+		t.Errorf("no task definition among %d files", len(files))
+	}
+	for _, want := range []string{`schtasks /Create /TN Vramless\gateway-dev`, `schtasks /Run /TN Vramless\gateway-dev`} {
+		if !slices.ContainsFunc(h.serviceCmds, func(c string) bool { return strings.HasPrefix(c, want) }) {
+			t.Errorf("no %q among %v", want, h.serviceCmds)
+		}
+	}
+
+	h.serviceCmds = nil
+	out = h.mustDown()
+	contains(t, out, "The gateway is stopped.")
+	if !slices.Contains(h.serviceCmds, `schtasks /Delete /TN Vramless\gateway-dev /F`) {
+		t.Errorf("the task was not deleted: %v", h.serviceCmds)
+	}
+	files = h.files()
+	for _, gone := range []string{".vramless/stacks/dev/gateway-task.xml", ".vramless/stacks/dev/gateway.env"} {
+		if _, ok := files[gone]; ok {
+			t.Errorf("%s is still there", gone)
+		}
+	}
+}
+
+func TestUpDryRunOnWindowsNamesTheTask(t *testing.T) {
+	h := newHarness(t)
+	h.env.goos = "windows"
+	out := h.mustUp("--dry-run", "--model", "dev-tiny")
+	contains(t, out, `install and start the gateway (the Scheduled Task Vramless\gateway-dev)`)
 }

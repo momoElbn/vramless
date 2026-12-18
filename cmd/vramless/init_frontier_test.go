@@ -197,7 +197,13 @@ func TestSystemBrowser(t *testing.T) {
 	if systemBrowser("linux", env()) != nil || systemBrowser("linux", env("DISPLAY", ":0")) == nil {
 		t.Error("Linux needs a display")
 	}
-	if systemBrowser("windows", env()) != nil {
-		t.Error("windows isn't supported")
+	if systemBrowser("windows", env()) == nil {
+		t.Error("Windows has a browser to open")
+	}
+	if systemBrowser("windows", env("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22")) != nil {
+		t.Error("an SSH session to Windows opened a browser")
+	}
+	if systemBrowser("freebsd", env()) != nil {
+		t.Error("a system with no known opener opened a browser")
 	}
 }

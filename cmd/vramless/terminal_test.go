@@ -29,6 +29,8 @@ func seen(t *testing.T, h *harness, out string) string {
 	t.Helper()
 	s := strings.Join(uitest.Screen(out), "\n") + "\n"
 	s = strings.ReplaceAll(s, h.home, "~")
+	// A path under it is written with the separators the golden files use.
+	s = regexp.MustCompile(`~[^\s)]*`).ReplaceAllStringFunc(s, func(p string) string { return filepath.ToSlash(p) })
 	return regexp.MustCompile(`(?m)^ +Big models.*$`).ReplaceAllString(s, "  <tagline>")
 }
 

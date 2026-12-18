@@ -12,12 +12,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/bench/results"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/models"
 )
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	err := newRootCmd().Execute()
+	ui.RestoreConsole() // on Windows: the console as it was
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "vramless:", err)
 		os.Exit(1)
 	}

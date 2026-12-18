@@ -94,7 +94,28 @@ ln -sf ~/.local/share/vramless/vramless ~/.local/bin/vramless   # ~/.local/bin m
 vramless --version
 ```
 
-The gateway runs as a user service, so Linux needs a systemd user session. Windows is planned (see the [roadmap](#roadmap)).
+The gateway runs as a user service, so Linux needs a systemd user session.
+
+</details>
+
+<details>
+<summary><b>On Windows 11?</b> From v0.2: WinGet or Scoop, in PowerShell.</summary>
+
+<br>
+
+```powershell
+winget install vramless
+# or
+scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
+scoop install vramless
+
+vramless init
+vramless up
+```
+
+WinGet finds Vramless by its name; its full ID is `momoelbn.vramless`. Scoop needs the bucket added first. The gateway runs as a Scheduled Task of your own account, which starts when you sign in and needs no administrator rights. `vramless down` removes it. Open a new terminal after installing so that `vramless` is on your PATH, and install [opencode](https://opencode.ai) 2.x first.
+
+No package manager? The release has a `windows_amd64` and a `windows_arm64` zip: check it against `checksums.txt`, unzip it into a folder of its own, keep the `linux-amd64` folder next to `vramless.exe` (it holds the program the CLI installs on the GPU instance), and put that folder on your PATH.
 
 </details>
 

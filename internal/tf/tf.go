@@ -23,6 +23,7 @@ import (
 	"github.com/hashicorp/terraform-exec/tfexec"
 
 	"github.com/momoElbn/vramless/deploy/terraform/solo"
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // Version is the Terraform release the CLI installs and runs; CI tests the
@@ -133,7 +134,7 @@ func Install(ctx context.Context, binDir string, out io.Writer) (string, error) 
 		return path, nil
 	}
 	fmt.Fprintf(out, "Installing Terraform %s into %s...\n", Version, binDir)
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
+	if err := private.MkdirAll(binDir); err != nil {
 		return "", fmt.Errorf("install Terraform: %w", err)
 	}
 	v, err := goversion.NewVersion(Version)
@@ -193,7 +194,7 @@ var _ Runner = (*Workspace)(nil)
 // Open writes the module into the stack's directory and runs `terraform init`.
 // Terraform's output goes to terraform.log there.
 func Open(ctx context.Context, o Options) (*Workspace, error) {
-	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+	if err := private.MkdirAll(o.Dir); err != nil {
 		return nil, fmt.Errorf("terraform: %w", err)
 	}
 	if err := writeModule(o.Dir); err != nil {

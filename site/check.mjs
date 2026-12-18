@@ -16,7 +16,7 @@ const bad = (page, msg) => problems.push(`${page}: ${msg}`);
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
 const files = walk(dist);
 const pages = files.filter((f) => f.endsWith(".html"));
-const name = (f) => "/" + relative(dist, f).replace(/index\.html$/, "");
+const name = (f) => "/" + relative(dist, f).replaceAll("\\", "/").replace(/index\.html$/, ""); // "/" on Windows too
 
 // ---- required files and size budgets ------------------------------------------
 for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "how-it-works/index.html", "install/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png"]) {

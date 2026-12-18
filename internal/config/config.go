@@ -22,6 +22,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // Environment variables that override the file for one run. They are never
@@ -254,7 +255,7 @@ func Save(path string, c *Config) error {
 	}
 
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := private.MkdirAll(dir); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.yaml") // created with mode 0600

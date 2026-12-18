@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite"; pure Go, no CGO
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // schemaVersion is stored in the database's user_version. A change to the
@@ -30,7 +32,7 @@ var _ Store = (*SQLite)(nil)
 // a directory with mode 0700) and its tables if they are missing. The
 // gateway writes it while `vramless cost` reads it: it runs in WAL mode.
 func OpenSQLite(path string) (*SQLite, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := private.MkdirAll(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("meter: %w", err)
 	}
 	// Create the file ourselves: the driver would make it readable by
@@ -47,7 +49,7 @@ func OpenSQLite(path string) (*SQLite, error) {
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
+	dsn := sqliteDSN(path, q)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("meter: open %s: %w", path, err)
@@ -297,4 +299,17 @@ func (s *SQLite) Uptimes(ctx context.Context, f Filter) ([]Uptime, error) {
 		return nil, fmt.Errorf("meter: read uptime: %w", err)
 	}
 	return out, nil
+}
+
+// sqliteDSN is the file: URI for a database path. A Windows path has a drive
+// letter and backslashes, which a URI spells file:///C:/Users/me/usage.db: written
+// without the empty authority, SQLite reads "C:" as a host name and refuses it.
+func sqliteDSN(path string, q url.Values) string {
+	p := filepath.ToSlash(path)
+	if len(p) > 1 && p[1] == ':' { // C:\... or C:/...
+		// A backslash is an ordinary character on Unix, which ToSlash leaves alone,
+		// but after a drive letter it separates.
+		p = "/" + strings.ReplaceAll(p, "\\", "/")
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }

@@ -972,7 +972,11 @@ func printSteps(out io.Writer, d deployment, mirrored bool, services service.Man
 	}
 	steps = append(steps, "add the vramless provider to opencode's config")
 	if services.Supported() {
-		steps = append(steps, "install and start the gateway ("+services.Path(d.name)+")")
+		where := services.Path(d.name)
+		if services.GOOS == "windows" {
+			where = "the Scheduled Task " + services.Name(d.name)
+		}
+		steps = append(steps, "install and start the gateway ("+where+")")
 	} else {
 		steps = append(steps, "install the gateway as a user service (not possible on this system)")
 	}

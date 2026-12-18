@@ -20,11 +20,25 @@ path: /install/
 </section>
 
 <section class="wrap prose narrow reveal">
+  <h2 id="windows">On Windows 11.</h2>
+  <p class="small">In PowerShell, with WinGet (which comes with Windows 11) or Scoop. Then <code>vramless init</code> and <code>vramless up</code>, as above. The gateway runs as a Scheduled Task of your own account and needs no administrator rights.</p>
+  <div class="cmd"><span class="c"># with WinGet</span>
+<span class="p">$</span> winget install vramless
+<span class="c"># or with Scoop</span>
+<span class="p">$</span> scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
+<span class="p">$</span> scoop install vramless
+<span class="c"># then, as above</span>
+<span class="p">$</span> vramless init
+<span class="p">$</span> vramless up</div>
+  <p class="small">Neither? Download the <code>windows_amd64</code> or <code>windows_arm64</code> zip from the <a href="https://github.com/momoElbn/vramless/releases">releases page</a>, check it against <code>checksums.txt</code>, unzip it into a folder of its own and put that folder on your PATH. Keep the <code>linux-amd64</code> folder next to <code>vramless.exe</code>.</p>
+</section>
+
+<section class="wrap prose narrow reveal">
   <h2>What you need.</h2>
   <ul>
     <li><strong>An AWS account</strong> you can create resources in, and credentials on your laptop: <code>aws sso login</code> or <code>aws configure</code>. <code>vramless init</code> checks them and says how to fix what's missing.</li>
     <li><strong><a href="https://opencode.ai">opencode</a> 2.x</strong>, the coding agent Vramless connects to the gateway.</li>
-    <li><strong>macOS or Linux.</strong> The gateway runs as a user service (launchd or systemd).</li>
+    <li><strong>macOS, Linux or Windows 11.</strong> The gateway runs as a user service: launchd, systemd or a Scheduled Task.</li>
     <li><strong>A GPU Spot quota</strong>, for a GPU stack. A new AWS account starts with none, and asking AWS for it can take from minutes to days. <code>init</code> checks it and links to the request. Frontier-only needs no quota: <code>vramless init --gpu off</code>.</li>
   </ul>
   <div class="callout"><strong>Start without a GPU.</strong> <code>vramless init --gpu off</code> then <code>vramless up</code> serves a frontier model on Bedrock with no GPU quota and nothing running when you're idle. Add a GPU later with <code>vramless up --gpu on</code>.</div>

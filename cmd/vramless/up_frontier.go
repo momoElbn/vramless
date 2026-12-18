@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/opencode"
+	"github.com/momoElbn/vramless/internal/private"
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
@@ -102,7 +102,7 @@ func runUpFrontierOnly(ctx context.Context, cmd *cobra.Command, env cloudEnv, o 
 		}
 		u.Detailf("Saved %s", d.path)
 	}
-	if err := os.MkdirAll(d.dir, 0o700); err != nil {
+	if err := private.MkdirAll(d.dir); err != nil {
 		return err
 	}
 	key, created, err := awsx.EnsureAPIKey(ctx, clients.SSM, d.name, releaseVersion())

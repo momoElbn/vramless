@@ -1,3 +1,10 @@
-# These files are copied onto the instance, where a carriage return breaks
-# bash and systemd.
+# Every text file is checked out with LF, whatever core.autocrlf says. The golden
+# files compare byte for byte, and these files run on Linux: the Terraform module
+# is copied onto the instance, where a carriage return breaks bash and systemd, and
+# the shell scripts and the Makefile break the same way.
+* text=auto eol=lf
 deploy/terraform/** text eol=lf
+
+# PowerShell reads LF, but Windows tooling expects CRLF in .bat and .cmd files.
+*.bat text eol=crlf
+*.cmd text eol=crlf

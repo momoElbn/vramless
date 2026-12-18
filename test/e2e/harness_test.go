@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -50,7 +51,7 @@ func binary(t *testing.T) string {
 		if binDir, buildErr = os.MkdirTemp("", "vramless-e2e-"); buildErr != nil {
 			return
 		}
-		binPath = filepath.Join(binDir, "vramless")
+		binPath = filepath.Join(binDir, "vramless"+exeSuffix())
 		cmd := exec.CommandContext(context.Background(), "go", "build", "-o", binPath, "./cmd/vramless")
 		cmd.Dir = filepath.Join("..", "..")
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
@@ -115,6 +116,8 @@ func newMachine(t *testing.T) *machine {
 func (m *machine) env() []string {
 	return []string{
 		"HOME=" + m.home,
+		"USERPROFILE=" + m.home,                 // where Windows looks for it
+		"SystemRoot=" + os.Getenv("SystemRoot"), // Windows programs need it to use the network; empty elsewhere
 		"XDG_CONFIG_HOME=" + m.xdg,
 		"PATH=" + m.emptyPath,
 		"VRAMLESS_API_KEY=" + apiKey,
@@ -142,7 +145,7 @@ func (m *machine) serve(t *testing.T, backendURL string) {
 	cmd.Env = m.env()
 	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	stopLikeCtrlC(cmd)
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -537,4 +540,12 @@ func scenario(t *testing.T, backendURL, model, toolChoice string) {
 	t.Run("tool call, streamed", func(t *testing.T) {
 		checkToolCalls(t, chatToolCall(t, baseURL, key, model, toolChoice, true))
 	})
+}
+
+// exeSuffix is ".exe" on Windows, where a program without it can't be started.
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
 }

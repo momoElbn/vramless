@@ -59,9 +59,13 @@ func systemBrowser(goos string, getenv func(string) string) func(string) error {
 		return nil // the browser would open on another machine, or not at all
 	}
 	var name string
+	var args []string // before the URL
 	switch goos {
 	case "darwin":
 		name = "open"
+	case "windows":
+		// What the Start menu runs for a link: no shell, so no quoting of the URL.
+		name, args = "rundll32", []string{"url.dll,FileProtocolHandler"}
 	case "linux":
 		if getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
 			return nil
@@ -72,7 +76,7 @@ func systemBrowser(goos string, getenv func(string) string) func(string) error {
 	}
 	return func(url string) error {
 		// The browser outlives the request that opened it.
-		cmd := exec.CommandContext(context.Background(), name, url)
+		cmd := exec.CommandContext(context.Background(), name, append(args, url)...) //nolint:gosec // G204: name is one of the fixed openers above; the URL is its last argument
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("open the browser: %w", err)
 		}

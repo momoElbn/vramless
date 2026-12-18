@@ -1,6 +1,7 @@
 // Package service installs the gateway as a user service: a launchd agent on
-// macOS and a systemd user unit on Linux (PLAN.md, Phase 8). The service file
-// holds no secrets: the gateway reads the API key from SSM.
+// macOS, a systemd user unit on Linux (PLAN.md, Phase 8) and a Scheduled Task on
+// Windows (Phase 11C). The service file holds no secrets: the gateway reads the
+// API key from SSM.
 package service
 
 import (
@@ -18,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // Spec is the gateway service of one stack.
@@ -47,25 +50,35 @@ type Manager struct {
 	// ConfigHome is $XDG_CONFIG_HOME; empty means ~/.config.
 	ConfigHome string
 	UID        int
-	Run        RunFunc
+	// User is the Windows account, DOMAIN\name, that the task runs as.
+	User string
+	Run  RunFunc
 }
 
-// ErrUnsupported is returned on systems without launchd or systemd.
-var ErrUnsupported = errors.New("the gateway runs as a user service on macOS and Linux only; on Windows, run vramless inside WSL")
+// ErrUnsupported is returned on systems without launchd, systemd or Task Scheduler.
+var ErrUnsupported = errors.New("the gateway runs as a user service on macOS, Linux and Windows only")
 
 // Supported reports whether this system can run the service.
-func (m Manager) Supported() bool { return m.GOOS == "darwin" || m.GOOS == "linux" }
+func (m Manager) Supported() bool {
+	return m.GOOS == "darwin" || m.GOOS == "linux" || m.GOOS == "windows"
+}
 
-// Name is the service's name: a launchd label or a systemd unit.
+// Name is the service's name: a launchd label, a systemd unit or a task.
 func (m Manager) Name(stack string) string {
+	if m.GOOS == "windows" {
+		return windowsTaskName(stack)
+	}
 	if m.GOOS == "darwin" {
 		return "com.vramless.gateway." + stack
 	}
 	return "vramless-gateway-" + stack + ".service"
 }
 
-// Path is where the service file goes.
+// Path is where the service file goes: on Windows, the task's definition.
 func (m Manager) Path(stack string) string {
+	if m.GOOS == "windows" {
+		return m.windowsFile(stack, "gateway-task.xml")
+	}
 	if m.GOOS == "darwin" {
 		return filepath.Join(m.Home, "Library", "LaunchAgents", m.Name(stack)+".plist")
 	}
@@ -94,6 +107,8 @@ func (m Manager) Running(ctx context.Context, stack string) bool {
 	case "linux":
 		_, err := m.Run(ctx, "systemctl", "--user", "is-active", "--quiet", m.Name(stack))
 		return err == nil
+	case "windows":
+		return m.runningWindows(ctx, stack)
 	}
 	return false
 }
@@ -111,8 +126,11 @@ func (m Manager) Render(s Spec) ([]byte, error) {
 			return nil, fmt.Errorf("service: %q holds a line break", v)
 		}
 	}
-	if m.GOOS == "darwin" {
+	switch m.GOOS {
+	case "darwin":
 		return m.plist(s), nil
+	case "windows":
+		return m.windowsTask(s)
 	}
 	return unit(s), nil
 }
@@ -177,7 +195,7 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 	}
 	path := m.Path(s.Stack)
 	for _, dir := range []string{filepath.Dir(path), filepath.Dir(s.LogPath)} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := private.MkdirAll(dir); err != nil {
 			return fmt.Errorf("service: %w", err)
 		}
 	}
@@ -188,6 +206,9 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 	}
 	if err := log.Close(); err != nil {
 		return fmt.Errorf("service: %w", err)
+	}
+	if m.GOOS == "windows" {
+		return m.installWindows(ctx, s, data)
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return fmt.Errorf("service: %w", err)
@@ -223,6 +244,9 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 func (m Manager) Remove(ctx context.Context, stack string) error {
 	if !m.Installed(stack) {
 		return nil
+	}
+	if m.GOOS == "windows" {
+		return m.removeWindows(ctx, stack)
 	}
 	if m.GOOS == "darwin" {
 		_, _ = m.Run(ctx, "launchctl", "bootout", m.target(stack)) // not loaded is fine

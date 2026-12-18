@@ -388,7 +388,9 @@ User data installs Docker if the AMI lacks it, downloads the agent to `/usr/loca
 
 - `~/.vramless/bin/terraform`: the pinned Terraform, installed by the CLI.
 - `~/.vramless/stacks/<stack>/`: the embedded module and its state, `stack.tfvars.json` (the variables last applied), `account` (whose state it is: `up` and `down` refuse another account or region), `terraform.log` and `gateway.log`.
-- The gateway service runs `vramless serve`: `~/Library/LaunchAgents/com.vramless.gateway.<stack>.plist` on macOS, `~/.config/systemd/user/vramless-gateway-<stack>.service` on Linux; Windows runs it inside WSL. Its file sets `VRAMLESS_STACK` and, when the shell has them, `VRAMLESS_REGION`, `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CA_BUNDLE`, `PATH`, `HTTPS_PROXY` and `NO_PROXY`. Never a key: so `up` refuses AWS credentials that exist only in the shell's variables. `down` removes the service.
+- The gateway service runs `vramless serve`: `~/Library/LaunchAgents/com.vramless.gateway.<stack>.plist` on macOS, `~/.config/systemd/user/vramless-gateway-<stack>.service` on Linux; on Windows a Scheduled Task, `Vramless\gateway-<stack>`, defined by `~\.vramless\stacks\<stack>\gateway-task.xml` (Phase 11C). Its file sets `VRAMLESS_STACK` and, when the shell has them, `VRAMLESS_REGION`, `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CA_BUNDLE`, `PATH`, `HTTPS_PROXY` and `NO_PROXY`. Never a key: so `up` refuses AWS credentials that exist only in the shell's variables. `down` removes the service.
+- On Windows the task runs `vramless serve --env-file <stack dir>\gateway.env --log-file <stack dir>\gateway.log`, because a task has neither an environment block nor a redirection: `gateway.env` holds the same variables (`KEY=VALUE` lines, never a key) and the log file gets what the other systems send to stderr. Both flags are hidden from `--help` and only `up` sets them; `serve` closes its console window when it has a log file. The task logs on with the person's own interactive token (`LogonType InteractiveToken`, `RunLevel LeastPrivilege`): a task that runs without a logon needs an administrator, and this needs none. It starts at the person's logon and restarts a minute after it fails. `down` ends and deletes it, and removes both files.
+- Private files (the config, the usage database, the stack's directory, the service files, the log) are readable by their owner only: mode 0700 and 0600 on macOS and Linux, and on Windows a protected access list holding the current user alone, set on `~\.vramless` and inherited by what is created in it (`internal/private`).
 - The agent `up` uploads is the linux/amd64 binary next to the CLI, `linux-amd64/vramless-agent` (where `make build` puts it) or `vramless-agent-linux-amd64`; `VRAMLESS_AGENT_BINARY` names another.
 
 ### opencode provider block
@@ -1086,26 +1088,38 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Goal:** `vramless init`, `up`, `down` and the gateway work on Windows 11, with a release archive and the package managers Windows developers use.
 
-**Why it isn't in v0.1:** the CLI compiles for Windows, but the gateway runs as a launchd or systemd user service (`internal/service`), so `up` refuses on any other system, and nothing here has run on Windows. It is not shipped until it has.
+**Why it isn't in v0.1:** the CLI compiled for Windows, but the gateway ran as a launchd or systemd user service (`internal/service`), so `up` refused on any other system, and the tests did not pass there (the usage database could not be opened, and the golden files were checked out with CRLF). It is not shipped until it has run on a Windows machine.
 
 **Changes**
-- A Windows user service for the gateway (a Scheduled Task that starts at logon and restarts on failure), behind the same `service.Manager` interface, with `status`, `logs` and `down` using it.
-- File permissions, paths (`%USERPROFILE%\.vramless`, opencode's config location) and the Terraform download for Windows; the secrets files keep their owner-only access through an ACL.
-- GoReleaser builds windows/amd64 and arm64 as zip archives with the agent in `linux-amd64\`; `check-release.sh` checks them; a Scoop bucket.
+- A Windows user service for the gateway (a Scheduled Task that starts at logon and restarts on failure), behind the same `service.Manager` interface, with `status`, `logs` and `down` using it (Contracts: On the user's machine). `serve` gets the hidden `--env-file` and `--log-file` flags for it.
+- File permissions, paths (`%USERPROFILE%\.vramless`, opencode's config location) and the Terraform download for Windows; the secrets files keep their owner-only access through an ACL (`internal/private`). The SQLite URI for a path with a drive letter.
+- The console: `ui.Detect` turns on the escape sequences and UTF-8 in a Windows console and puts both back when the command ends; `init` opens the browser with `rundll32`.
+- `.gitattributes` checks every text file out with LF, whatever `core.autocrlf` says, so that the golden files compare on Windows.
+- GoReleaser builds windows/amd64 and arm64 as zip archives with the agent in `linux-amd64\`; `check-release.sh` checks them, and the Scoop and WinGet manifests against `checksums.txt`; a Scoop bucket (`momoElbn/scoop-bucket`).
 - **One-line installs**, like Homebrew's, each from a manifest the release workflow publishes:
   ```powershell
-  winget install momoelbn.vramless                                              # WinGet (a manifest pull request to microsoft/winget-pkgs)
+  winget install vramless                                                        # WinGet (a manifest pull request to microsoft/winget-pkgs; the ID is momoelbn.vramless, the moniker vramless)
   scoop bucket add vramless https://github.com/momoElbn/scoop-bucket; scoop install vramless   # Scoop (GoReleaser writes the bucket)
   choco install vramless                                                        # Chocolatey (the community repository moderates each package, so it comes last)
   ```
   The README and the install page show WinGet first, then Scoop, with the `vramless init` and `vramless up` lines after; the quickstart check covers them.
 
 **Done when**
-- [ ] Unit tests for the service manager's Windows commands against a fake, and path and permission tests that run on Windows in CI (`windows-latest`).
-- [ ] `go test ./...` passes on a Windows runner.
+- [x] Unit tests for the service manager's Windows commands against a fake, and path and permission tests that run on Windows (`internal/service`, `internal/private`, `cmd/vramless`); the CI job `test-windows` runs them on `windows-latest`.
+- [x] `go test ./...` passes on Windows 11 (run by Claude on the person's machine, 2026-12-18). `go test -race ./...` passed on the `windows-latest` runner in the pull request's CI (#30), and the release dry run built both zips and passed `check-release.sh`. `vramless-agent`'s tests skip themselves there: the agent runs only on Linux.
+- [x] `goreleaser release --snapshot` builds both Windows zips and the Scoop and WinGet manifests, and `scripts/check-release.sh` passes on them and fails on a wrong checksum or a zip without the agent.
+
+**Before the tag (the person)**
+- [x] The public repository `momoElbn/scoop-bucket` exists (2026-12-18, by Claude at the person's request).
+- [ ] The secret `SCOOP_BUCKET_TOKEN` in this repository: a token that can write `momoElbn/scoop-bucket`.
+- [x] `momoElbn/winget-pkgs`, a fork of `microsoft/winget-pkgs`, exists (2026-12-18, by Claude at the person's request).
+- [ ] The secret `WINGET_PKGS_TOKEN`: a token that can push to the fork and open a pull request from it. The first WinGet submission is reviewed by a person at Microsoft, so `winget install` works days after the release, not on the day.
+- [x] The install page of the site has the Windows commands. The site deploys when this merges, so tag v0.2.0 straight after: until WinGet's reviewer merges the manifest, `winget install vramless` finds nothing, while Scoop works at once; the page shows both.
 
 **🟠 Live checks**
-- [ ] On a Windows 11 machine: install from the package, `vramless init`, `up`, one opencode request, `down`.
+- [ ] On a Windows 11 machine: install from the package, `vramless init`, `up`, one opencode request, `down`. Ends with `schtasks /Query /TN Vramless\gateway-<stack>` finding nothing.
+- [ ] The task survives a sign-out and sign-in (the gateway answers again on `127.0.0.1:4141`) and is replaced, not duplicated, by a second `up`.
+- [ ] `scoop install vramless` and `winget install momoelbn.vramless` each put a working `vramless` on the PATH, with the agent next to it (`vramless up --dry-run` doesn't say the agent is missing).
 
 **Needs:** a Windows 11 machine.
 

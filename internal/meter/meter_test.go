@@ -3,10 +3,12 @@ package meter
 import (
 	"context"
 	"database/sql"
-	"os"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 func openTemp(t *testing.T) (*SQLite, string) {
@@ -134,12 +136,8 @@ func TestUptime(t *testing.T) {
 func TestOpenCreatesPrivateFile(t *testing.T) {
 	_, path := openTemp(t)
 	for _, p := range []string{path, filepath.Dir(path)} {
-		fi, err := os.Stat(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if mode := fi.Mode().Perm(); mode&0o077 != 0 {
-			t.Errorf("%s has mode %v: group and others can read it", p, mode)
+		if err := private.Check(p); err != nil {
+			t.Error(err)
 		}
 	}
 }
@@ -331,5 +329,18 @@ func TestSyncUptime(t *testing.T) {
 	other, err := s.Uptimes(ctx, Filter{Stack: "prod"})
 	if err != nil || len(other) != 1 || !other[0].End.IsZero() {
 		t.Errorf("prod = %+v, %v", other, err)
+	}
+}
+
+func TestSQLiteDSN(t *testing.T) {
+	q := url.Values{"_pragma": {"busy_timeout(5000)"}}
+	for _, tc := range []struct{ path, want string }{
+		{`C:\Users\me\.vramless\usage.db`, "file:///C:/Users/me/.vramless/usage.db?_pragma=busy_timeout%285000%29"},
+		{"C:/Users/me/usage.db", "file:///C:/Users/me/usage.db?_pragma=busy_timeout%285000%29"},
+		{"/home/me/.vramless/usage.db", "file:///home/me/.vramless/usage.db?_pragma=busy_timeout%285000%29"},
+	} {
+		if got := sqliteDSN(tc.path, q); got != tc.want {
+			t.Errorf("sqliteDSN(%q) = %q, want %q", tc.path, got, tc.want)
+		}
 	}
 }
