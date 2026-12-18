@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -522,7 +523,9 @@ func TestUpBudgetDryRun(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
 	out := h.mustUp("--budget", "--dry-run")
-	golden(t, "up_budget_dry_run.golden.txt", strings.ReplaceAll(out, h.home, "$HOME"))
+	// A path under the home directory is written with the separators the golden file uses.
+	out = regexp.MustCompile(`\$HOME[^\s)]*`).ReplaceAllStringFunc(strings.ReplaceAll(out, h.home, "$HOME"), filepath.ToSlash)
+	golden(t, "up_budget_dry_run.golden.txt", out)
 }
 
 // Strata's args are its image's settings, passed as they are (it answers to

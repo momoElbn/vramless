@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // Spec is the gateway service of one stack.
@@ -177,7 +179,7 @@ func (m Manager) Install(ctx context.Context, s Spec) error {
 	}
 	path := m.Path(s.Stack)
 	for _, dir := range []string{filepath.Dir(path), filepath.Dir(s.LogPath)} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := private.MkdirAll(dir); err != nil {
 			return fmt.Errorf("service: %w", err)
 		}
 	}

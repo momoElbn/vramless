@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // contractYAML returns the config example from PLAN.md, Contracts: Config,
@@ -118,8 +120,11 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("saved file lacks %q:\n%s", want, data)
 		}
 	}
-	assertMode(t, path, 0o600)
-	assertMode(t, filepath.Dir(path), 0o700)
+	for _, p := range []string{path, filepath.Dir(path)} {
+		if err := private.Check(p); err != nil {
+			t.Error(err)
+		}
+	}
 
 	// Saving again gives the same bytes: maps are written in sorted order.
 	if err := Save(path, out); err != nil {
@@ -253,23 +258,13 @@ func TestDurationString(t *testing.T) {
 func TestDefaultPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows looks for it
 	got, err := DefaultPath()
 	if err != nil {
 		t.Fatalf("DefaultPath: %v", err)
 	}
 	if want := filepath.Join(home, ".vramless", "config.yaml"); got != want {
 		t.Errorf("DefaultPath() = %q, want %q", got, want)
-	}
-}
-
-func assertMode(t *testing.T, path string, want os.FileMode) {
-	t.Helper()
-	fi, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := fi.Mode().Perm(); got != want {
-		t.Errorf("%s has mode %v, want %v", path, got, want)
 	}
 }
 

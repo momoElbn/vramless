@@ -31,6 +31,7 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows looks for it
 	t.Setenv("USERPROFILE", home) // Windows
 	t.Setenv("VRAMLESS_STACK", "")
 	t.Setenv("VRAMLESS_REGION", "")
