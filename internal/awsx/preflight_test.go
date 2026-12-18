@@ -175,6 +175,7 @@ func TestBedrockFailuresNeverStopTheRunAndNameTheirFix(t *testing.T) {
 		{"access denied", apiErr("AccessDeniedException", "not authorized to perform bedrock:InvokeModel"), "can't call the model yet", "bedrock:InvokeModel"},
 		{"other API error", apiErr("InternalServerException", "try later"), "the call failed: try later", "scripts/preflight.sh " + region},
 		{"not available", apiErr("ValidationException", "The provided model identifier is invalid"), "isn't available to this account", "#/modelaccess"},
+		{"the model refuses the request", apiErr("ValidationException", "The model returned the following errors: The provided request is not valid"), "refused the check's request: The model returned the following errors: The provided request is not valid", "doesn't mean the model is missing"},
 		{"not found", apiErr("ResourceNotFoundException", "no such model"), "isn't available to this account", "#/modelaccess"},
 		{"something else", errors.New("connection reset"), "the call failed: connection reset", "scripts/preflight.sh " + region},
 	} {
@@ -192,6 +193,18 @@ func TestBedrockFailuresNeverStopTheRunAndNameTheirFix(t *testing.T) {
 				t.Errorf("fix = %q, want %q and the way to turn the fallback off", c.Fix, tc.fix)
 			}
 		})
+	}
+}
+
+// Amazon Ergo 1.0 refused a limit of 1 and of 8 output tokens with "The provided
+// request is not valid" and answered 16, so init reported a model that worked
+// as unavailable (2026-12-18).
+func TestBedrockCheckAsksForEnoughTokensForAModelWithAMinimum(t *testing.T) {
+	cloud := awsfake.New(region)
+	cloud.BedrockMinTokens = 16
+	_, checks := awsx.Preflight(context.Background(), cloud.Clients(), awsx.Requirements{InstanceTypes: []string{"m7i.xlarge"}, BedrockModelID: sonnet})
+	if c := find(t, checks, "Bedrock"); c.Problem != "" || c.Detail != "it answered" || cloud.BedrockAnswers != 1 {
+		t.Errorf("check = %+v, answers %d: want the model to answer a limit of 16", c, cloud.BedrockAnswers)
 	}
 }
 

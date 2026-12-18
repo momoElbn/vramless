@@ -118,7 +118,7 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
+	contains(t, out, "Bedrock isn't checked: its small call is billed, and init asks first. Pass --yes to allow it.")
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("Bedrock was called without a yes")
 	}
@@ -149,7 +149,7 @@ func TestInitAsksBeforeTheBilledBedrockCall(t *testing.T) {
 	if h.cloud.BedrockAnswers != 0 {
 		t.Error("Bedrock was called after a no")
 	}
-	contains(t, out, "Check that Bedrock answers? This makes one request of one token, which AWS bills. [Y/n]")
+	contains(t, out, "Check that Bedrock answers? This makes one small request (16 output tokens at most), which AWS bills. [Y/n]")
 }
 
 // A frontier model whose quota is 0 isn't called: the quota check says so,
