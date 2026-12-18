@@ -47,7 +47,7 @@ const shutdownGrace = 5 * time.Second
 type listenFunc func(ctx context.Context, network, addr string) (net.Listener, error)
 
 func newServeCmd(load catalogLoader, listen listenFunc, env cloudEnv) *cobra.Command {
-	var backendURL, certSHA256 string
+	var backendURL, certSHA256, envFile, logFile string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the OpenAI-compatible gateway in the foreground",
@@ -83,6 +83,24 @@ OTLP/HTTP base URL, such as http://127.0.0.1:4318) to export one trace span per
 request.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			logOut := cmd.ErrOrStderr()
+			if logFile != "" {
+				// A service has no terminal: the log, and the error that stops the
+				// gateway, go to the file.
+				f, err := openLogFile(logFile)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				cmd.SetErr(f)
+				logOut = f
+				hideConsole()
+			}
+			if envFile != "" {
+				if err := applyEnvFile(envFile); err != nil {
+					return err
+				}
+			}
 			key := os.Getenv(envAPIKey)
 			local := backendURL != ""
 			switch {
@@ -114,7 +132,7 @@ request.`,
 					return fmt.Errorf("stack %q: %w", stackName, err)
 				}
 			}
-			logger := telemetry.NewLogger(cmd.ErrOrStderr(), slog.LevelInfo)
+			logger := telemetry.NewLogger(logOut, slog.LevelInfo)
 			// The backend is the URL given, started by hand, or the stack's GPU.
 			var (
 				b        backend.Backend
@@ -297,6 +315,12 @@ request.`,
 	}
 	cmd.Flags().StringVar(&backendURL, "backend-url", "", "forward requests to this OpenAI-compatible base URL, ending in /v1, instead of the stack's GPU")
 	cmd.Flags().StringVar(&certSHA256, "backend-cert-sha256", "", "pin the backend's TLS certificate: SHA-256 of its DER encoding, in hex")
+	// What a Windows Scheduled Task needs instead of an environment and a redirection
+	// (internal/service); `vramless up` sets them, so they stay out of --help.
+	cmd.Flags().StringVar(&envFile, "env-file", "", "set the variables in this KEY=VALUE file before starting")
+	cmd.Flags().StringVar(&logFile, "log-file", "", "append the log to this file instead of writing it to stderr")
+	_ = cmd.Flags().MarkHidden("env-file")
+	_ = cmd.Flags().MarkHidden("log-file")
 	return cmd
 }
 

@@ -31,7 +31,6 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // where Windows looks for it
 	t.Setenv("USERPROFILE", home) // Windows
 	t.Setenv("VRAMLESS_STACK", "")
 	t.Setenv("VRAMLESS_REGION", "")
@@ -329,5 +328,76 @@ func TestServeHTTPListenerFails(t *testing.T) {
 	_ = ln.Close()
 	if err := serveHTTP(context.Background(), ln, http.NotFoundHandler(), slog.New(slog.DiscardHandler), time.Second); err == nil {
 		t.Error("serveHTTP on a closed listener = nil")
+	}
+}
+
+// A Windows Scheduled Task starts `vramless serve` with its settings in files:
+// the environment a service can't carry, and the log it can't redirect.
+func TestServeReadsItsEnvironmentAndWritesItsLogToFiles(t *testing.T) {
+	home := isolate(t)
+	t.Setenv(envAPIKey, "") // only the file has it
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	}))
+	defer up.Close()
+	envFile := filepath.Join(home, "gateway.env")
+	logFile := filepath.Join(home, "gateway.log")
+	if err := os.WriteFile(envFile, []byte("# comment\n"+envAPIKey+"=file-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	addrs := make(chan string, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	var out string
+	go func() {
+		var err error
+		out, err = runServe(t, ctx, localListen(addrs), "--backend-url", up.URL+"/v1", "--env-file", envFile, "--log-file", logFile)
+		done <- err
+	}()
+	var addr string
+	select {
+	case addr = <-addrs:
+	case err := <-done:
+		t.Fatalf("serve exited: %v\n%s", err, out)
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not listen")
+	}
+	if got := fetch(t, "file-key", http.MethodGet, "http://"+addr+"/v1/models", ""); !strings.Contains(got, `"data"`) {
+		t.Errorf("the key in the environment file was not accepted: %s", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	log, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "gateway listening") || !strings.Contains(string(log), "gateway stopping") {
+		t.Errorf("the log file lacks the gateway's lines:\n%s", log)
+	}
+	if strings.Contains(out, "gateway listening") {
+		t.Errorf("the log went to the terminal as well:\n%s", out)
+	}
+}
+
+func TestServeSaysWhatIsWrongWithItsFiles(t *testing.T) {
+	home := isolate(t)
+	bad := filepath.Join(home, "bad.env")
+	if err := os.WriteFile(bad, []byte("no equals sign\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"missing env file":           {"--env-file", filepath.Join(home, "none.env")},
+		"malformed":                  {"--env-file", bad},
+		"log in a missing directory": {"--log-file", filepath.Join(home, "no", "such", "dir", "gateway.log")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runServe(t, t.Context(), localListen(make(chan string, 1)), append([]string{"--backend-url", "http://127.0.0.1:9/v1"}, args...)...)
+			if err == nil || !strings.Contains(err.Error(), "--") {
+				t.Errorf("err = %v, want one that names the flag", err)
+			}
+		})
 	}
 }

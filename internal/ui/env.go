@@ -36,7 +36,9 @@ type Env struct {
 }
 
 // Detect looks at out and the environment. Colour is off when NO_COLOR is set
-// to anything, when TERM is dumb, and when out isn't a terminal.
+// to anything, when TERM is dumb, and when out isn't a terminal. On Windows it
+// also turns on the console's escape sequences and UTF-8, which RestoreConsole
+// turns back off.
 func Detect(out io.Writer, getenv func(string) string) Env {
 	f, ok := out.(*os.File)
 	if !ok || !term.IsTerminal(int(f.Fd())) {
@@ -47,6 +49,7 @@ func Detect(out io.Writer, getenv func(string) string) Env {
 		e.Width = w
 	}
 	e.Colour = colourLevel(getenv)
+	prepareConsole(f, &e)
 	return e
 }
 

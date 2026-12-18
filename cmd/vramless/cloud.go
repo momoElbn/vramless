@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -35,6 +36,7 @@ type cloudEnv struct {
 
 	goos       string
 	uid        int
+	user       string // the account the Windows task runs as, DOMAIN\name
 	executable func() (string, error)
 	environ    func() []string
 
@@ -42,7 +44,7 @@ type cloudEnv struct {
 	aws func(ctx context.Context, region string) (*awsx.Clients, error)
 	// terraform installs Terraform if needed and opens the stack's directory.
 	terraform func(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error)
-	// serviceRun runs launchctl or systemctl.
+	// serviceRun runs launchctl, systemctl or schtasks.
 	serviceRun service.RunFunc
 	publicIP   func(ctx context.Context) (netip.Addr, error)
 	// gatewayStack asks the gateway at baseURL which stack it serves.
@@ -72,6 +74,7 @@ func realCloudEnv() cloudEnv {
 		opencodeEnv: realOpencodeEnv(),
 		goos:        runtime.GOOS,
 		uid:         os.Getuid(),
+		user:        windowsUser(runtime.GOOS),
 		executable:  os.Executable,
 		environ:     os.Environ,
 		aws:         awsx.Load,
@@ -131,7 +134,7 @@ func launchAttached(ctx context.Context, path string, args, env []string, in io.
 }
 
 func (e cloudEnv) services(home string) service.Manager {
-	return service.Manager{GOOS: e.goos, Home: home, ConfigHome: e.getenv("XDG_CONFIG_HOME"), UID: e.uid, Run: e.serviceRun}
+	return service.Manager{GOOS: e.goos, Home: home, ConfigHome: e.getenv("XDG_CONFIG_HOME"), UID: e.uid, User: e.user, Run: e.serviceRun}
 }
 
 // stackRef is the stack a command works on.
@@ -292,4 +295,17 @@ func getJSON(ctx context.Context, url string, v any) error {
 		return fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(v)
+}
+
+// windowsUser is the account the gateway's Scheduled Task runs as, DOMAIN\name;
+// empty elsewhere, where the service manager needs no name.
+func windowsUser(goos string) string {
+	if goos != "windows" {
+		return ""
+	}
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.Username
 }
