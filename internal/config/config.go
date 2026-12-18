@@ -130,11 +130,19 @@ type Stack struct {
 	Backups []string `yaml:"backups,omitempty"`
 	// Hybrid is the frontier model that answers opencode's plan agent, or
 	// off (Phase 10B serves it).
-	Hybrid     string          `yaml:"hybrid"`
-	Routing    catalog.Routing `yaml:"routing"`
-	Gateway    Gateway         `yaml:"gateway"`
-	Telemetry  Telemetry       `yaml:"telemetry"`
-	SessionGap Duration        `yaml:"session_gap"`
+	Hybrid  string          `yaml:"hybrid"`
+	Routing catalog.Routing `yaml:"routing"`
+	// Context and MaxOutput, on a stack with no GPU, are the token limits
+	// opencode is told for its frontier model, in place of the catalog's. A
+	// smaller context makes opencode compact a session sooner, which on a
+	// model billed per token makes each request cheaper. Zero: the catalog's.
+	// Both are needed when the catalog has no limit for the model. The gateway
+	// doesn't enforce them: they are what opencode plans around.
+	Context    int       `yaml:"context,omitempty"`
+	MaxOutput  int       `yaml:"max_output,omitempty"`
+	Gateway    Gateway   `yaml:"gateway"`
+	Telemetry  Telemetry `yaml:"telemetry"`
+	SessionGap Duration  `yaml:"session_gap"`
 }
 
 // NoGPU reports a frontier-only stack (gpu: off).
@@ -385,6 +393,14 @@ func (s Stack) Validate() error {
 	}
 	if s.ColdPolicy == ColdFallback && s.Fallback == FallbackOff {
 		errs = append(errs, errors.New("cold_policy fallback needs a fallback; set fallback to a catalog fallback, or cold_policy to wait or error"))
+	}
+	switch {
+	case s.Context < 0 || s.MaxOutput < 0:
+		errs = append(errs, fmt.Errorf("context %d and max_output %d: they can't be negative", s.Context, s.MaxOutput))
+	case s.MaxOutput > 0 && s.Context > 0 && s.MaxOutput >= s.Context:
+		errs = append(errs, fmt.Errorf("max_output %d must be below context %d", s.MaxOutput, s.Context))
+	case (s.Context > 0 || s.MaxOutput > 0) && !s.NoGPU():
+		errs = append(errs, errors.New("context and max_output set the limits opencode is told for a frontier-only stack's model (gpu: off); with a GPU, the model's limits are its own"))
 	}
 	if s.NoGPU() {
 		// Nothing to fall back from, and nothing to plan apart from.
