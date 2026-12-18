@@ -11,12 +11,12 @@
   --blue-soft: rgba(91, 155, 255, 0.14);
   --bg1: #0a0b0e;
   --bg2: #0f131b;
-  --card: rgba(255, 255, 255, 0.05);
-  --card-line: rgba(255, 255, 255, 0.09);
+  --card: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.025));
+  --card-line: rgba(255, 255, 255, 0.1);
   --card-solid: #15181e;
   --line: rgba(255, 255, 255, 0.08);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -8px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.4), 0 40px 80px -24px rgba(0, 0, 0, 0.7);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -8px rgba(0, 0, 0, 0.5);
+  --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.4), 0 40px 80px -24px rgba(0, 0, 0, 0.7), 0 0 120px -40px rgba(22, 104, 236, 0.45);
   --term: #131418;
   --wash1: rgba(22, 104, 236, 0.18);
   --wash2: rgba(91, 155, 255, 0.07);
@@ -459,3 +459,41 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 .diagram .node.net { stroke: var(--blue); }
 .float .tile { width: 42px; height: 42px; border-radius: 12px; background: var(--blue-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
 .float .tile svg { width: 24px; height: 24px; }
+
+/* dark mode, the polish: an aurora behind the page, a dot grid and film grain over it, a
+   spotlight under every page's headline, gradient type with a slow sheen, glossy buttons.
+   Light mode has none of it. */
+:root:not([data-theme="light"]) body::before {
+  background:
+    radial-gradient(62vw 46vh at 82% -10%, rgba(22, 104, 236, 0.40), transparent 70%),
+    radial-gradient(46vw 42vh at 6% 10%, rgba(124, 92, 255, 0.17), transparent 70%),
+    radial-gradient(52vw 44vh at 48% 108%, rgba(0, 190, 214, 0.13), transparent 70%),
+    radial-gradient(38vw 40vh at 102% 66%, rgba(22, 104, 236, 0.14), transparent 70%);
+}
+:root:not([data-theme="light"]) body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.2px);
+  background-size: 30px 30px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000, transparent 78%);
+  mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000, transparent 78%);
+}
+:root:not([data-theme="light"])::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.055; mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root:not([data-theme="light"]) .hero { position: relative; }
+:root:not([data-theme="light"]) .hero::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; left: 50%; top: 4%; width: min(980px, 130%); height: 560px; transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(22, 104, 236, 0.30), rgba(22, 104, 236, 0.08) 55%, transparent);
+}
+:root:not([data-theme="light"]) .blue {
+  color: transparent; background: linear-gradient(100deg, #8ab8ff 0%, #4d8dff 38%, #5fd4ff 72%, #8ab8ff 100%); background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+}
+:root:not([data-theme="light"]) .btn:not(.ghost) { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%); }
+:root:not([data-theme="light"]) .nav.scrolled { box-shadow: 0 1px 0 var(--line), 0 14px 40px -20px rgba(22, 104, 236, 0.35); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-theme="light"]) .blue { animation: sheen 9s ease-in-out infinite alternate; }
+  @keyframes sheen { to { background-position: 100% 0; } }
+}
+:root:not([data-theme="light"]) .dark-band { background: radial-gradient(70% 55% at 50% 0%, rgba(22, 104, 236, 0.16), transparent 72%), #0d0f14; border-block: 1px solid var(--line); }
