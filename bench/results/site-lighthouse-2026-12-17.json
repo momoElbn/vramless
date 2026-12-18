@@ -1,0 +1,206 @@
+{
+  "benchmark": "site-lighthouse",
+  "date": "2026-12-17",
+  "run": 1,
+  "note": "First run on the live site, before the accessibility fixes of the pull request that commits this file (a contrast issue on the current page's top-bar link, and a heading level skipped on two pages). The criterion is at least 95 in every category, desktop and mobile.",
+  "url": "https://vramless.com",
+  "lighthouse_version": "13.9.0",
+  "site_commit": "dd0d933cc550a85d10249d6a00085845b527ab46",
+  "pages": {
+    "home": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 246,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 904,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    },
+    "how-it-works": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 96,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "color-contrast",
+            "node": "<a href=\"/how-it-works/\" aria-current=\"page\">"
+          }
+        ],
+        "lcp_ms": 249,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 904,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    },
+    "install": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 245,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 938,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    },
+    "open-source": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 94,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "color-contrast",
+            "node": "<a href=\"/open-source/\" aria-current=\"page\">"
+          },
+          {
+            "audit": "heading-order",
+            "node": "<h3>"
+          }
+        ],
+        "lcp_ms": 249,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 98,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "heading-order",
+            "node": "<h3>"
+          }
+        ],
+        "lcp_ms": 903,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    },
+    "privacy": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 96,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "color-contrast",
+            "node": "<a href=\"/privacy/\" aria-current=\"page\">"
+          }
+        ],
+        "lcp_ms": 244,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 100,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [],
+        "lcp_ms": 903,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    },
+    "product": {
+      "desktop": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 94,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "color-contrast",
+            "node": "<a href=\"/product/\" aria-current=\"page\">"
+          },
+          {
+            "audit": "heading-order",
+            "node": "<h3>"
+          }
+        ],
+        "lcp_ms": 242,
+        "cls": 0,
+        "tbt_ms": 0
+      },
+      "mobile": {
+        "scores": {
+          "performance": 100,
+          "accessibility": 98,
+          "best-practices": 100,
+          "seo": 100
+        },
+        "failed_accessibility_audits": [
+          {
+            "audit": "heading-order",
+            "node": "<h3>"
+          }
+        ],
+        "lcp_ms": 905,
+        "cls": 0,
+        "tbt_ms": 0
+      }
+    }
+  },
+  "all_at_least_95": false
+}
