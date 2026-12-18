@@ -1106,7 +1106,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Done when**
 - [x] Unit tests for the service manager's Windows commands against a fake, and path and permission tests that run on Windows (`internal/service`, `internal/private`, `cmd/vramless`); the CI job `test-windows` runs them on `windows-latest`.
-- [x] `go test ./...` passes on Windows 11 (run by Claude on the person's machine, 2026-12-18). `go test -race ./...` on the `windows-latest` runner is checked when the pull request's CI has run. `vramless-agent`'s tests skip themselves there: the agent runs only on Linux.
+- [x] `go test ./...` passes on Windows 11 (run by Claude on the person's machine, 2026-12-18). `go test -race ./...` passed on the `windows-latest` runner in the pull request's CI (#30), and the release dry run built both zips and passed `check-release.sh`. `vramless-agent`'s tests skip themselves there: the agent runs only on Linux.
 - [x] `goreleaser release --snapshot` builds both Windows zips and the Scoop and WinGet manifests, and `scripts/check-release.sh` passes on them and fails on a wrong checksum or a zip without the agent.
 
 **Before the tag (the person)**
