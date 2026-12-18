@@ -153,6 +153,24 @@
     wrap.append(btn);
   }
 
+  // The theme button: dark is the default, and the choice stays in this browser only.
+  const themeBtn = document.querySelector(".theme-toggle");
+  if (themeBtn) {
+    const root = document.documentElement;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const show = (light) => {
+      if (light) root.dataset.theme = "light"; else delete root.dataset.theme;
+      themeBtn.setAttribute("aria-label", light ? "Switch to dark mode" : "Switch to light mode");
+      if (meta) meta.content = light ? "#f6fafb" : "#0a0b0e";
+    };
+    show(root.dataset.theme === "light");
+    themeBtn.addEventListener("click", () => {
+      const light = root.dataset.theme !== "light";
+      show(light);
+      try { localStorage.setItem("theme", light ? "light" : "dark"); } catch (e) { /* storage blocked */ }
+    });
+  }
+
   // The menu on narrow screens.
   const toggle = document.querySelector(".nav-toggle");
   const menu = document.getElementById("menu");
