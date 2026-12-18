@@ -7,7 +7,7 @@
 //   SITE_URL=https://vramless.com BUILD=<commit> node build.mjs
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -121,7 +121,7 @@ export function buildSite() {
   return pages;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pages = buildSite();
   console.log(`built ${pages.length} pages into ${dist}`);
 }

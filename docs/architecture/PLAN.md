@@ -1098,7 +1098,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - GoReleaser builds windows/amd64 and arm64 as zip archives with the agent in `linux-amd64\`; `check-release.sh` checks them, and the Scoop and WinGet manifests against `checksums.txt`; a Scoop bucket (`momoElbn/scoop-bucket`).
 - **One-line installs**, like Homebrew's, each from a manifest the release workflow publishes:
   ```powershell
-  winget install momoelbn.vramless                                              # WinGet (a manifest pull request to microsoft/winget-pkgs)
+  winget install vramless                                                        # WinGet (a manifest pull request to microsoft/winget-pkgs; the ID is momoelbn.vramless, the moniker vramless)
   scoop bucket add vramless https://github.com/momoElbn/scoop-bucket; scoop install vramless   # Scoop (GoReleaser writes the bucket)
   choco install vramless                                                        # Chocolatey (the community repository moderates each package, so it comes last)
   ```
@@ -1110,9 +1110,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `goreleaser release --snapshot` builds both Windows zips and the Scoop and WinGet manifests, and `scripts/check-release.sh` passes on them and fails on a wrong checksum or a zip without the agent.
 
 **Before the tag (the person)**
-- [ ] Create the public repository `momoElbn/scoop-bucket`, and the secret `SCOOP_BUCKET_TOKEN` in this repository: a token that can write it.
-- [ ] Fork `microsoft/winget-pkgs` to `momoElbn/winget-pkgs`, and make the secret `WINGET_PKGS_TOKEN`: a token that can push to the fork and open a pull request from it. The first WinGet submission is reviewed by a person at Microsoft, so `winget install` works days after the release, not on the day.
-- [ ] The install page of the site gets the Windows commands when the release is tagged, not before.
+- [x] The public repository `momoElbn/scoop-bucket` exists (2026-12-18, by Claude at the person's request).
+- [ ] The secret `SCOOP_BUCKET_TOKEN` in this repository: a token that can write `momoElbn/scoop-bucket`.
+- [x] `momoElbn/winget-pkgs`, a fork of `microsoft/winget-pkgs`, exists (2026-12-18, by Claude at the person's request).
+- [ ] The secret `WINGET_PKGS_TOKEN`: a token that can push to the fork and open a pull request from it. The first WinGet submission is reviewed by a person at Microsoft, so `winget install` works days after the release, not on the day.
+- [x] The install page of the site has the Windows commands. The site deploys when this merges, so tag v0.2.0 straight after: until WinGet's reviewer merges the manifest, `winget install vramless` finds nothing, while Scoop works at once; the page shows both.
 
 **🟠 Live checks**
 - [ ] On a Windows 11 machine: install from the package, `vramless init`, `up`, one opencode request, `down`. Ends with `schtasks /Query /TN Vramless\gateway-<stack>` finding nothing.
