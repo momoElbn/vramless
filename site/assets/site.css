@@ -304,6 +304,7 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 .copy:hover { background: rgba(22, 104, 236, 0.5); box-shadow: 0 0 18px rgba(22, 104, 236, 0.6); color: #fff; }
 
 /* narrow screens */
+.swipe { display: none; }
 @media (max-width: 900px) {
   .g3, .g4, .steps { grid-template-columns: 1fr 1fr; }
   .g5 { grid-template-columns: 1fr 1fr; }
@@ -313,16 +314,71 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 }
 @media (max-width: 720px) {
   body { font-size: 17px; }
-  .g2, .g3, .g4, .g5, .steps, .foot-grid { grid-template-columns: 1fr; }
-  .nav-toggle { display: block; }
-  .nav nav { display: none; position: absolute; left: 0; right: 0; top: 56px; flex-direction: column; align-items: stretch; gap: 0; background: rgba(246, 250, 251, 0.97); padding: 12px 24px 24px; border-bottom: 1px solid var(--line); }
+  .wrap, .nav-in { padding-left: 20px; padding-right: 20px; }
+  .g2, .g3, .g4, .g5, .steps { grid-template-columns: 1fr; }
+  h1, h2 { text-wrap: balance; }
+  .card { padding: 24px; }
+
+  /* the menu: a solid sheet under the bar, with thumb-sized rows */
+  .nav { background: rgba(246, 250, 251, 0.94); }
+  .nav-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: -10px; padding: 0 10px; font-weight: 600; cursor: pointer; border-radius: 12px; }
+  .nav-toggle::after { content: ""; width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform 0.2s var(--e); }
+  .nav-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(-135deg); }
+  .nav nav { display: none; position: absolute; left: 0; right: 0; top: 56px; flex-direction: column; align-items: stretch; gap: 0; background: #f6fafb; padding: 6px 20px 24px; border-bottom: 1px solid var(--line); box-shadow: 0 24px 40px -20px rgba(20, 40, 90, 0.35); max-height: calc(100dvh - 56px); overflow-y: auto; }
   .nav nav.open { display: flex; }
   .nav ul { flex-direction: column; gap: 0; }
-  .nav ul a { display: block; padding: 14px 0; font-size: 18px; border-bottom: 1px solid var(--line); }
-  .nav nav .btn { margin-top: 18px; justify-content: center; font-size: 16px; padding: 12px; }
-  .card { padding: 24px; }
+  .nav ul a { display: block; padding: 15px 4px; font-size: 18px; opacity: 1; border-radius: 0; border-bottom: 1px solid var(--line); }
+  .nav ul a:hover, .nav ul a[aria-current] { background: none; box-shadow: none; }
+  .nav ul a[aria-current] { color: var(--blue); font-weight: 600; }
+  .nav nav .btn { margin-top: 20px; justify-content: center; font-size: 17px; padding: 14px; }
+
+  /* buttons side by side where there is room, never ragged */
+  .actions { flex-direction: column; align-items: center; }
+  .actions .btn { width: 100%; max-width: 320px; justify-content: center; }
+
+  /* terminals: the banner shrinks to fit, long lines scroll */
+  .terminal .bar { height: 36px; padding: 0 14px; }
+  .terminal .bar span { transform: none; margin: 0 0 0 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .terminal pre { padding: 16px 16px 20px; font-size: 11px; }
+  .terminal .artblock { font-size: calc((100vw - 80px) / 40); }
+
+  /* command blocks: wrap instead of hiding half the command; Copy gets its own row */
+  .cmd { font-size: 13.5px; padding: 16px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmdwrap .cmd { padding-top: 48px; }
+  .copy { top: 8px; right: 8px; padding: 7px 14px; }
+
+  /* diagrams keep their size and slide sideways */
+  .diagram { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .diagram svg { width: 860px; max-width: none; }
+  .diagram .legend { position: sticky; left: 0; }
+  .swipe { display: block; position: sticky; left: 0; margin: 0 0 10px; font-size: 13px; color: var(--faint); }
+
+  /* tables become a list of small cards */
+  table { min-width: 0; }
+  .table-wrap { overflow: visible; background: none; border: 0; box-shadow: none; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table, tbody, tr, th, td { display: block; }
+  tbody tr { margin-bottom: 14px; padding: 8px 20px 12px; background: var(--card); border: 1px solid rgba(255, 255, 255, 0.9); border-radius: var(--r); box-shadow: var(--shadow); }
+  tbody tr:hover { background: var(--card); }
+  tbody th, td { border-top: 0; padding: 8px 0 0; }
+  tbody th { white-space: normal; padding-top: 14px; font-size: 18px; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin-bottom: 2px; }
+  .table-wrap::after { display: none; }
+
+  /* footer: the two link lists sit side by side */
+  .footer { padding: 40px 0 32px; }
+  .foot-grid { grid-template-columns: 1fr 1fr; gap: 28px 20px; }
+  .foot-grid > :first-child { grid-column: 1 / -1; }
 }
 
+/* a finger is not a pointer: taps must not leave a card glowing */
+@media (hover: none) {
+  .card:hover:not(.lit):not(:focus-within), .diagram:hover, .terminal:hover, .callout:hover { border-color: rgba(255, 255, 255, 0.9); box-shadow: var(--shadow); }
+  .terminal:hover { border-color: rgba(255, 255, 255, 0.06); box-shadow: var(--shadow-lg); }
+  .card:hover:not(.lit):not(:focus-within)::after, .diagram:hover::after, .terminal:hover::after, .callout:hover::after { opacity: 0; }
+  .dark-band .card:hover:not(.lit) { border-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
+  .btn:hover { transform: none; }
+}
 .gap-top { margin-top: 28px; }
 .mid { margin-left: auto; margin-right: auto; }
 .meter > i.full { width: 100%; }

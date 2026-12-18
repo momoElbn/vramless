@@ -57,9 +57,13 @@ func Get() Info {
 	return info
 }
 
-// String returns a one-line description such as
-// "v0.1.0 (commit 1a2b3c4d5e6f, go1.27.5, linux/amd64)".
+// String returns what --version prints: a release is just its version, "v0.1.0".
+// Any other build says what it was built from, such as
+// "dev (commit 1a2b3c4d5e6f, go1.27.5, linux/amd64)", for a bug report.
 func (i Info) String() string {
+	if i.isRelease() {
+		return i.Version
+	}
 	commit := i.Commit
 	if len(commit) > 12 {
 		commit = commit[:12]
@@ -77,11 +81,16 @@ func (i Info) String() string {
 // such as v0.0.0-20261215161337-28921b9613f6+dirty.
 var pseudoVersion = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}`)
 
+// isRelease reports whether this is a tagged release, not a build between tags.
+func (i Info) isRelease() bool {
+	return i.Version != "dev" && !pseudoVersion.MatchString(i.Version)
+}
+
 // Short is the version for a headline: a release as it is, any other build as
 // "dev" and the first seven characters of its commit, "+dirty" if the tree had
 // uncommitted changes.
 func (i Info) Short() string {
-	if i.Version != "dev" && !pseudoVersion.MatchString(i.Version) {
+	if i.isRelease() {
 		return i.Version
 	}
 	out := "dev"

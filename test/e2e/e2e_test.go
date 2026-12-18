@@ -25,7 +25,7 @@ func localTimeout() time.Duration {
 // TestLocalBackend runs the scenario against a real model. `make e2e-local`
 // starts deploy/dev/docker-compose.yml and sets E2E_BACKEND_URL to it; any
 // OpenAI-compatible server that answers to the model name dev-tiny works
-// (README.md, "Local end-to-end").
+// (docs/development.md, "Local end-to-end").
 //
 // E2E_TOOL_CHOICE is the request's tool_choice. The default, "required",
 // makes vLLM force a tool call, which a 1.5B model can't be trusted to make

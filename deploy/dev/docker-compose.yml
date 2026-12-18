@@ -8,7 +8,7 @@
 #
 # The image has amd64 and arm64 builds. If vLLM CPU doesn't run on your
 # machine, any OpenAI-compatible server works: see "Local end-to-end" in
-# README.md.
+# docs/development.md.
 
 name: vramless-dev
 

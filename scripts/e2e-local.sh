@@ -8,7 +8,7 @@
 #   CPU, serving the catalog's dev-tiny) and stops it when it is done; the
 #   downloaded weights stay in a Docker volume. With E2E_BACKEND_URL set to any
 #   OpenAI-compatible base URL ending in /v1 that answers to the model name
-#   dev-tiny, it uses that and starts nothing. See README.md, "Local end-to-end".
+#   dev-tiny, it uses that and starts nothing. See docs/development.md, "Local end-to-end".
 #
 # Other variables: E2E_WAIT (how long to wait for the backend, default 20m),
 # E2E_REQUEST_TIMEOUT (per request, default 5m), E2E_TOOL_CHOICE (default

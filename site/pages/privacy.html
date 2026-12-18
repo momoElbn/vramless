@@ -19,6 +19,7 @@ path: /privacy/
     <p>You choose the path in <code>vramless init</code>. The default keeps everything inside the AWS account you already use.</p>
   </div>
   <div class="diagram">
+    <p class="swipe" aria-hidden="true">Swipe sideways to see the whole diagram →</p>
     <svg viewBox="0 0 1000 420" role="img" aria-labelledby="flow-t flow-d">
       <title id="flow-t">Where a prompt goes</title>
       <desc id="flow-d">Your laptop's gateway sends prompts to your GPU in your AWS account, or to Amazon Bedrock in the same account. Only if you choose OpenRouter or your own API do they leave your AWS account.</desc>
@@ -69,10 +70,10 @@ path: /privacy/
     <table>
       <thead><tr><th>Setup</th><th>Leaves your AWS account?</th><th>Who handles the prompt</th><th>What they promise</th></tr></thead>
       <tbody>
-        <tr><th>GPU only</th><td><strong class="yes">No</strong></td><td>Your GPU, in your account</td><td>Nothing is sent anywhere else. <code>--fallback off --hybrid off</code> guarantees it.</td></tr>
-        <tr><th>Frontier only, or fallback and hybrid, on Bedrock <span class="pill">Default</span></th><td><strong class="yes">No</strong>, it is your account's Bedrock</td><td>Amazon Bedrock, called from your account</td><td>AWS says Bedrock doesn't store or log prompts and completions, doesn't use them to train any model, and doesn't share them with model providers.<sup><a href="#src-bedrock">1</a></sup></td></tr>
-        <tr><th>OpenRouter</th><td><strong class="no">Yes</strong></td><td>OpenRouter and a provider it chooses</td><td>Every request asks for providers with zero data retention that don't collect data, and fails rather than go elsewhere.</td></tr>
-        <tr><th>Your own API</th><td><strong class="no">Yes</strong></td><td>The provider you name</td><td>Your provider's terms, in the place you state.</td></tr>
+        <tr><th>GPU only</th><td data-label="Leaves your AWS account?"><strong class="yes">No</strong></td><td data-label="Who handles the prompt">Your GPU, in your account</td><td data-label="What they promise">Nothing is sent anywhere else. <code>--fallback off --hybrid off</code> guarantees it.</td></tr>
+        <tr><th>Frontier only, or fallback and hybrid, on Bedrock <span class="pill">Default</span></th><td data-label="Leaves your AWS account?"><strong class="yes">No</strong>, it is your account's Bedrock</td><td data-label="Who handles the prompt">Amazon Bedrock, called from your account</td><td data-label="What they promise">AWS says Bedrock doesn't store or log prompts and completions, doesn't use them to train any model, and doesn't share them with model providers.<sup><a href="#src-bedrock">1</a></sup></td></tr>
+        <tr><th>OpenRouter</th><td data-label="Leaves your AWS account?"><strong class="no">Yes</strong></td><td data-label="Who handles the prompt">OpenRouter and a provider it chooses</td><td data-label="What they promise">Every request asks for providers with zero data retention that don't collect data, and fails rather than go elsewhere.</td></tr>
+        <tr><th>Your own API</th><td data-label="Leaves your AWS account?"><strong class="no">Yes</strong></td><td data-label="Who handles the prompt">The provider you name</td><td data-label="What they promise">Your provider's terms, in the place you state.</td></tr>
       </tbody>
     </table>
   </div>

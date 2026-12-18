@@ -55,7 +55,11 @@ func TestInfoString(t *testing.T) {
 	}{
 		{
 			info: Info{Version: "v0.1.0", Commit: "0123456789abcdef", GoVersion: "go1.27.5", Platform: "linux/amd64"},
-			want: "v0.1.0 (commit 0123456789ab, go1.27.5, linux/amd64)",
+			want: "v0.1.0", // a release shows its version only, not the commit
+		},
+		{
+			info: Info{Version: "v0.1.1-0.20261215161337-0123456789ab", Commit: "0123456789abcdef", GoVersion: "go1.27.5", Platform: "linux/amd64"},
+			want: "v0.1.1-0.20261215161337-0123456789ab (commit 0123456789ab, go1.27.5, linux/amd64)",
 		},
 		{
 			info: Info{Version: "dev", Commit: "abc", Modified: true, GoVersion: "go1.27.5", Platform: "darwin/arm64"},
