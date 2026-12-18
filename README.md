@@ -12,7 +12,7 @@
   <a href="https://github.com/momoElbn/vramless/releases"><img alt="Release" src="https://img.shields.io/github/v/release/momoElbn/vramless?color=1668ec&style=flat-square"></a>
   <a href="https://github.com/momoElbn/vramless/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/momoElbn/vramless/ci.yml?branch=main&label=ci&style=flat-square"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1668ec?style=flat-square"></a>
-  <img alt="macOS and Linux" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-supported-1a1b1f?style=flat-square">
+  <img alt="macOS, Linux and Windows 11" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%2011-supported-1a1b1f?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-3ecf8e?style=flat-square">
 </p>
 
@@ -29,6 +29,12 @@
 
 ```sh
 brew install momoelbn/tap/vramless && vramless init && vramless up
+```
+
+On Windows 11, in PowerShell:
+
+```powershell
+scoop bucket add vramless https://github.com/momoElbn/scoop-bucket; scoop install vramless; vramless init; vramless up
 ```
 
 Coding agents write the code now. The good ones need a big GPU, and you have two bad choices: rent one all month and pay for the hours you sleep, or send your code to a hosted API and hope. Vramless is the third way. It builds a small private stack in **your** AWS account, serves an open model from a **Spot GPU that scales between zero and one**, and gives [opencode](https://opencode.ai) an OpenAI-compatible endpoint on your laptop. When you stop, so does the bill.
@@ -98,24 +104,36 @@ The gateway runs as a user service, so Linux needs a systemd user session.
 
 </details>
 
-<details>
-<summary><b>On Windows 11?</b> From v0.2: WinGet or Scoop, in PowerShell.</summary>
+### On Windows 11
 
-<br>
+From v0.2, in PowerShell. Install [opencode](https://opencode.ai) 2.x first, then:
 
 ```powershell
-winget install vramless
-# or
 scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
 scoop install vramless
-
 vramless init
 vramless up
 ```
 
-WinGet finds Vramless by its name; its full ID is `momoelbn.vramless`. Scoop needs the bucket added first. The gateway runs as a Scheduled Task of your own account, which starts when you sign in and needs no administrator rights. `vramless down` removes it. Open a new terminal after installing so that `vramless` is on your PATH, and install [opencode](https://opencode.ai) 2.x first.
+Scoop needs the bucket added once, which is the first line. Open a new terminal after installing so that `vramless` is on your PATH. WinGet is on its way: `winget install vramless` works once Microsoft has approved the package (its ID is `momoelbn.vramless`).
 
-No package manager? The release has a `windows_amd64` and a `windows_arm64` zip: check it against `checksums.txt`, unzip it into a folder of its own, keep the `linux-amd64` folder next to `vramless.exe` (it holds the program the CLI installs on the GPU instance), and put that folder on your PATH.
+The gateway runs as a Scheduled Task of your own account (`Vramless\gateway-<stack>`), which starts when you sign in, restarts if it stops and needs no administrator rights. `vramless down` removes it. Everything else, including `init`, `up`, `down` and the opencode setup, is the same as on macOS and Linux, and the opencode setup is written to `~\.config\opencode\opencode.json`.
+
+<details>
+<summary><b>No Scoop?</b> Install from the release zip.</summary>
+
+<br>
+
+The release has a `windows_amd64` and a `windows_arm64` zip. Check it against `checksums.txt`, unzip it into a folder of its own, keep the `linux-amd64` folder next to `vramless.exe` (it holds the program the CLI installs on the GPU instance), and put that folder on your PATH.
+
+```powershell
+$V = "0.2.0"
+Invoke-WebRequest "https://github.com/momoElbn/vramless/releases/download/v$V/vramless_${V}_windows_amd64.zip" -OutFile vramless.zip
+Invoke-WebRequest "https://github.com/momoElbn/vramless/releases/download/v$V/checksums.txt" -OutFile checksums.txt
+(Get-FileHash vramless.zip -Algorithm SHA256).Hash.ToLower()   # must match the vramless_${V}_windows_amd64.zip line in checksums.txt
+Expand-Archive vramless.zip -DestinationPath "$HOME\vramless"
+[Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path', 'User'));$HOME\vramless", "User")
+```
 
 </details>
 
@@ -221,8 +239,8 @@ It is v0.1: early software, tested on a real account (see the live checks in <a 
 
 | Release | Adds |
 |---|---|
-| **v0.1** (now) | Solo, Hybrid and Frontier only, on macOS and Linux |
-| v0.2 | Windows, with WinGet and Scoop |
+| **v0.1** | Solo, Hybrid and Frontier only, on macOS and Linux |
+| **v0.2** (now) | Windows, with Scoop and WinGet |
 | v0.3 | US regions |
 | v0.4 | Team mode |
 | v0.5 | Scale mode |
