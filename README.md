@@ -1,19 +1,67 @@
-# Vramless
+<p align="center">
+  <img src="docs/assets/hero.png" alt="The Vramless banner and the plan that `vramless up --dry-run` prints: the model, the plan agent and the fallback, ready to start." width="900">
+</p>
 
-> Big models, your cloud, zero idle cost.
+<h1 align="center">Big models. Your cloud.<br>Zero idle cost.</h1>
 
-[![Release](https://img.shields.io/github/v/release/momoElbn/vramless?color=1668ec)](https://github.com/momoElbn/vramless/releases)
-[![CI](https://github.com/momoElbn/vramless/actions/workflows/ci.yml/badge.svg)](https://github.com/momoElbn/vramless/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-1668ec)](LICENSE)
+<p align="center">
+  <b>Vramless runs the best open coding models on a GPU in your own AWS account,<br>turns it off the minute you stop, and keeps your code where it belongs: with you.</b>
+</p>
 
-**[vramless.com](https://vramless.com)** · [Install](#quickstart) · [How it works](#how-it-works) · [Privacy](#privacy) · [Docs](#documentation)
+<p align="center">
+  <a href="https://github.com/momoElbn/vramless/releases"><img alt="Release" src="https://img.shields.io/github/v/release/momoElbn/vramless?color=1668ec&style=flat-square"></a>
+  <a href="https://github.com/momoElbn/vramless/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/momoElbn/vramless/ci.yml?branch=main&label=ci&style=flat-square"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1668ec?style=flat-square"></a>
+  <img alt="macOS and Linux" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-supported-1a1b1f?style=flat-square">
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-3ecf8e?style=flat-square">
+</p>
 
-Coding agents write the code now. Vramless runs the best open models on a GPU in **your own AWS account**, turns it off the minute you stop, and keeps your code where it belongs: with you. Agents like [opencode](https://opencode.ai) talk to it through an OpenAI-compatible API on your laptop.
+<p align="center">
+  <a href="https://vramless.com"><b>vramless.com</b></a> &nbsp;·&nbsp;
+  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#ways-to-run-it">Modes</a> &nbsp;·&nbsp;
+  <a href="#private-by-design">Privacy</a> &nbsp;·&nbsp;
+  <a href="#documentation">Docs</a>
+</p>
 
-- **Zero idle cost.** The GPU is a Spot instance that scales between zero and one. After 15 minutes without a request it turns itself off, even if your laptop is asleep.
-- **Your account, your data.** Prompts go to a GPU in your AWS account. There is no Vramless server, no sign-up and no telemetry.
-- **Never stuck waiting.** While the GPU starts, or when AWS reclaims the Spot machine, a frontier model can answer instead, so the agent keeps working.
-- **One command.** `vramless up` builds the stack, starts the gateway, points opencode at it and opens it.
+<br>
+
+```sh
+brew install momoelbn/tap/vramless && vramless init && vramless up
+```
+
+Coding agents write the code now. The good ones need a big GPU, and you have two bad choices: rent one all month and pay for the hours you sleep, or send your code to a hosted API and hope. Vramless is the third way. It builds a small private stack in **your** AWS account, serves an open model from a **Spot GPU that scales between zero and one**, and gives [opencode](https://opencode.ai) an OpenAI-compatible endpoint on your laptop. When you stop, so does the bill.
+
+<br>
+
+## Why Vramless
+
+<table>
+  <tr>
+    <td width="25%" valign="top"><h4>Zero idle cost</h4>The GPU is off until your first request. Fifteen minutes without one turns it off again, even if your laptop is asleep.</td>
+    <td width="25%" valign="top"><h4>Your account, your data</h4>Prompts go to a GPU in your AWS account. There is no Vramless server, no sign-up and no telemetry.</td>
+    <td width="25%" valign="top"><h4>Never stuck waiting</h4>While the GPU starts, or when AWS takes the Spot machine back, a frontier model answers, so the agent keeps working.</td>
+    <td width="25%" valign="top"><h4>One command</h4><code>vramless up</code> builds the stack, starts the gateway, points opencode at it and opens it.</td>
+  </tr>
+</table>
+
+<br>
+
+## Tested on a real AWS account
+
+Every figure below was measured on the maintainer's own account in `ca-central-1`, December 15 to 16, 2026. The raw result files are in this repository; nothing here is an estimate.
+
+| | | |
+|---|---|---|
+| **1,048,576** tokens of context | measured on one RTX PRO 6000 with 96 GB | [`context-qwen4-35b-2026-12-15.json`](bench/results/context-qwen4-35b-2026-12-15.json) |
+| **232–249** tokens a second | in opencode, Qwen4 35B-A3B FP8, four real coding tasks | [`phase9-live-2026-12-15.json`](bench/results/phase9-live-2026-12-15.json) |
+| **1.4 s** to the first token with the GPU off | answered by the frontier fallback while the GPU wakes | [`phase10-live-2026-12-16.json`](bench/results/phase10-live-2026-12-16.json) |
+| **13 s** between billed time and uptime | 562 s billed for 549 s of uptime | [`coldstart-2026-12-15.json`](bench/results/coldstart-2026-12-15.json) |
+
+A cold GPU takes minutes to boot (about 9 minutes on its first boot, from [`phase9-live-2026-12-15.json`](bench/results/phase9-live-2026-12-15.json)), which is exactly what the frontier fallback is for.
+
+<br>
 
 ## Quickstart
 
@@ -27,7 +75,12 @@ vramless up
 
 `vramless init` runs once: it checks your account, tells you how to fix anything missing and asks a few questions. `vramless up` is what you run for each coding session. `vramless down` turns the GPU off at once, and `vramless down --remove` deletes everything Vramless created.
 
-**No Homebrew, or on Linux?** Every release has archives for macOS and Linux (arm64 and amd64) on the [releases page](https://github.com/momoElbn/vramless/releases). Each one holds the `vramless` program and the `linux-amd64` folder with the program the CLI installs on the GPU instance, so keep them together:
+<details>
+<summary><b>No Homebrew, or on Linux?</b> Install from the release archive.</summary>
+
+<br>
+
+Every release has archives for macOS and Linux (arm64 and amd64) on the [releases page](https://github.com/momoElbn/vramless/releases). Each one holds the `vramless` program and the `linux-amd64` folder with the program the CLI installs on the GPU instance, so keep them together:
 
 ```sh
 # Linux amd64 shown; use linux_arm64, darwin_arm64 or darwin_amd64 for the others
@@ -41,45 +94,109 @@ ln -sf ~/.local/share/vramless/vramless ~/.local/bin/vramless   # ~/.local/bin m
 vramless --version
 ```
 
-macOS and Linux are supported. Windows is planned (see the [roadmap](#status-and-roadmap)).
+The gateway runs as a user service, so Linux needs a systemd user session. Windows is planned (see the [roadmap](#roadmap)).
+
+</details>
+
+<br>
 
 ## How it works
 
-```
-opencode ──▶ gateway on your laptop ──▶ GPU in your AWS account (off when idle)
-                   │
-                   └──▶ frontier model (Amazon Bedrock, your account) while the GPU starts
+```mermaid
+flowchart LR
+    A["opencode<br/>your coding agent"] --> G["Gateway<br/>127.0.0.1:4141 on your laptop"]
+    G -- "GPU ready" --> P[("Spot GPU<br/>in your AWS account")]
+    G -- "GPU off, waking<br/>or reclaimed" --> F["Frontier model<br/>Amazon Bedrock, your account"]
+    G -. "wakes it" .-> P
+    S[("Model weights<br/>in your S3 bucket")] --> P
 ```
 
 1. **`vramless init`** checks your AWS account and region and asks how you want to run.
-2. **`vramless up`** creates a small, private, tagged stack in your account: a network, a bucket for the model weights, and a Spot GPU machine that stays off. It starts a gateway on `127.0.0.1:4141`, adds a `vramless` provider to opencode's config and opens opencode.
-3. **The first request wakes the GPU.** The gateway decides, for every request, whether the GPU can answer. If it can't yet, a frontier model answers and the next request goes to the GPU once it is ready.
-4. **15 minutes without a request turns the GPU off.** You pay for the minutes it ran, a little for the weights in S3, and the frontier model per token when it answers.
+2. **`vramless up`** creates a small, private, tagged stack in your account: a network, a bucket for the weights and a Spot GPU machine that stays off. It starts the gateway, adds a `vramless` provider to opencode's config and opens opencode.
+3. **The first request wakes the GPU.** For every request the gateway decides whether the GPU can answer. If it can't yet, a frontier model answers, and the next request goes to the GPU once it is ready.
+4. **Fifteen minutes without a request turns the GPU off.** You pay for the minutes it ran, a little for the weights in S3, and the frontier model per token when it answers.
 
-`vramless status` shows what is running and what to fix, and `vramless cost` shows what each session, day and model cost.
+Always know where you stand:
 
-### Ways to run it
+```text
+  vramless  dev  ·  ergo, no GPU  ·  ca-central-1
+
+  Gateway     running on http://127.0.0.1:4141/v1
+  Model       Amazon Ergo 1.0 · Bedrock · US
+  Today       0 requests · 0 tokens in, 0 out · $0.00
+```
+
+`vramless status` shows what is running and what to fix, and `vramless cost` shows what each session, day and model cost. `vramless up --dry-run` shows the plan and what AWS would bill before it creates anything.
+
+<br>
+
+## Ways to run it
 
 | Mode | What runs | Command |
 |---|---|---|
 | **Solo** (default) | A Spot GPU in your account, a frontier model as fallback while it wakes | `vramless up` |
 | **Hybrid** | As Solo, and opencode's *plan* agent uses a frontier model while the *build* agent stays on your GPU | `vramless up --hybrid ergo` |
-| **Frontier only** | No GPU at all: every request goes to a frontier model, nothing runs or bills while idle | `vramless up --gpu off` |
-| **Team** | One GPU shared by a group, with a key and a quota for each person | Coming |
-| **Scale** | A pool of GPUs behind a load balancer for a department | Coming |
+| **Frontier only** | No GPU at all: every request goes to a frontier model, and nothing runs or bills while you're idle | `vramless up --gpu off` |
+| **Team** | One GPU shared by a group, with a key and a quota for each person | *Coming* |
+| **Scale** | A pool of GPUs behind a load balancer for a department | *Coming* |
 
-The default model is Qwen4 35B-A3B at FP8. `--budget` serves the same model at 4-bit on a cheaper GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores.
+The default model is Qwen4 35B-A3B at FP8. `--budget` serves the same model at 4-bit on a cheaper GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
 
-## Privacy
+<br>
+
+## Private by design
 
 - **Your GPU's prompts go only to machines in your AWS account.** One port is open, to your address only. There is no SSH, the root disk is encrypted, and your laptop pins the machine's certificate.
-- **Frontier models run where you choose:** Amazon Bedrock in your account (the default, which doesn't train on prompts or share them with the model's maker), [OpenRouter](https://openrouter.ai) (every request requires zero data retention and fails rather than go elsewhere), or your own OpenAI-compatible endpoint. Only the last two leave your AWS account.
-- **Secrets never go in files.** API keys live in AWS Systems Manager and in an environment variable, never in a file, a log or opencode's config.
-- **No telemetry, no hosted service.** Vramless holds no certification itself; it configures AWS services that have their own. The [privacy page](https://vramless.com/privacy/) lists what is true and what is not.
+- **Frontier models run where you choose:** Amazon Bedrock in your account (the default, which doesn't train on prompts or share them with the model's maker), [OpenRouter](https://openrouter.ai) (every request requires zero data retention and fails rather than go elsewhere), or your own endpoint. Only the last two leave your AWS account.
+- **Secrets never go in files.** API keys live in AWS Systems Manager and an environment variable, never in a file, a log or opencode's config.
+- **No telemetry, no hosted service.** Vramless holds no certification itself; it configures AWS services that have their own. The [privacy page](https://vramless.com/privacy/) says what is true and what is not.
+- **Every resource is tagged** `vramless:stack`, `vramless:version` and `vramless:managed=true`, so you can see all of it, and `vramless down --remove` deletes all of it.
 
-## Status and roadmap
+<br>
 
-**v0.1** is out: Solo, Hybrid and Frontier-only modes on macOS and Linux, in `ca-central-1`. It is early software: the live checks that ran against a real AWS account are in [docs/live-checks.md](docs/live-checks.md), and the ones still open are listed in [PLAN.md](PLAN.md).
+## What it costs
+
+Vramless is free and open source. You pay AWS for what you use:
+
+| Item | When you pay |
+|---|---|
+| GPU Spot instance | Only while it runs, by the minute. Off after 15 minutes idle, or at once with `vramless down`. |
+| Disk and public IPv4 address | Only while the instance runs. |
+| Model weights in S3 | Always, a small monthly storage cost. `vramless down --purge` deletes them. |
+| Frontier model | Per token, only when the fallback answers or hybrid mode is on. |
+
+<br>
+
+## FAQ
+
+<details>
+<summary><b>Do I need a GPU quota from AWS?</b></summary>
+For a GPU stack, yes: a Spot quota for G instances, which a new account starts without. <code>vramless init</code> checks it and links to the request. <code>vramless init --gpu off</code> serves a frontier model on Bedrock and needs no quota.
+</details>
+
+<details>
+<summary><b>What happens when AWS takes the Spot machine back?</b></summary>
+The agent on the GPU hears the interruption notice and tells the gateway, which stops sending it new requests. The frontier fallback answers at once, and Auto Scaling launches a replacement.
+</details>
+
+<details>
+<summary><b>Can I use it with something other than opencode?</b></summary>
+<code>vramless up</code> configures and opens opencode. The gateway is a plain OpenAI-compatible API on <code>127.0.0.1:4141</code>, so any client that speaks it can use it, with the key in <code>VRAMLESS_API_KEY</code> as the bearer token.
+</details>
+
+<details>
+<summary><b>How do I remove everything?</b></summary>
+<code>vramless down --remove</code> deletes the stack and the keys it created and keeps the weights bucket; add <code>--purge</code> to delete the bucket too. <code>make cloud-leaks</code> in the repository lists anything still tagged <code>vramless:managed=true</code>.
+</details>
+
+<details>
+<summary><b>Is it production-ready?</b></summary>
+It is v0.1: early software, tested on a real account (see the live checks in <a href="docs/live-checks.md">docs/live-checks.md</a>) and used by its maintainer. Treat it as you would any new tool that creates cloud resources: read <code>vramless up --dry-run</code> first.
+</details>
+
+<br>
+
+## Roadmap
 
 | Release | Adds |
 |---|---|
@@ -90,17 +207,26 @@ The default model is Qwen4 35B-A3B at FP8. `--budget` serves the same model at 4
 | v0.5 | Scale mode |
 | v1.0 | The official launch, with every figure on the site tied to a benchmark file |
 
-Something broke, or you have an idea? [Open an issue](https://github.com/momoElbn/vramless/issues). Contributions are welcome: start with [docs/development.md](docs/development.md).
+The detail is in [PLAN.md](PLAN.md), one phase per pull request.
+
+<br>
 
 ## Documentation
 
 - [Frontier models](docs/frontier-models.md): fallback and hybrid, Bedrock, OpenRouter and your own API, and the backups.
-- [Development](docs/development.md): building, testing and trying a build on AWS or on a laptop with no cloud account.
+- [Development](docs/development.md): building, testing and trying a build on AWS, or on a laptop with no cloud account.
 - [VRAMLESS.md](VRAMLESS.md): what the product is, who it is for, and why it is designed this way.
 - [PLAN.md](PLAN.md): the build plan, phase by phase.
 - [docs/architecture/](docs/architecture/): diagrams of the network and the request flow.
 - [bench/results/](bench/results/): every benchmark figure Vramless quotes comes from a file here.
 
-## License
+## Contributing
 
-[Apache-2.0](LICENSE)
+Something broke, or you have an idea? [Open an issue](https://github.com/momoElbn/vramless/issues). Pull requests are welcome: [docs/development.md](docs/development.md) has what you need to build and test.
+
+<br>
+
+<p align="center">
+  <b>If Vramless saves you a GPU bill, a ⭐ helps others find it.</b><br>
+  <sub>Apache-2.0 · <a href="https://vramless.com">vramless.com</a></sub>
+</p>
