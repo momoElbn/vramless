@@ -12,6 +12,7 @@ path: /how-it-works/
 <section class="wrap reveal">
   <div class="section-head"><h2>A request, <span class="blue">step by step.</span></h2></div>
   <div class="diagram">
+    <p class="swipe" aria-hidden="true">Swipe sideways to see the whole diagram →</p>
     <svg viewBox="0 0 1000 440" role="img" aria-labelledby="req-t req-d">
       <title id="req-t">How a request flows</title>
       <desc id="req-d">opencode sends a request to the local gateway. If the GPU is ready, the gateway sends the request to the GPU in your AWS account. If it is off, the gateway starts it through Auto Scaling and a frontier model on Bedrock answers meanwhile. The GPU loads its weights from S3.</desc>
@@ -45,6 +46,7 @@ path: /how-it-works/
   <div class="wrap">
     <div class="section-head"><h2>What's in <span class="blue">your account.</span></h2><p><code>vramless up</code> creates a small, tagged stack. <code>vramless down --remove</code> deletes it.</p></div>
     <div class="diagram">
+    <p class="swipe" aria-hidden="true">Swipe sideways to see the whole diagram →</p>
       <svg viewBox="0 0 1000 400" role="img" aria-labelledby="net-t net-d">
         <title id="net-t">What the stack contains</title>
         <desc id="net-d">Your laptop reaches the GPU instance over HTTPS on port 443 from your address only. The instance sits in a private network with a security group, an encrypted disk and a role. The weights bucket, the key in Systems Manager and the logs sit beside it.</desc>

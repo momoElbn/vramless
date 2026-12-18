@@ -62,10 +62,10 @@ path: /product/
       <table>
         <thead><tr><th>Item</th><th>When you pay</th></tr></thead>
         <tbody>
-          <tr><th>GPU Spot instance</th><td>Only while it runs, by the minute. Off after 15 minutes idle, or at once with <code>vramless down</code>.</td></tr>
-          <tr><th>Disk and public IPv4 address</th><td>Only while the instance runs.</td></tr>
-          <tr><th>Model weights in S3</th><td>Always, a small monthly storage cost. <code>vramless down --purge</code> deletes them.</td></tr>
-          <tr><th>Frontier model</th><td>Per token, only when the fallback answers or hybrid mode is on. On Bedrock it is on your AWS bill; on OpenRouter, a second bill.</td></tr>
+          <tr><th>GPU Spot instance</th><td data-label="When you pay">Only while it runs, by the minute. Off after 15 minutes idle, or at once with <code>vramless down</code>.</td></tr>
+          <tr><th>Disk and public IPv4 address</th><td data-label="When you pay">Only while the instance runs.</td></tr>
+          <tr><th>Model weights in S3</th><td data-label="When you pay">Always, a small monthly storage cost. <code>vramless down --purge</code> deletes them.</td></tr>
+          <tr><th>Frontier model</th><td data-label="When you pay">Per token, only when the fallback answers or hybrid mode is on. On Bedrock it is on your AWS bill; on OpenRouter, a second bill.</td></tr>
         </tbody>
       </table>
     </div>

@@ -54,6 +54,21 @@ await test("the menu opens on a phone", async () => {
   await ctx.close();
 });
 
+await test("the phone menu closes on Escape and on a tap outside it", async () => {
+  const ctx = await browser.newContext({ viewport: viewports.phone, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(base + "/");
+  const menu = page.locator("#menu");
+  await page.getByRole("button", { name: "Menu" }).click();
+  assert.equal(await menu.isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.isVisible(), false);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.mouse.click(200, 760);
+  assert.equal(await menu.isVisible(), false);
+  await ctx.close();
+});
+
 await test("the top bar has no Install link, only the Get started button", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop });
   const page = await ctx.newPage();

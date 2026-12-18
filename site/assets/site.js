@@ -157,11 +157,24 @@
   const toggle = document.querySelector(".nav-toggle");
   const menu = document.getElementById("menu");
   if (toggle && menu) {
-    toggle.addEventListener("click", () => {
-      const open = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!open));
-      menu.classList.toggle("open", !open);
+    const set = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      menu.classList.toggle("open", open);
+    };
+    toggle.addEventListener("click", () => set(toggle.getAttribute("aria-expanded") !== "true"));
+    // Tap outside, press Escape, or pick a link (a link to a place on this page): it closes.
+    document.addEventListener("click", (e) => {
+      if (!menu.contains(e.target) && !toggle.contains(e.target)) set(false);
     });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && menu.classList.contains("open")) {
+        set(false);
+        toggle.focus();
+      }
+    });
+    menu.addEventListener("click", (e) => e.target.closest("a") && set(false));
+    // Turning the phone sideways must not leave the sheet open on a wide layout.
+    window.matchMedia("(min-width: 721px)").addEventListener("change", () => set(false));
   }
 
   // The nav gets a hairline once the page scrolls, and a progress bar where the browser can't do it in CSS.
