@@ -13,25 +13,26 @@ path: /how-it-works/
   <div class="section-head"><h2>A request, <span class="blue">step by step.</span></h2></div>
   <div class="diagram">
     <p class="swipe" aria-hidden="true">Swipe sideways to see the whole diagram →</p>
-    <svg viewBox="0 0 1000 440" role="img" aria-labelledby="req-t req-d">
+    <svg viewBox="0 0 1000 470" role="img" aria-labelledby="req-t req-d">
       <title id="req-t">How a request flows</title>
       <desc id="req-d">opencode sends a request to the local gateway. If the GPU is ready, the gateway sends the request to the GPU in your AWS account. If it is off, the gateway starts it through Auto Scaling and a frontier model on Bedrock answers meanwhile. The GPU loads its weights from S3.</desc>
       <defs>
         <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker>
         <marker id="arrg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9aa3b2"/></marker>
       </defs>
-      <rect class="node" x="20" y="160" width="150" height="100" rx="18"/><text class="t" x="44" y="198">opencode</text><text class="sub" x="44" y="220">your coding agent</text>
-      <rect class="node" x="230" y="160" width="170" height="100" rx="18"/><text class="t" x="254" y="198">Gateway</text><text class="sub" x="254" y="220">on your laptop</text>
-      <rect class="acct" x="470" y="20" width="510" height="400" rx="26"/><text class="cap" x="494" y="52">YOUR AWS ACCOUNT</text>
-      <rect class="node" x="510" y="150" width="190" height="120" rx="18"/><text class="t" x="534" y="188">GPU Spot instance</text><text class="sub" x="534" y="210">runs the model</text><text class="sub" x="534" y="230">off when idle</text>
-      <rect class="node" x="780" y="150" width="170" height="120" rx="18"/><text class="t" x="804" y="188">S3</text><text class="sub" x="804" y="210">model weights</text>
-      <rect class="node" x="510" y="60" width="190" height="64" rx="16"/><text class="t" x="534" y="98">Auto Scaling</text>
-      <rect class="node" x="510" y="320" width="190" height="80" rx="18"/><text class="t" x="534" y="358">Amazon Bedrock</text><text class="sub" x="534" y="378">frontier model, meanwhile</text>
-      <path class="edge" d="M170 210 H230"/><text class="sub lbl" x="176" y="200">1</text>
-      <path class="edge" d="M400 210 H510"/><text class="sub lbl" x="418" y="200">2 · ready</text>
-      <path class="edge" d="M330 160 C 330 92 420 92 510 92"/><text class="sub lbl" x="344" y="84">3 · off? start it</text>
-      <path class="edge" d="M330 260 C 330 360 420 360 510 360"/><text class="sub lbl" x="344" y="350">4 · answers meanwhile</text>
-      <path class="edge grey" d="M780 210 H700"/><text class="sub lbl" x="716" y="198">5 · load</text>
+      <rect class="node" x="20" y="186" width="150" height="100" rx="18"/><text class="t" x="44" y="224">opencode</text><text class="sub" x="44" y="246">your coding agent</text>
+      <rect class="node" x="230" y="186" width="170" height="100" rx="18"/><text class="t" x="254" y="224">Gateway</text><text class="sub" x="254" y="246">on your laptop</text>
+      <rect class="acct" x="470" y="20" width="510" height="430" rx="26"/><image href="/assets/aws/AWS-Account_32.svg" x="488" y="34" width="32" height="32" aria-hidden="true"/><text class="cap" x="530" y="56">YOUR AWS ACCOUNT</text>
+      <rect class="node" x="510" y="76" width="220" height="72" rx="16"/><image href="/assets/aws/Arch_Amazon-EC2-Auto-Scaling_48.svg" x="526" y="92" width="40" height="40" aria-hidden="true"/><text class="t" x="578" y="118">Auto Scaling</text>
+      <rect class="node" x="510" y="176" width="220" height="120" rx="18"/><image href="/assets/aws/Arch_Amazon-EC2_48.svg" x="526" y="192" width="40" height="40" aria-hidden="true"/><text class="t" x="578" y="218">GPU Spot instance</text><text class="sub" x="526" y="258">runs the model</text><text class="sub" x="526" y="280">off when idle</text>
+      <rect class="node" x="790" y="176" width="170" height="120" rx="18"/><image href="/assets/aws/Arch_Amazon-Simple-Storage-Service_48.svg" x="806" y="192" width="40" height="40" aria-hidden="true"/><text class="t" x="858" y="218">S3</text><text class="sub" x="806" y="258">model weights</text>
+      <rect class="node" x="510" y="332" width="220" height="96" rx="18"/><image href="/assets/aws/Arch_Amazon-Bedrock_48.svg" x="526" y="346" width="40" height="40" aria-hidden="true"/><text class="t" x="578" y="372">Amazon Bedrock</text><text class="sub" x="526" y="408">frontier model, meanwhile</text>
+      <path class="edge" d="M170 236 H230"/><text class="sub lbl" x="176" y="226">1</text>
+      <path class="edge" d="M400 236 H510"/><text class="sub lbl" x="418" y="226">2 · ready</text>
+      <path class="edge" d="M330 186 C 330 112 420 112 510 112"/><text class="sub lbl" x="344" y="104">3 · off? start it</text>
+      <path class="edge" d="M620 148 V176"/>
+      <path class="edge" d="M330 286 C 330 380 420 380 510 380"/><text class="sub lbl" x="334" y="372">4 · answers meanwhile</text>
+      <path class="edge grey" d="M790 236 H730"/><text class="sub lbl" x="738" y="224">5 · load</text>
     </svg>
     <div class="legend"><span><i></i>A request</span><span><i class="g"></i>The GPU loading its weights</span></div>
   </div>
@@ -52,21 +53,22 @@ path: /how-it-works/
         <desc id="net-d">Your laptop reaches the GPU instance over HTTPS on port 443 from your address only. The instance sits in a private network with a security group, an encrypted disk and a role. The weights bucket, the key in Systems Manager and the logs sit beside it.</desc>
         <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker></defs>
         <rect class="node" x="20" y="130" width="190" height="130" rx="18"/><text class="cap" x="40" y="160">YOUR LAPTOP</text><text class="t" x="40" y="192">Vramless gateway</text><text class="sub" x="40" y="214">pins the GPU's certificate</text>
-        <rect class="acct" x="290" y="20" width="690" height="360" rx="26"/><text class="cap" x="314" y="52">YOUR AWS ACCOUNT</text>
-        <rect class="node net" x="330" y="80" width="360" height="270" rx="20"/><text class="cap" x="352" y="110">PRIVATE NETWORK</text>
-        <rect class="node" x="356" y="130" width="308" height="190" rx="16"/>
-        <text class="t" x="378" y="164">GPU Spot instance</text>
-        <text class="sub" x="378" y="190">Port 443 open to your address only</text>
-        <text class="sub" x="378" y="212">No SSH · IMDSv2 required</text>
-        <text class="sub" x="378" y="234">Encrypted root volume</text>
-        <text class="sub" x="378" y="256">Calls out on 443 only</text>
-        <text class="sub" x="378" y="278">Role limited to your stack's tags</text>
-        <rect class="node" x="730" y="80" width="220" height="82" rx="16"/><text class="t" x="752" y="114">S3 weights</text><text class="sub" x="752" y="136">encrypted · never public</text>
-        <rect class="node" x="730" y="182" width="220" height="82" rx="16"/><text class="t" x="752" y="216">SSM parameters</text><text class="sub" x="752" y="238">your API key, SecureString</text>
-        <rect class="node" x="730" y="284" width="220" height="66" rx="16"/><text class="t" x="752" y="314">CloudWatch Logs</text><text class="sub" x="752" y="334">kept 7 days</text>
+        <rect class="acct" x="290" y="20" width="690" height="360" rx="26"/><image href="/assets/aws/AWS-Account_32.svg" x="308" y="32" width="32" height="32" aria-hidden="true"/><text class="cap" x="350" y="54">YOUR AWS ACCOUNT</text>
+        <rect class="node net" x="330" y="76" width="360" height="288" rx="20"/><image href="/assets/aws/Virtual-private-cloud-VPC_32.svg" x="346" y="88" width="28" height="28" aria-hidden="true"/><text class="cap" x="384" y="108">PRIVATE NETWORK</text>
+        <rect class="node" x="356" y="130" width="308" height="214" rx="16"/>
+        <image href="/assets/aws/Arch_Amazon-EC2_48.svg" x="374" y="146" width="40" height="40" aria-hidden="true"/><text class="t" x="426" y="172">GPU Spot instance</text>
+        <text class="sub" x="374" y="218">Port 443 open to your address only</text>
+        <text class="sub" x="374" y="240">No SSH · IMDSv2 required</text>
+        <text class="sub" x="374" y="262">Encrypted root volume</text>
+        <text class="sub" x="374" y="284">Calls out on 443 only</text>
+        <image href="/assets/aws/Res_AWS-Identity-Access-Management_Role_48.svg" x="372" y="298" width="28" height="28" aria-hidden="true"/><text class="sub" x="406" y="318">Role limited to your stack's tags</text>
+        <rect class="node" x="730" y="76" width="220" height="92" rx="16"/><image href="/assets/aws/Arch_Amazon-Simple-Storage-Service_48.svg" x="746" y="90" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="116">S3 weights</text><text class="sub" x="746" y="152">encrypted · never public</text>
+        <rect class="node" x="730" y="184" width="220" height="92" rx="16"/><image href="/assets/aws/Arch_AWS-Systems-Manager_48.svg" x="746" y="198" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="224">SSM parameters</text><text class="sub" x="746" y="260">your API key, SecureString</text>
+        <rect class="node" x="730" y="292" width="220" height="72" rx="16"/><image href="/assets/aws/Arch_Amazon-CloudWatch_48.svg" x="746" y="306" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="332">CloudWatch Logs</text><text class="sub" x="798" y="352">kept 7 days</text>
         <path class="edge" d="M210 195 H356"/><text class="sub lbl" x="236" y="182">HTTPS · 443</text>
       </svg>
     </div>
+    <p class="source">Icons: the unmodified <a href="https://aws.amazon.com/architecture/icons/">AWS Architecture Icons</a>. AWS and the AWS icons are trademarks of Amazon.com, Inc. or its affiliates. Vramless is an independent open-source project, not made, sponsored or endorsed by Amazon Web Services.</p>
   </div>
 </section>
 
