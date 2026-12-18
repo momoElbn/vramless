@@ -120,7 +120,7 @@ func (b *Backend) convert(body []byte) (*input, error) {
 				in.system = append(in.system, &types.SystemContentBlockMemberText{Value: text})
 			}
 		case "user":
-			blocks, err := userBlocks(m.Content)
+			blocks, err := b.userBlocks(m.Content)
 			if err != nil {
 				return nil, fmt.Errorf("messages[%d]: %w", i, err)
 			}
@@ -225,9 +225,15 @@ func textOf(raw json.RawMessage) (string, error) {
 	return sb.String(), nil
 }
 
+// imageLeftOut stands in for an image sent to a model that can't read one, so
+// that the model can say so, and the conversation, which keeps the image in its
+// history, doesn't fail on every later request.
+const imageLeftOut = "[An image was attached here, but this model can't read images, so it was left out.]"
+
 // userBlocks reads a user message's content: text, and images given as
-// data: URLs. Bedrock can't fetch an image from a web address.
-func userBlocks(raw json.RawMessage) ([]types.ContentBlock, error) {
+// data: URLs. Bedrock can't fetch an image from a web address. For a model that
+// can't read images (catalog no_images), an image becomes imageLeftOut.
+func (b *Backend) userBlocks(raw json.RawMessage) ([]types.ContentBlock, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) > 0 && raw[0] == '[' {
 		var parts []contentPart
@@ -235,6 +241,7 @@ func userBlocks(raw json.RawMessage) ([]types.ContentBlock, error) {
 			return nil, err
 		}
 		var blocks []types.ContentBlock
+		leftOut := 0
 		for _, p := range parts {
 			switch p.Type {
 			case "text":
@@ -245,6 +252,11 @@ func userBlocks(raw json.RawMessage) ([]types.ContentBlock, error) {
 				if p.ImageURL == nil {
 					return nil, errors.New("an image_url part has no url")
 				}
+				if b.model.NoImages {
+					leftOut++
+					blocks = append(blocks, &types.ContentBlockMemberText{Value: imageLeftOut})
+					continue
+				}
 				img, err := imageBlock(p.ImageURL.URL)
 				if err != nil {
 					return nil, err
@@ -253,6 +265,9 @@ func userBlocks(raw json.RawMessage) ([]types.ContentBlock, error) {
 			default:
 				return nil, fmt.Errorf("a %q part isn't supported", p.Type)
 			}
+		}
+		if leftOut > 0 {
+			b.log.Warn("bedrock: the model can't read images; each was replaced by a note", slog.String("model", b.model.BedrockModelID), slog.Int("images", leftOut))
 		}
 		return blocks, nil
 	}
