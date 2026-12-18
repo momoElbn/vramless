@@ -33,6 +33,23 @@ jobs:
           go-version-file: go.mod
       - run: make test
 
+  # Phase 11C: the CLI's tests on Windows, with the race detector as on Linux
+  # (the runner has a C compiler for it). vramless-agent's tests skip themselves:
+  # the agent runs on Linux only.
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race ./...
+      - name: The CLI starts
+        run: |
+          go build -o vramless.exe ./cmd/vramless
+          .\vramless.exe version
+
   terraform:
     runs-on: ubuntu-latest
     timeout-minutes: 20

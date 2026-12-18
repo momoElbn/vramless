@@ -1,12 +1,14 @@
 # GoReleaser: what `git tag vX.Y.Z` publishes (PLAN.md, Phase 11).
 #
-#   vramless          macOS arm64 and amd64, Linux amd64 and arm64
+#   vramless          macOS arm64 and amd64, Linux amd64 and arm64, Windows amd64
+#                     and arm64 (zip archives)
 #   vramless-agent    the program on the GPU instance: linux/amd64 only. The CLI
 #                     uploads it to the models bucket, so every archive carries
 #                     it next to the CLI as linux-amd64/vramless-agent.
 #
-# Every archive is listed in checksums.txt, has an SBOM, and the Homebrew tap
-# gets a formula for the same files. Nothing here needs AWS.
+# Every archive is listed in checksums.txt, has an SBOM, and the Homebrew tap,
+# the Scoop bucket and a WinGet manifest are made from the same files. Nothing
+# here needs AWS.
 version: 2
 
 # Not dist/: that is the product site's build (site/build.mjs).
@@ -23,7 +25,7 @@ builds:
     main: ./cmd/vramless
     binary: vramless
     env: [CGO_ENABLED=0]
-    goos: [darwin, linux]
+    goos: [darwin, linux, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
@@ -45,6 +47,9 @@ archives:
   - id: vramless
     ids: [vramless] # the agent goes in as a file below, for every platform
     formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
     name_template: "vramless_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
@@ -106,3 +111,54 @@ homebrew_casks:
         install_steps: |
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vramless"]
           run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/linux-amd64"]
+
+# scoop bucket add vramless https://github.com/momoElbn/scoop-bucket
+# scoop install vramless
+#
+# GoReleaser writes bucket/vramless.json into the bucket repository. The zip is
+# unpacked whole, so the agent sits in linux-amd64\ next to vramless.exe, where the
+# CLI looks for it (Scoop starts the real program, so the CLI sees its own path).
+scoops:
+  - name: vramless
+    ids: [vramless]
+    repository:
+      owner: momoElbn
+      name: scoop-bucket
+      token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
+    directory: bucket
+    homepage: https://vramless.com
+    description: "Big models, your cloud, zero idle cost: a scale-to-zero GPU endpoint in your own AWS account for coding agents"
+    license: Apache-2.0
+    skip_upload: auto # a pre-release tag (v0.1.0-rc1) doesn't update the bucket
+
+# winget install momoelbn.vramless
+#
+# GoReleaser writes the three manifest files and opens a pull request from the
+# person's fork of microsoft/winget-pkgs. Microsoft's validation and a moderator
+# decide when it merges, which is after the release. The zip holds the agent
+# beside vramless.exe, and WinGet unpacks all of it and links vramless.exe.
+winget:
+  - name: vramless
+    ids: [vramless]
+    publisher: momoElbn
+    package_identifier: momoelbn.vramless
+    publisher_url: https://github.com/momoElbn
+    homepage: https://vramless.com
+    short_description: "A scale-to-zero GPU endpoint in your own AWS account for coding agents"
+    description: "Vramless deploys a scale-to-zero vLLM GPU endpoint into your own AWS account and runs a local OpenAI-compatible gateway for coding agents like opencode."
+    license: Apache-2.0
+    license_url: https://github.com/momoElbn/vramless/blob/main/LICENSE
+    release_notes_url: "https://github.com/momoElbn/vramless/releases/tag/{{ .Tag }}"
+    tags: [llm, aws, gpu, opencode, vllm]
+    repository:
+      owner: momoElbn
+      name: winget-pkgs
+      branch: "vramless-{{ .Version }}"
+      token: "{{ .Env.WINGET_PKGS_TOKEN }}"
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+    skip_upload: auto # a pre-release tag (v0.1.0-rc1) opens no pull request

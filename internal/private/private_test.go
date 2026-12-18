@@ -48,7 +48,7 @@ func TestWriteFileAndRestrict(t *testing.T) {
 		t.Error(err)
 	}
 	// Rewriting a file keeps it private, and Restrict fixes one that is not.
-	if err := os.Chmod(path, 0o666); err != nil {
+	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // G302: a file that is open to everyone, which Restrict must fix
 		t.Fatal(err)
 	}
 	if err := Restrict(path); err != nil {

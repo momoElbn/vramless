@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momoElbn/vramless/internal/private"
 	_ "modernc.org/sqlite" // the database/sql driver "sqlite"; pure Go, no CGO
+
+	"github.com/momoElbn/vramless/internal/private"
 )
 
 // schemaVersion is stored in the database's user_version. A change to the
@@ -305,8 +306,10 @@ func (s *SQLite) Uptimes(ctx context.Context, f Filter) ([]Uptime, error) {
 // without the empty authority, SQLite reads "C:" as a host name and refuses it.
 func sqliteDSN(path string, q url.Values) string {
 	p := filepath.ToSlash(path)
-	if len(p) > 1 && p[1] == ':' { // C:/...
-		p = "/" + p
+	if len(p) > 1 && p[1] == ':' { // C:\... or C:/...
+		// A backslash is an ordinary character on Unix, which ToSlash leaves alone,
+		// but after a drive letter it separates.
+		p = "/" + strings.ReplaceAll(p, "\\", "/")
 	}
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: q.Encode()}).String()
 }

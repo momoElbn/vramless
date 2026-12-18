@@ -1,7 +1,8 @@
 name: release
 
-# A tag vX.Y.Z builds the archives for macOS and Linux, their checksums and SBOMs,
-# publishes them as a GitHub release and updates the Homebrew tap (.goreleaser.yaml).
+# A tag vX.Y.Z builds the archives for macOS, Linux and Windows, their checksums and
+# SBOMs, publishes them as a GitHub release, updates the Homebrew tap and the Scoop
+# bucket, and opens the WinGet pull request (.goreleaser.yaml).
 # A pull request that changes the release setup does the same build as a dry run:
 # it publishes nothing and checks that every archive is there and carries the agent.
 on:
@@ -47,6 +48,11 @@ jobs:
         with:
           version: ${{ env.GORELEASER_VERSION }}
           args: release --snapshot --clean --skip=publish,homebrew
+        env:
+          # A snapshot publishes nothing; these only let the Scoop and WinGet
+          # manifests be written, so the next step can check them.
+          SCOOP_BUCKET_TOKEN: dry-run
+          WINGET_PKGS_TOKEN: dry-run
       - name: Check the archives
         run: scripts/check-release.sh dist-release
 
@@ -75,5 +81,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # A token that can write momoElbn/homebrew-tap (the person makes it; PLAN.md, Phase 11).
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # A token that can write momoElbn/scoop-bucket.
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          # A token that can push to the person's fork of microsoft/winget-pkgs and open
+          # a pull request from it.
+          WINGET_PKGS_TOKEN: ${{ secrets.WINGET_PKGS_TOKEN }}
       - name: Check the archives
         run: scripts/check-release.sh dist-release

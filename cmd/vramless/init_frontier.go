@@ -76,7 +76,7 @@ func systemBrowser(goos string, getenv func(string) string) func(string) error {
 	}
 	return func(url string) error {
 		// The browser outlives the request that opened it.
-		cmd := exec.CommandContext(context.Background(), name, append(args, url)...)
+		cmd := exec.CommandContext(context.Background(), name, append(args, url)...) //nolint:gosec // G204: name is one of the fixed openers above; the URL is its last argument
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("open the browser: %w", err)
 		}

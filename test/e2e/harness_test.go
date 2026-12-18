@@ -116,7 +116,7 @@ func newMachine(t *testing.T) *machine {
 func (m *machine) env() []string {
 	return []string{
 		"HOME=" + m.home,
-		"USERPROFILE=" + m.home, // where Windows looks for it
+		"USERPROFILE=" + m.home,                 // where Windows looks for it
 		"SystemRoot=" + os.Getenv("SystemRoot"), // Windows programs need it to use the network; empty elsewhere
 		"XDG_CONFIG_HOME=" + m.xdg,
 		"PATH=" + m.emptyPath,

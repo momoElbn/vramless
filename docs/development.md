@@ -52,7 +52,7 @@ Give the server at least 32768 tokens of context, which is what opencode is told
 
 ## Try a build on AWS (CPU test model)
 
-This creates resources that AWS bills. Sign in to AWS with a profile (`aws sso login` or `aws configure`), have [opencode](https://opencode.ai) 2.x installed, and run on macOS or Linux (on Windows, inside WSL with systemd).
+This creates resources that AWS bills. Sign in to AWS with a profile (`aws sso login` or `aws configure`), have [opencode](https://opencode.ai) 2.x installed, and run on macOS, Linux or Windows 11 (PowerShell). On Windows, `make` needs Git Bash or WSL; `go test ./...` and `go build ./...` run in PowerShell as they are.
 
 ```sh
 make build                              # bin/vramless, and the agent it uploads
