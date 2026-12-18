@@ -108,6 +108,9 @@ models:
 # - prices: USD per 1M tokens, Standard tier: the AWS Price List API in the
 #   Region called (Kimi K3.1, which it doesn't list: the Bedrock pricing page's
 #   "US CRIS" and "Global CRIS" rows).
+# - no_images: the model's Bedrock card lists no image input (read 2026-12-18),
+#   so the gateway leaves an image out of a request and says so in the text;
+#   Bedrock would refuse the whole request. Kimi K3.1 and K2.5 read images.
 # - retention: zero when the card says Bedrock keeps nothing.
 # - quotas: the Service Quotas codes of the model's tokens-per-minute quotas in
 #   the Region called: geo for its ca and us profiles or its on-demand calls,
@@ -126,6 +129,7 @@ fallbacks:
     openrouter_checked: 2026-12-16
     bedrock_model_id: amazon.ergo-1.0
     open_weights: true
+    no_images: true
     default: true
     out_of_box_checked: 2026-12-17
     endpoint: converse
@@ -183,6 +187,7 @@ fallbacks:
     name: GLM 5
     bedrock_model_id: zai.glm-5
     open_weights: true
+    no_images: true
     backup: 2
     out_of_box_checked: 2026-12-17
     endpoint: converse
@@ -198,6 +203,7 @@ fallbacks:
     name: DeepSeek V3.2
     bedrock_model_id: deepseek.v3.2
     open_weights: true
+    no_images: true
     backup: 3
     out_of_box_checked: 2026-12-17
     endpoint: converse

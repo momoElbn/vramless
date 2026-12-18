@@ -375,3 +375,33 @@ func mustSave(t *testing.T, c *Config) string {
 	}
 	return string(data)
 }
+
+// context and max_output are what opencode is told for a frontier-only stack's
+// model; a GPU stack's limits are its model's own.
+func TestContextAndMaxOutputBelongToAFrontierOnlyStack(t *testing.T) {
+	c, err := Parse([]byte("stacks:\n  dev:\n    gpu: \"off\"\n    fallback: kimi-k3.1\n    context: 200000\n    max_output: 32768\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Stacks["dev"]; s.Context != 200000 || s.MaxOutput != 32768 {
+		t.Errorf("stack = %+v", s)
+	}
+	if out := mustSave(t, c); !strings.Contains(out, "context: 200000") || !strings.Contains(out, "max_output: 32768") {
+		t.Errorf("the limits weren't saved:\n%s", out)
+	}
+	// Left out when unset, so an existing file doesn't grow keys.
+	if out := mustSave(t, &Config{Stacks: map[string]Stack{"dev": Defaults()}}); strings.Contains(out, "context:") || strings.Contains(out, "max_output:") {
+		t.Errorf("a stack without limits wrote them:\n%s", out)
+	}
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"with a GPU":        {"context: 200000", "frontier-only stack's model"},
+		"max_output alone":  {"max_output: 4096", "frontier-only stack's model"},
+		"negative":          {"gpu: \"off\"\n    context: -1", "can't be negative"},
+		"output above":      {"gpu: \"off\"\n    context: 1000\n    max_output: 1000", "must be below context"},
+		"output over input": {"gpu: \"off\"\n    context: 1000\n    max_output: 2000", "must be below context"},
+	} {
+		if _, err := Parse([]byte("stacks:\n  dev:\n    " + tc.yaml + "\n")); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}

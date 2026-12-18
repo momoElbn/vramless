@@ -262,11 +262,16 @@ type Fallback struct {
 	OpenRouterChecked string `yaml:"openrouter_checked,omitempty"` // YYYY-MM-DD
 	// BedrockModelID and the fields after it are for Bedrock. Empty: not
 	// offered through Bedrock.
-	BedrockModelID string    `yaml:"bedrock_model_id,omitempty"`
-	OpenWeights    bool      `yaml:"open_weights,omitempty"`
-	Default        bool      `yaml:"default,omitempty"` // the fallback a new stack gets
-	Endpoint       Endpoint  `yaml:"endpoint,omitempty"`
-	Retention      Retention `yaml:"retention,omitempty"`
+	BedrockModelID string `yaml:"bedrock_model_id,omitempty"`
+	OpenWeights    bool   `yaml:"open_weights,omitempty"`
+	// NoImages is set for a model whose Bedrock model card lists no image
+	// input: the gateway leaves an image out of a request to it and says so in
+	// the text, since Bedrock refuses the whole request otherwise ("This model
+	// doesn't support the image content block"). Unset: images are sent.
+	NoImages  bool      `yaml:"no_images,omitempty"`
+	Default   bool      `yaml:"default,omitempty"` // the fallback a new stack gets
+	Endpoint  Endpoint  `yaml:"endpoint,omitempty"`
+	Retention Retention `yaml:"retention,omitempty"`
 	// Backup ranks a model that a new Bedrock stack gets as a backup of its
 	// fallback (D22): 1 first. Zero: not a backup.
 	Backup int `yaml:"backup,omitempty"`

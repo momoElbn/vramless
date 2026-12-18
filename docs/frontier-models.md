@@ -37,6 +37,21 @@ Choose a model with `vramless models`. Its Frontier box shows, for each model:
 
 `--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](../bench/results/).
 
+**Context size.** On a stack with no GPU (`gpu: "off"`), `context` and `max_output` in `~/.vramless/config.yaml` set the token limits opencode is told for the model, in place of the catalog's. A smaller `context` makes opencode compact a session sooner, and on a model billed per token that makes each request cheaper. Run `vramless up` after editing the file: it rewrites opencode's config.
+
+```yaml
+stacks:
+  dev:
+    gpu: "off"
+    fallback: kimi-k3.1
+    context: 200000    # at most the model's own context, from its model card
+    max_output: 32768  # below context; needed too when the card states no maximum, as for Kimi K3.1
+```
+
+Without these, a model whose card states no maximum output (Kimi K3.1) gets no limit in opencode's config, and opencode uses its own default. The gateway doesn't enforce the limits: they are what opencode plans around.
+
+**Images.** Not every model reads them. Kimi K3.1 and Kimi K2.5 do; Amazon Ergo 1.0, GLM 5 and DeepSeek V3.2 don't (their Bedrock model cards list no image input, read 2026-12-18). Bedrock refuses a whole request that carries an image to a model that can't read one, and opencode keeps the image in the conversation, so every later request would fail too. The gateway leaves the image out for those models and puts a note in its place, "an image was attached here, but this model can't read images", so the model can say so, and logs a warning. For work with screenshots, choose a model that reads them: `vramless init --gpu off --fallback kimi-k3.1`. The gateway doesn't pass documents either: send a PDF as text or as images. (Kimi K3.1's card also says Converse rejects PDF and HTML attachments.)
+
 When the frontier provider still refuses a request after the backups and the short retry (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
 
 ```sh

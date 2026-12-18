@@ -290,9 +290,52 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 
 // resolveFallback finds the stack's fallback: the model, the inference
 // profile its routing picks on Bedrock, its backups there, and where it runs
-// (Bedrock, OpenRouter or your API <name>). All are unset with the fallback
-// off.
+// (Bedrock, OpenRouter or your API <name>), with the stack's own context and
+// max_output in place of the catalog's when it sets them. All are unset with
+// the fallback off.
 func resolveFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stack) (fb catalog.Fallback, route catalog.Route, backups []backup, via string, err error) {
+	fb, route, backups, via, err = findFallback(cat, cfg, stack)
+	if err != nil {
+		return fb, route, backups, via, err
+	}
+	fb, err = withStackLimits(fb, cfg, stack)
+	return fb, route, backups, via, err
+}
+
+// withStackLimits applies the stack's context and max_output to the model's
+// limits, which are what opencode is told. A context above the model's own
+// maximum is refused, and so is a context without a max_output when the
+// catalog has none for the model: opencode takes both or neither.
+func withStackLimits(fb catalog.Fallback, cfg *config.Config, stack config.Stack) (catalog.Fallback, error) {
+	if stack.Context == 0 && stack.MaxOutput == 0 {
+		return fb, nil
+	}
+	if _, isAPI := cfg.APIs[stack.Fallback]; isAPI {
+		return fb, errors.New("context and max_output in the stack are for a catalog model; for your own API, set them in its apis entry")
+	}
+	ctx, out := stack.Context, stack.MaxOutput
+	if ctx == 0 {
+		ctx = fb.Context
+	}
+	if out == 0 {
+		out = fb.MaxOutput
+	}
+	switch {
+	case ctx == 0:
+		return fb, fmt.Errorf("max_output is set, but the catalog has no context for %s: set context too", fb.Name)
+	case fb.Context > 0 && ctx > fb.Context:
+		return fb, fmt.Errorf("context %d is above %s's maximum, %d", ctx, fb.Name, fb.Context)
+	case out == 0:
+		return fb, fmt.Errorf("the catalog has no max_output for %s, and opencode takes both limits or neither: set max_output too", fb.Name)
+	case out >= ctx:
+		return fb, fmt.Errorf("max_output %d must be below context %d (the catalog's max_output for %s is %d)", out, ctx, fb.Name, fb.MaxOutput)
+	}
+	fb.Context, fb.MaxOutput = ctx, out
+	return fb, nil
+}
+
+// findFallback is resolveFallback with the catalog's limits.
+func findFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stack) (fb catalog.Fallback, route catalog.Route, backups []backup, via string, err error) {
 	if stack.Fallback == config.FallbackOff {
 		return fb, route, nil, "", nil
 	}

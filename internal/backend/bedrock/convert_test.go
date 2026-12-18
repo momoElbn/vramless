@@ -191,6 +191,46 @@ func TestMessagesAreReshaped(t *testing.T) {
 	}
 }
 
+// Amazon Ergo 1.0 refuses a request with an image ("This model doesn't support
+// the image content block"), and the image stays in the conversation, so every
+// later request would fail too (2026-12-18). A model whose card lists no image
+// input gets a note instead.
+func TestAnImageIsLeftOutForAModelThatCannotReadOne(t *testing.T) {
+	const png = "data:image/png;base64,iVBORw0KGgo="
+	body := []byte(`{"messages": [{"role": "user", "content": [{"type": "text", "text": "Look:"}, {"type": "image_url", "image_url": {"url": "` + png + `"}}]},
+	  {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}]}]}`)
+
+	textOnly, err := New(Config{Client: noClient{}, Model: catalog.Fallback{BedrockModelID: "amazon.ergo-1.0", NoImages: true}, ProfileID: "us.amazon.ergo-1.0", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := textOnly.convert(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []types.ContentBlock
+	for _, m := range in.messages {
+		blocks = append(blocks, m.Content...)
+	}
+	if len(blocks) != 3 {
+		t.Fatalf("blocks = %+v, want the text and two notes", blocks)
+	}
+	for i, want := range []string{"Look:", imageLeftOut, imageLeftOut} {
+		if tb, ok := blocks[i].(*types.ContentBlockMemberText); !ok || tb.Value != want {
+			t.Errorf("block %d = %+v, want the text %q", i, blocks[i], want)
+		}
+	}
+
+	// A model that reads images still gets the image.
+	in, err = converter(t, "moonshotai.kimi-k3.1").convert([]byte(`{"messages": [{"role": "user", "content": [{"type": "text", "text": "Look:"}, {"type": "image_url", "image_url": {"url": "` + png + `"}}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := in.messages[0].Content[1].(*types.ContentBlockMemberImage); !ok {
+		t.Errorf("content = %+v, want the image sent to a model that reads images", in.messages[0].Content)
+	}
+}
+
 func TestBadRequestsAreRefused(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"messages": []}`: "messages is empty",
