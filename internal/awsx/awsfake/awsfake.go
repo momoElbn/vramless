@@ -105,6 +105,9 @@ type Cloud struct {
 	QuotaRequests map[string][]quotatypes.RequestedServiceQuotaChange
 	// BedrockAnswers is how many one-token calls Bedrock answered.
 	BedrockAnswers int
+	// BedrockMinTokens, when set, makes Converse refuse a call whose output limit
+	// is smaller, as Amazon Ergo 1.0 does (2026-12-18).
+	BedrockMinTokens int32
 	// Retention is the account's Bedrock data retention mode.
 	Retention string
 	// ProfileRegions are the Regions of each inference profile. A profile
@@ -905,6 +908,9 @@ func (c *Cloud) Converse(ctx context.Context, in *bedrockruntime.ConverseInput, 
 	defer done()
 	if err != nil {
 		return nil, err
+	}
+	if in.InferenceConfig != nil && in.InferenceConfig.MaxTokens != nil && *in.InferenceConfig.MaxTokens < c.BedrockMinTokens {
+		return nil, apiError("ValidationException", "The model returned the following errors: The provided request is not valid")
 	}
 	c.BedrockAnswers++
 	return &bedrockruntime.ConverseOutput{

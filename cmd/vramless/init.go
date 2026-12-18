@@ -63,7 +63,7 @@ Every question has a flag, and --yes takes the default of each. Without a
 terminal nothing is asked: init names the flags that are missing. Run it again
 to change an answer or to repeat the checks.
 
-The Bedrock check makes one request of one token, which AWS bills; init asks
+The Bedrock check makes one small request (16 output tokens at most), which AWS bills; init asks
 before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -404,10 +404,10 @@ func (a *asker) selectOne(title string, options []ui.Option, def string) (string
 func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, profileID string, yes, terminal bool) (check awsx.Check, ran bool, err error) {
 	if !yes {
 		if !terminal {
-			u.Notef("Bedrock isn't checked: its one-token call is billed, and init asks first. Pass --yes to allow it.")
+			u.Notef("Bedrock isn't checked: its small call is billed, and init asks first. Pass --yes to allow it.")
 			return check, false, nil
 		}
-		ok, err := ask.p.Confirm(ctx, "Check that Bedrock answers? This makes one request of one token, which AWS bills.", true)
+		ok, err := ask.p.Confirm(ctx, "Check that Bedrock answers? This makes one small request (16 output tokens at most), which AWS bills.", true)
 		if err != nil || !ok {
 			return check, false, err
 		}

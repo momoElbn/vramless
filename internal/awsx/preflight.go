@@ -109,9 +109,17 @@ func Credentials(ctx context.Context, c *Clients, service bool) (account string,
 	return account, check
 }
 
-// BedrockCheck makes the one-token call the fallback will make: Converse, one
-// output token. A failure never stops init: the fallback just can't answer,
-// and the check says why and what to do.
+// bedrockCheckTokens is the output limit of the check's call. Some models
+// refuse a smaller one: Amazon Ergo 1.0 answered "The provided request is not
+// valid" to a limit of 1 and of 8 and answered 16 (2026-12-18), while the same
+// model answered a limit of 1 the day before. 16 tokens cost nothing, and a
+// check that fails on a model that works is worse than a check that costs a
+// few more tokens.
+const bedrockCheckTokens = 16
+
+// BedrockCheck makes a tiny call to the fallback: Converse, a few output
+// tokens. A failure never stops init: the fallback just can't answer, and the
+// check says why and what to do.
 func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 	check := Check{Name: "Bedrock fallback (" + modelID + ")"}
 	if c.Bedrock == nil {
@@ -124,7 +132,7 @@ func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 			Role:    bedrocktypes.ConversationRoleUser,
 			Content: []bedrocktypes.ContentBlock{&bedrocktypes.ContentBlockMemberText{Value: "Reply with OK."}},
 		}},
-		InferenceConfig: &bedrocktypes.InferenceConfiguration{MaxTokens: aws.Int32(1)},
+		InferenceConfig: &bedrocktypes.InferenceConfiguration{MaxTokens: aws.Int32(bedrockCheckTokens)},
 	})
 	if err == nil {
 		check.Detail = "it answered"
@@ -139,9 +147,15 @@ func BedrockCheck(ctx context.Context, c *Clients, modelID string) Check {
 	case hasCode(err, "AccessDeniedException"):
 		check.Problem = "this account can't call the model yet"
 		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + ", and allow bedrock:InvokeModel on it and its inference profile" + off
-	case hasCode(err, "ResourceNotFoundException", "ValidationException", "ModelNotReadyException"):
+	case hasCode(err, "ResourceNotFoundException", "ModelNotReadyException") ||
+		(hasCode(err, "ValidationException") && strings.Contains(strings.ToLower(apiMessage(err)), "model identifier")):
 		check.Problem = "the model isn't available to this account in " + c.Region
 		check.Fix = "enable it at " + bedrockAccessURL(c.Region) + off
+	case hasCode(err, "ValidationException"):
+		// The model was found and refused the request: say what AWS said, not that
+		// the model is missing.
+		check.Problem = "the model refused the check's request: " + apiMessage(err)
+		check.Fix = "this doesn't mean the model is missing; run `scripts/preflight.sh " + c.Region + "` for the details, or try a request in the Bedrock playground" + off
 	default:
 		check.Problem = "the call failed: " + apiMessage(err)
 		check.Fix = "run `scripts/preflight.sh " + c.Region + "` for the details" + off
