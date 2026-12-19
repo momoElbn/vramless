@@ -71,6 +71,16 @@ type Rule struct {
 	Tags     map[string]string
 }
 
+// BucketSettings are the settings of a bucket made with CreateBucket.
+type BucketSettings struct {
+	Region        string
+	Versioning    bool
+	Encrypted     bool
+	PublicBlocked bool
+	Policy        string
+	Tags          map[string]string
+}
+
 // Object is an object of a bucket.
 type Object struct {
 	Data     []byte
@@ -97,6 +107,8 @@ type Cloud struct {
 	Rules          []Rule
 
 	Buckets map[string]map[string]Object // bucket, then key
+	// BucketSettings are what was set on a bucket made through the S3 calls.
+	BucketSettings map[string]*BucketSettings
 
 	Offered []string           // instance types the region offers
 	VCPUs   map[string]int32   // of an instance type
@@ -161,6 +173,7 @@ func New(region string) *Cloud {
 		ParamTypes:     map[string]string{},
 		SecurityGroups: map[string]string{},
 		Buckets:        map[string]map[string]Object{},
+		BucketSettings: map[string]*BucketSettings{},
 		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge"},
 		VCPUs: map[string]int32{
 			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16,
@@ -860,7 +873,168 @@ func (c *Cloud) DeleteBucket(ctx context.Context, in *s3.DeleteBucketInput, _ ..
 		return nil, apiError("BucketNotEmpty", "the bucket has objects")
 	}
 	delete(c.Buckets, aws.ToString(in.Bucket))
+	delete(c.BucketSettings, aws.ToString(in.Bucket))
 	return &s3.DeleteBucketOutput{}, nil
+}
+
+// ListObjectsV2 implements awsx.S3, two objects a page.
+func (c *Cloud) ListObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+	done, err := c.begin(ctx, "ListObjectsV2")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.bucket(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	keys := slices.Sorted(maps.Keys(b))
+	if after := aws.ToString(in.ContinuationToken); after != "" {
+		keys = slices.DeleteFunc(keys, func(k string) bool { return k <= after })
+	}
+	out := &s3.ListObjectsV2Output{}
+	for _, k := range keys {
+		if len(out.Contents) == 2 {
+			out.IsTruncated = aws.Bool(true)
+			out.NextContinuationToken = aws.String(aws.ToString(out.Contents[1].Key))
+			break
+		}
+		out.Contents = append(out.Contents, s3types.Object{Key: aws.String(k)})
+	}
+	return out, nil
+}
+
+// settings returns the settings of a bucket made through CreateBucket.
+func (c *Cloud) settings(name, owner *string) (*BucketSettings, error) {
+	if _, err := c.bucket(name, owner); err != nil {
+		return nil, err
+	}
+	st, ok := c.BucketSettings[aws.ToString(name)]
+	if !ok {
+		st = &BucketSettings{}
+		c.BucketSettings[aws.ToString(name)] = st
+	}
+	return st, nil
+}
+
+// CreateBucket implements awsx.S3.
+func (c *Cloud) CreateBucket(ctx context.Context, in *s3.CreateBucketInput, _ ...func(*s3.Options)) (*s3.CreateBucketOutput, error) {
+	name := aws.ToString(in.Bucket)
+	done, err := c.begin(ctx, "CreateBucket", name)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := c.Buckets[name]; ok {
+		return nil, apiError("BucketAlreadyOwnedByYou", "you already own %s", name)
+	}
+	region := c.Region
+	if in.CreateBucketConfiguration != nil {
+		region = string(in.CreateBucketConfiguration.LocationConstraint)
+	}
+	c.Buckets[name] = map[string]Object{}
+	c.BucketSettings[name] = &BucketSettings{Region: region}
+	return &s3.CreateBucketOutput{}, nil
+}
+
+// PutBucketVersioning implements awsx.S3.
+func (c *Cloud) PutBucketVersioning(ctx context.Context, in *s3.PutBucketVersioningInput, _ ...func(*s3.Options)) (*s3.PutBucketVersioningOutput, error) {
+	done, err := c.begin(ctx, "PutBucketVersioning")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	st.Versioning = in.VersioningConfiguration.Status == s3types.BucketVersioningStatusEnabled
+	return &s3.PutBucketVersioningOutput{}, nil
+}
+
+// PutBucketEncryption implements awsx.S3.
+func (c *Cloud) PutBucketEncryption(ctx context.Context, in *s3.PutBucketEncryptionInput, _ ...func(*s3.Options)) (*s3.PutBucketEncryptionOutput, error) {
+	done, err := c.begin(ctx, "PutBucketEncryption")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	st.Encrypted = len(in.ServerSideEncryptionConfiguration.Rules) > 0
+	return &s3.PutBucketEncryptionOutput{}, nil
+}
+
+// PutPublicAccessBlock implements awsx.S3.
+func (c *Cloud) PutPublicAccessBlock(ctx context.Context, in *s3.PutPublicAccessBlockInput, _ ...func(*s3.Options)) (*s3.PutPublicAccessBlockOutput, error) {
+	done, err := c.begin(ctx, "PutPublicAccessBlock")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	p := in.PublicAccessBlockConfiguration
+	st.PublicBlocked = aws.ToBool(p.BlockPublicAcls) && aws.ToBool(p.IgnorePublicAcls) && aws.ToBool(p.BlockPublicPolicy) && aws.ToBool(p.RestrictPublicBuckets)
+	return &s3.PutPublicAccessBlockOutput{}, nil
+}
+
+// PutBucketPolicy implements awsx.S3.
+func (c *Cloud) PutBucketPolicy(ctx context.Context, in *s3.PutBucketPolicyInput, _ ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
+	done, err := c.begin(ctx, "PutBucketPolicy")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	st.Policy = aws.ToString(in.Policy)
+	return &s3.PutBucketPolicyOutput{}, nil
+}
+
+// PutBucketTagging implements awsx.S3.
+func (c *Cloud) PutBucketTagging(ctx context.Context, in *s3.PutBucketTaggingInput, _ ...func(*s3.Options)) (*s3.PutBucketTaggingOutput, error) {
+	done, err := c.begin(ctx, "PutBucketTagging")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	st.Tags = map[string]string{}
+	for _, t := range in.Tagging.TagSet {
+		st.Tags[aws.ToString(t.Key)] = aws.ToString(t.Value)
+	}
+	return &s3.PutBucketTaggingOutput{}, nil
+}
+
+// GetBucketTagging implements awsx.S3.
+func (c *Cloud) GetBucketTagging(ctx context.Context, in *s3.GetBucketTaggingInput, _ ...func(*s3.Options)) (*s3.GetBucketTaggingOutput, error) {
+	done, err := c.begin(ctx, "GetBucketTagging")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.settings(in.Bucket, in.ExpectedBucketOwner)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.Tags) == 0 {
+		return nil, apiError("NoSuchTagSet", "the TagSet does not exist")
+	}
+	out := &s3.GetBucketTaggingOutput{}
+	for _, k := range slices.Sorted(maps.Keys(st.Tags)) {
+		out.TagSet = append(out.TagSet, s3types.Tag{Key: aws.String(k), Value: aws.String(st.Tags[k])})
+	}
+	return out, nil
 }
 
 // --- Service Quotas and CloudWatch Logs ---

@@ -253,6 +253,7 @@ The detail is in [PLAN.md](PLAN.md), one phase per pull request.
 ## Documentation
 
 - [Frontier models](docs/frontier-models.md): fallback and hybrid, Bedrock, OpenRouter and your own API, and the backups.
+- [More than one computer](docs/multiple-computers.md): use one stack from a MacBook and a Windows PC, or any computers signed in to the same AWS account.
 - [Development](docs/development.md): building, testing and trying a build on AWS, or on a laptop with no cloud account.
 - [VRAMLESS.md](VRAMLESS.md): what the product is, who it is for, and why it is designed this way.
 - [PLAN.md](PLAN.md): the build plan, phase by phase.

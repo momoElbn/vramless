@@ -42,8 +42,9 @@ type cloudEnv struct {
 
 	// aws builds the clients of a region.
 	aws func(ctx context.Context, region string) (*awsx.Clients, error)
-	// terraform installs Terraform if needed and opens the stack's directory.
-	terraform func(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error)
+	// terraform installs Terraform if needed and opens the stack's directory,
+	// with its state in the remote, or in the directory when there is none.
+	terraform func(ctx context.Context, home, stack string, remote *tf.Remote, out io.Writer) (tf.Runner, error)
 	// serviceRun runs launchctl, systemctl or schtasks.
 	serviceRun service.RunFunc
 	publicIP   func(ctx context.Context) (netip.Addr, error)
@@ -114,12 +115,12 @@ func (e cloudEnv) ask(in io.Reader, out io.Writer) ui.Prompter {
 	return ui.NewLinePrompter(in, out)
 }
 
-func openTerraform(ctx context.Context, home, stack string, out io.Writer) (tf.Runner, error) {
+func openTerraform(ctx context.Context, home, stack string, remote *tf.Remote, out io.Writer) (tf.Runner, error) {
 	bin, err := tf.Install(ctx, tf.BinDir(home), out)
 	if err != nil {
 		return nil, err
 	}
-	return tf.Open(ctx, tf.Options{Exec: bin, Dir: tf.StackDir(home, stack)})
+	return tf.Open(ctx, tf.Options{Exec: bin, Dir: tf.StackDir(home, stack), Remote: remote})
 }
 
 // launchAttached runs the program until it exits. Ctrl-C belongs to it: this

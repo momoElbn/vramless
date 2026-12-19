@@ -30,6 +30,7 @@ import (
 	"github.com/momoElbn/vramless/internal/opencode"
 	"github.com/momoElbn/vramless/internal/pricing"
 	"github.com/momoElbn/vramless/internal/service"
+	"github.com/momoElbn/vramless/internal/stackstate"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
@@ -507,12 +508,14 @@ func checkStateHasTheGroup(stack, group string, resources []string) error {
 	if slices.Contains(resources, groupResource) {
 		return nil
 	}
-	msg := fmt.Sprintf("stack %q is already set up in AWS (its instance group %s is there), but not from this machine: its Terraform state is on the one that ran `vramless up`. "+
-		"Run `vramless up` there, or give this machine a stack of its own: `$env:VRAMLESS_STACK = \"name\"` in PowerShell, `export VRAMLESS_STACK=name` elsewhere, then `vramless init` again", stack, group)
-	if len(resources) > 0 {
-		msg += fmt.Sprintf(". An earlier attempt here left %d resources in this machine's state: `vramless down --remove` deletes them, and the stack's API key with them", len(resources))
+	if len(resources) == 0 {
+		return fmt.Errorf("stack %q is already set up in AWS (its instance group %s is there), but there is no Terraform state for it in S3: "+
+			"an older Vramless set it up and kept the state on that computer. Run `vramless up` there with this version, which moves the state to S3, and then here. "+
+			"Or give this computer a stack of its own: `$env:VRAMLESS_STACK = \"name\"` in PowerShell, `export VRAMLESS_STACK=name` elsewhere, then `vramless init` again", stack, group)
 	}
-	return errors.New(msg)
+	return fmt.Errorf("stack %q is already set up in AWS (its instance group %s is there), but its state in S3 holds %d resources and not that group: an earlier failed attempt left them. "+
+		"`vramless down --remove` deletes them, and the stack's API key with them; or give this computer a stack of its own with VRAMLESS_STACK and run `vramless init` again",
+		stack, group, len(resources))
 }
 
 func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env cloudEnv, o upOptions) error {
@@ -589,8 +592,34 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := reportAccount(u, check, checks); err != nil {
 		return err
 	}
+	// Before the state is looked for: it is in this region's bucket.
 	if err := checkSameTarget(d, account); err != nil {
 		return err
+	}
+	// The state is in the account's state bucket, where every computer finds
+	// it. With no bucket yet (a first setup), nothing is made before the
+	// question below: the plan starts from nothing, and the bucket is made
+	// once the answer is yes.
+	stateOpts := stackstate.Options{
+		Account: account, Region: d.stack.Region, Stack: d.name, Dir: d.dir, Version: releaseVersion(), ReadOnly: o.dryRun,
+		GroupExists: func(ctx context.Context) (bool, error) {
+			_, err := awsx.DescribeGroup(ctx, clients.ASG, awsx.GroupName(d.name))
+			switch {
+			case err == nil:
+				return true, nil
+			case errors.Is(err, awsx.ErrNotFound):
+				return false, nil
+			}
+			return false, err
+		},
+	}
+	store, err := stackstate.Prepare(ctx, clients.S3, stateOpts)
+	if err != nil {
+		return err
+	}
+	if store != nil && store.Moved {
+		u.Notef("%s", say("The stack's state moved from this computer to S3: any computer signed in to this account can use the stack now",
+			fmt.Sprintf("The Terraform state of stack %s moved from this computer to s3://%s: any computer signed in to this account can run up and down on it.", d.name, store.Bucket.Name)))
 	}
 	if d.stack.Fallback != config.FallbackOff {
 		frontierCheck(ctx, u, clients, d)
@@ -606,7 +635,13 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 
 	planning := u.Step(say("Preparing the AWS setup", "\nPlanning the AWS setup (terraform plan)..."))
-	runner, err := env.terraform(ctx, d.home, d.name, u.Details())
+	var remote *tf.Remote
+	if store != nil {
+		r := store.Remote()
+		r.NoLock = o.dryRun
+		remote = &r
+	}
+	runner, err := env.terraform(ctx, d.home, d.name, remote, u.Details())
 	if err != nil {
 		return err
 	}
@@ -724,6 +759,21 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 
 	if plan.Changes() {
+		if store == nil {
+			// The first setup in this account and region, and the answer was
+			// yes: the state bucket is made, and the plan is made again against it.
+			stateOpts.Create = true
+			if store, err = stackstate.Prepare(ctx, clients.S3, stateOpts); err != nil {
+				return err
+			}
+			r := store.Remote()
+			if runner, err = env.terraform(ctx, d.home, d.name, &r, u.Details()); err != nil {
+				return err
+			}
+			if _, err = runner.Plan(ctx, d.vars(bucket.Name, inState || !exists, agentSHA)); err != nil {
+				return fmt.Errorf("%w (Terraform's output is in %s)", err, tf.LogPath(d.dir))
+			}
+		}
 		if err := os.WriteFile(filepath.Join(d.dir, accountFile), []byte(account+"\n"), 0o600); err != nil {
 			return err
 		}

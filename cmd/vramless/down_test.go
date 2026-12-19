@@ -125,12 +125,13 @@ func TestDownNothingDeployed(t *testing.T) {
 	}
 }
 
-// A stack made on another machine can be turned off from here, not deleted.
+// A stack an older Vramless set up, with its state on that computer, can be
+// turned off from here, not deleted: there is no state in S3 yet.
 func TestDownWithoutTheState(t *testing.T) {
 	h := newHarness(t)
 	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
 	h.mustDown()
-	if out, err := h.down("--remove", "--yes"); err == nil || !strings.Contains(err.Error(), "isn't on this machine") {
+	if out, err := h.down("--remove", "--yes"); err == nil || !strings.Contains(err.Error(), "no Terraform state for it in S3") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

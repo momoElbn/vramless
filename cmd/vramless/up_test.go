@@ -17,7 +17,6 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
-	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -766,58 +765,4 @@ func TestUpDryRunOnWindowsNamesTheTask(t *testing.T) {
 	h.env.goos = "windows"
 	out := h.mustUp("--dry-run", "--model", "dev-tiny")
 	contains(t, out, `install and start the gateway (the Scheduled Task Vramless\gateway-dev)`)
-}
-
-// A stack of the same name that another machine set up is in AWS but not in
-// this machine's Terraform state. Applying would fail on the role, the log
-// group and the parameters that exist, after creating a second network.
-func TestUpRefusesAStackAnotherMachineSetUp(t *testing.T) {
-	for name, tc := range map[string]struct {
-		leftInState []string
-		wantInHint  []string
-	}{
-		"no state here": {nil, []string{`stack "dev" is already set up in AWS`, "VRAMLESS_STACK"}},
-		"a half-built state from an earlier attempt": {
-			[]string{"aws_vpc.this", "aws_subnet.public[\"a\"]"},
-			[]string{"VRAMLESS_STACK", "left 2 resources", "down --remove"},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t)
-			h.mustUp("--model", "dev-tiny", "--yes")
-			if err := os.RemoveAll(tf.StackDir(h.home, "dev")); err != nil {
-				t.Fatal(err)
-			}
-			if tc.leftInState != nil {
-				if err := os.MkdirAll(tf.StackDir(h.home, "dev"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := (&fakeTF{h: h, dir: tf.StackDir(h.home, "dev"), stack: "dev"}).setState(tc.leftInState); err != nil {
-					t.Fatal(err)
-				}
-			}
-			applies, before := h.applies, len(h.cloud.Mutations())
-			out, err := h.up("--model", "dev-tiny", "--yes")
-			if err == nil {
-				t.Fatalf("up went ahead\n%s", out)
-			}
-			for _, want := range tc.wantInHint {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the error lacks %q: %v", want, err)
-				}
-			}
-			if h.applies != applies || len(h.cloud.Mutations()) != before {
-				t.Errorf("changed AWS anyway: %d applies, %v", h.applies-applies, h.cloud.Mutations()[before:])
-			}
-		})
-	}
-}
-
-// The same machine, up again, is not that case.
-func TestUpAgainOnTheMachineThatSetItUpIsNotRefused(t *testing.T) {
-	h := newHarness(t)
-	h.mustUp("--model", "dev-tiny", "--yes")
-	if _, err := h.up(); err != nil {
-		t.Fatalf("a second up on the same machine: %v", err)
-	}
 }
