@@ -198,6 +198,29 @@ func TestStatusOnAnotherComputer(t *testing.T) {
 	}
 }
 
+// A dry run on a computer with an old state moves nothing to S3 and plans from
+// the file in the directory.
+func TestUpDryRunLeavesAnOldStateWhereItIs(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes")
+	h.makeItAnOldStack()
+	before, remotes := len(h.cloud.Mutations()), len(h.remotes)
+
+	h.mustUp("--dry-run", "--model", "dev-tiny")
+	if got := h.cloud.Mutations()[before:]; len(got) != 0 {
+		t.Errorf("a dry run changed AWS: %v", got)
+	}
+	if _, ok := h.stateObject("dev/terraform.tfstate"); ok {
+		t.Error("the state was moved to S3 by a dry run")
+	}
+	if _, ok := h.files()[".vramless/stacks/dev/terraform.tfstate"]; !ok {
+		t.Error("the old state file is gone")
+	}
+	if got := h.remotes[remotes:]; len(got) != 1 || got[0] != nil {
+		t.Errorf("remotes = %+v, want the plan to use the directory", got)
+	}
+}
+
 // A stack an older Vramless set up has its state on that computer. Its next up
 // (or down) moves it to S3, and says so.
 func TestUpMovesAStateFromBeforeToS3(t *testing.T) {

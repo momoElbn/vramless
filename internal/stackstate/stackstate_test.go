@@ -228,6 +228,30 @@ func TestAnEmptyOldStateIsDropped(t *testing.T) {
 	}
 }
 
+// A dry run moves nothing: the old state stays, and the plan reads it there.
+func TestReadOnlyLeavesAnOldStateWhereItIs(t *testing.T) {
+	cloud := awsfake.New(region)
+	dir := t.TempDir()
+	write(t, tf.LegacyStatePath(dir), groupState)
+	o := opts(dir)
+	o.ReadOnly = true
+	s, err := stackstate.Prepare(t.Context(), cloud, o)
+	if err != nil || s != nil {
+		t.Fatalf("store = %v, err = %v", s, err)
+	}
+	if got := cloud.Mutations(); len(got) != 0 {
+		t.Errorf("changed AWS: %v", got)
+	}
+	if !exists(tf.LegacyStatePath(dir)) {
+		t.Error("the old file was moved")
+	}
+	// And with nothing old, it makes no bucket either.
+	o.Dir = t.TempDir()
+	if s, err = stackstate.Prepare(t.Context(), cloud, o); err != nil || s != nil || len(cloud.Mutations()) != 0 {
+		t.Errorf("store = %v, err = %v, mutations = %v", s, err, cloud.Mutations())
+	}
+}
+
 // down on a computer with no bucket and no state makes nothing.
 func TestPrepareWithoutCreateMakesNothing(t *testing.T) {
 	cloud := awsfake.New(region)

@@ -30,6 +30,10 @@ type Options struct {
 	// Create makes the state bucket when there is none. Without it a missing
 	// bucket means there is no state, and nothing is made.
 	Create bool
+	// ReadOnly is for a dry run: nothing is made or moved. A state from before
+	// Phase 11D stays in the directory, and Prepare returns no store for it, so
+	// that the plan reads the file there.
+	ReadOnly bool
 	// GroupExists reports whether the stack's instance group is in AWS. With
 	// it, a state from before Phase 11D that doesn't hold the group is not
 	// moved to S3 when the group is there: it isn't the stack's state.
@@ -87,6 +91,12 @@ func (e *ConflictError) Error() string {
 // recorded variables up to date. It returns nil, with no error, when there is
 // no bucket and nothing to move: no state anywhere.
 func Prepare(ctx context.Context, c awsx.S3, o Options) (*Store, error) {
+	if o.ReadOnly {
+		if legacyExists(o) {
+			return nil, nil
+		}
+		o.Create = false
+	}
 	var bucket awsx.Bucket
 	if o.Create {
 		b, _, err := awsx.EnsureStateBucket(ctx, c, o.Account, o.Region, o.Version)

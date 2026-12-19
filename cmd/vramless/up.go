@@ -601,7 +601,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	// question below: the plan starts from nothing, and the bucket is made
 	// once the answer is yes.
 	stateOpts := stackstate.Options{
-		Account: account, Region: d.stack.Region, Stack: d.name, Dir: d.dir, Version: releaseVersion(),
+		Account: account, Region: d.stack.Region, Stack: d.name, Dir: d.dir, Version: releaseVersion(), ReadOnly: o.dryRun,
 		GroupExists: func(ctx context.Context) (bool, error) {
 			_, err := awsx.DescribeGroup(ctx, clients.ASG, awsx.GroupName(d.name))
 			switch {
