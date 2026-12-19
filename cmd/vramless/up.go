@@ -495,6 +495,26 @@ func checkSameTarget(d deployment, account string) error {
 	return nil
 }
 
+// groupResource is the address of the instance group in the stack's Terraform.
+const groupResource = "aws_autoscaling_group.gpu"
+
+// checkStateHasTheGroup refuses to apply when the stack's instance group is in
+// AWS but not in this machine's Terraform state: another machine ran `up` for
+// a stack of the same name. Terraform would try to create the stack's role,
+// log group and parameters again, fail on the ones that exist, and leave a
+// half-built second network behind.
+func checkStateHasTheGroup(stack, group string, resources []string) error {
+	if slices.Contains(resources, groupResource) {
+		return nil
+	}
+	msg := fmt.Sprintf("stack %q is already set up in AWS (its instance group %s is there), but not from this machine: its Terraform state is on the one that ran `vramless up`. "+
+		"Run `vramless up` there, or give this machine a stack of its own: `$env:VRAMLESS_STACK = \"name\"` in PowerShell, `export VRAMLESS_STACK=name` elsewhere, then `vramless init` again", stack, group)
+	if len(resources) > 0 {
+		msg += fmt.Sprintf(". An earlier attempt here left %d resources in this machine's state: `vramless down --remove` deletes them, and the stack's API key with them", len(resources))
+	}
+	return errors.New(msg)
+}
+
 func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env cloudEnv, o upOptions) error {
 	in, out, errOut := cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	env.timing = env.timing.withDefaults()
@@ -619,6 +639,11 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		running = group.Desired > 0 && len(group.Live()) > 0
 	case !errors.Is(err, awsx.ErrNotFound):
 		return err
+	}
+	if err == nil {
+		if err := checkStateHasTheGroup(d.name, groupName, resources); err != nil {
+			return err
+		}
 	}
 	mirrored := false
 	if exists {
