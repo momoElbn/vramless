@@ -1,6 +1,6 @@
 ---
 title: How it works · Vramless
-description: How a request flows from opencode through a local gateway to a GPU that wakes on demand in your own AWS account, and what a frontier model does while it starts.
+description: How a request flows from opencode through a local gateway to a GPU in your own AWS account, and how the Terraform state in S3 lets two computers share one stack.
 path: /how-it-works/
 ---
 <section class="hero wrap">
@@ -45,15 +45,15 @@ path: /how-it-works/
 
 <section class="band reveal">
   <div class="wrap">
-    <div class="section-head"><h2>What's in <span class="blue">your account.</span></h2><p><code>vramless up</code> creates a small, tagged stack. <code>vramless down --remove</code> deletes it.</p></div>
+    <div class="section-head"><h2>What's in <span class="blue">your account.</span></h2><p><code>vramless up</code> creates a small, tagged stack. <code>vramless down --remove</code> deletes it. Its Terraform state lives in a versioned S3 bucket in your account, so another computer can use the same stack.</p></div>
     <div class="diagram">
     <p class="swipe" aria-hidden="true">Swipe sideways to see the whole diagram →</p>
-      <svg viewBox="0 0 1000 400" role="img" aria-labelledby="net-t net-d">
+      <svg viewBox="0 0 1000 490" role="img" aria-labelledby="net-t net-d">
         <title id="net-t">What the stack contains</title>
-        <desc id="net-d">Your laptop reaches the GPU instance over HTTPS on port 443 from your address only. The instance sits in a private network with a security group, an encrypted disk and a role. The weights bucket, the key in Systems Manager and the logs sit beside it.</desc>
+        <desc id="net-d">Your laptop reaches the GPU instance over HTTPS on port 443 from your address only. The instance sits in a private network with a security group, an encrypted disk and a role. The weights bucket, the key in Systems Manager and the logs sit beside it. An S3 state bucket holds the stack's Terraform state, so every computer signed in to the account can use the same stack.</desc>
         <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1668ec"/></marker></defs>
         <rect class="node" x="20" y="130" width="190" height="130" rx="18"/><text class="cap" x="40" y="160">YOUR LAPTOP</text><text class="t" x="40" y="192">Vramless gateway</text><text class="sub" x="40" y="214">pins the GPU's certificate</text>
-        <rect class="acct" x="290" y="20" width="690" height="360" rx="26"/><image href="/assets/aws/AWS-Account_32.svg" x="308" y="32" width="32" height="32" aria-hidden="true"/><text class="cap" x="350" y="54">YOUR AWS ACCOUNT</text>
+        <rect class="acct" x="290" y="20" width="690" height="450" rx="26"/><image href="/assets/aws/AWS-Account_32.svg" x="308" y="32" width="32" height="32" aria-hidden="true"/><text class="cap" x="350" y="54">YOUR AWS ACCOUNT</text>
         <rect class="node net" x="330" y="76" width="360" height="288" rx="20"/><image href="/assets/aws/Virtual-private-cloud-VPC_32.svg" x="346" y="88" width="28" height="28" aria-hidden="true"/><text class="cap" x="384" y="108">PRIVATE NETWORK</text>
         <rect class="node" x="356" y="130" width="308" height="214" rx="16"/>
         <image href="/assets/aws/Arch_Amazon-EC2_48.svg" x="374" y="146" width="40" height="40" aria-hidden="true"/><text class="t" x="426" y="172">GPU Spot instance</text>
@@ -65,11 +65,27 @@ path: /how-it-works/
         <rect class="node" x="730" y="76" width="220" height="92" rx="16"/><image href="/assets/aws/Arch_Amazon-Simple-Storage-Service_48.svg" x="746" y="90" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="116">S3 weights</text><text class="sub" x="746" y="152">encrypted · never public</text>
         <rect class="node" x="730" y="184" width="220" height="92" rx="16"/><image href="/assets/aws/Arch_AWS-Systems-Manager_48.svg" x="746" y="198" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="224">SSM parameters</text><text class="sub" x="746" y="260">your API key, SecureString</text>
         <rect class="node" x="730" y="292" width="220" height="72" rx="16"/><image href="/assets/aws/Arch_Amazon-CloudWatch_48.svg" x="746" y="308" width="40" height="40" aria-hidden="true"/><text class="t" x="798" y="324">CloudWatch Logs</text><text class="sub" x="798" y="343">kept 7 days</text>
+        <rect class="node" x="330" y="380" width="620" height="72" rx="16"/><image href="/assets/aws/Arch_Amazon-Simple-Storage-Service_48.svg" x="346" y="396" width="40" height="40" aria-hidden="true"/><text class="t" x="398" y="412">S3 state bucket</text><text class="sub" x="398" y="431">Terraform state · shared by your computers</text>
         <path class="edge" d="M210 195 H356"/><text class="sub lbl" x="236" y="182">HTTPS · 443</text>
       </svg>
     </div>
     <p class="source">Icons: the unmodified <a href="https://aws.amazon.com/architecture/icons/">AWS Architecture Icons</a>. AWS and the AWS icons are trademarks of Amazon.com, Inc. or its affiliates. Vramless is an independent open-source project, not made, sponsored or endorsed by Amazon Web Services.</p>
   </div>
+</section>
+
+<section class="wrap reveal" id="computers">
+  <div class="section-head">
+    <p class="eyebrow">More than one computer</p>
+    <h2>Two computers.<br><span class="blue">One stack.</span></h2>
+    <p>Set Vramless up on one computer, then use it from another. Both read the stack's Terraform state from the same S3 bucket in your AWS account, so the second computer finds the stack instead of creating a second one.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card"><div class="kicker">On the first computer</div><h3>Set it up once.</h3><p><code>vramless up</code> creates the stack and stores its state in a private, versioned S3 bucket in your account.</p></div>
+    <div class="card"><div class="kicker">On the second computer</div><h3>Sign in and run up.</h3><p>Same AWS account, same region. Run <code>vramless init</code>, then <code>vramless up</code>: it finds the existing stack and starts the gateway here.</p></div>
+    <div class="card"><div class="kicker">From either computer</div><h3>Stop or remove it.</h3><p><code>vramless down</code> turns the GPU off for both. <code>vramless down --remove</code> deletes the stack from either one. No state file to copy.</p></div>
+  </div>
+  <div class="callout"><strong>Same account, same region.</strong> The state bucket is per account and region. The stack, API key and model weights are shared; each computer keeps its own gateway, opencode config and local usage history.</div>
+  <p class="source">If both computers change the stack at once, the state lock makes one wait or stop. Read the <a href="https://github.com/momoElbn/vramless/blob/main/docs/multiple-computers.md">two-computer guide</a> for moving a stack from an older version and other details.</p>
 </section>
 
 <section class="wrap reveal">
