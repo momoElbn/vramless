@@ -1161,7 +1161,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Unit tests, against the fake AWS, for the state bucket (made, finished, left alone), the stack's objects, the move of an old state and each way it is refused, and the pull. `internal/awsx`, `internal/stackstate`, `internal/tf`.
 - [x] Command tests with two computers on one fake account: the second `up` makes nothing new, `down --remove` from the second deletes what the first made and the first then reads it as gone, `status` shows it, an old state moves on `up` and on `down --remove`, `--purge` deletes the state bucket with the last stack and not before, a dry run changes nothing, and the bucket is made after the question.
 - [x] `terraform fmt` and `validate` pass with the backend block, and Terraform 1.17.3's `init` takes the flags the CLI passes (`use_lockfile` and the rest) and rejects an unknown one.
-- [ ] `make lint test` green and CI green.
+- [x] `make lint test` green and CI green (the pull request's CI, 2026-12-19: lint, terraform, test with `-race`, test-windows, release dry run).
 
 **🟠 Live checks**
 - [ ] On the computer that set up a stack with an older version (the MacBook): update, then `vramless up`. It says the state moved to S3, `aws s3 ls s3://vramless-<account>-<region>-state/<stack>/` lists the state and the variables, and the old file is renamed.
