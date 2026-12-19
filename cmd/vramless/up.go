@@ -1329,9 +1329,18 @@ func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 	if err := src.Wake(ctx); err != nil {
 		return err
 	}
-	u.Donef(say("Instance starting · %s answers until the model is ready",
-		"The instance is starting; %s through %s answers until the model is ready (`vramless status` follows it)."), d.frontier.Name, d.via)
+	u.Donef("%s", instanceStarting(u.Pretty(), d.frontier.Name, d.via))
 	return nil
+}
+
+// instanceStarting is the line that says the instance is starting and which
+// frontier model answers meanwhile. The compact view names the model; the plain
+// one also says through what.
+func instanceStarting(pretty bool, model, via string) string {
+	if pretty {
+		return fmt.Sprintf("Instance starting · %s answers until the model is ready", model)
+	}
+	return fmt.Sprintf("The instance is starting; %s through %s answers until the model is ready (`vramless status` follows it).", model, via)
 }
 
 // wakeAndWait sets the group to 1 and follows the boot until the model
