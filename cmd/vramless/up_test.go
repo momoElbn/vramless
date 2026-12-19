@@ -766,3 +766,18 @@ func TestUpDryRunOnWindowsNamesTheTask(t *testing.T) {
 	out := h.mustUp("--dry-run", "--model", "dev-tiny")
 	contains(t, out, `install and start the gateway (the Scheduled Task Vramless\gateway-dev)`)
 }
+
+// The line has the same number of values in both views: a compact one with a
+// second value left over printed "%!(EXTRA string=Bedrock)" on a terminal.
+func TestInstanceStartingHasNoFormatErrors(t *testing.T) {
+	for _, pretty := range []bool{true, false} {
+		got := instanceStarting(pretty, "Amazon Ergo 1.0", "Bedrock")
+		if strings.Contains(got, "%!") || strings.Contains(got, "%s") {
+			t.Errorf("pretty=%v: %q", pretty, got)
+		}
+		if !strings.Contains(got, "Amazon Ergo 1.0 answers until the model is ready") &&
+			!strings.Contains(got, "Amazon Ergo 1.0 through Bedrock answers until the model is ready") {
+			t.Errorf("pretty=%v: %q lacks the model", pretty, got)
+		}
+	}
+}
