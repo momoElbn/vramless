@@ -21,6 +21,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
+	"github.com/momoElbn/vramless/internal/stackstate"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 )
@@ -190,8 +191,20 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 		}
 	}
 
+	// Before the state is looked for: it is in this region's bucket.
 	if err := checkSameTarget(deployment{stackRef: r}, account); err != nil {
 		return err
+	}
+	// The state is in the account's state bucket. One from before Phase 11D is
+	// moved there first: down is how it goes away.
+	store, err := stackstate.Prepare(ctx, clients.S3, stackstate.Options{
+		Account: account, Region: r.stack.Region, Stack: r.name, Dir: r.dir, Version: releaseVersion(),
+	})
+	if err != nil {
+		return err
+	}
+	if store != nil && store.Moved {
+		u.Notef("The Terraform state of stack %s moved from this computer to s3://%s.", r.name, store.Bucket.Name)
 	}
 	_, hasState, err := tf.Deployed(r.dir)
 	if err != nil {
@@ -199,12 +212,13 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	}
 	destroyed := false
 	switch {
-	case hasState:
-		if destroyed, err = destroy(ctx, u, env, r, bucket, purge); err != nil {
+	case hasState && store != nil:
+		if destroyed, err = destroy(ctx, u, env, r, store, bucket, purge); err != nil {
 			return fmt.Errorf("%w (Terraform's output is in %s; run the command again)", err, tf.LogPath(r.dir))
 		}
 	case deployed:
-		return fmt.Errorf("stack %q exists in AWS, but its Terraform state isn't on this machine: run this on the one that ran `vramless up`", r.name)
+		return fmt.Errorf("stack %q exists in AWS, but there is no Terraform state for it in S3: an older Vramless set it up and kept the state on that computer. "+
+			"Run `vramless down --remove` there, which moves the state to S3 first, or `vramless up` there to use it from here too", r.name)
 	}
 	if err := awsx.DeleteParameter(ctx, clients.SSM, awsx.APIKeyParam(r.name)); err != nil {
 		return err
@@ -257,6 +271,16 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 	} else if !destroyed {
 		u.Notef("Nothing to delete: stack %s isn't set up in %s.", r.name, r.stack.Region)
 	}
+	// The state bucket goes with the last stack's state.
+	if purge && store != nil {
+		deleted, err := store.DeleteBucketIfUnused(ctx)
+		if err != nil {
+			return err
+		}
+		if deleted {
+			u.Notef("The state bucket %s is deleted: no stack has a state in it.", store.Bucket.Name)
+		}
+	}
 	if exists {
 		u.Linef("")
 		u.Notef("%s", sayer(u)("The weights bucket stays; S3 bills its storage · `vramless down --purge` deletes it",
@@ -268,9 +292,10 @@ func remove(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, 
 // destroy deletes what the stack's Terraform state holds, and says whether
 // there was anything. An empty state is removed, so that the stack reads as
 // not set up.
-func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket awsx.Bucket, purge bool) (bool, error) {
+func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, store *stackstate.Store, bucket awsx.Bucket, purge bool) (bool, error) {
 	say := sayer(u)
-	runner, err := env.terraform(ctx, r.home, r.name, u.Details())
+	remote := store.Remote()
+	runner, err := env.terraform(ctx, r.home, r.name, &remote, u.Details())
 	if err != nil {
 		return false, err
 	}
@@ -279,7 +304,7 @@ func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket aws
 		return false, err
 	}
 	if len(resources) == 0 {
-		return false, tf.RemoveState(r.dir)
+		return false, store.Remove(ctx)
 	}
 	var bucketResources []string
 	for _, a := range resources {
@@ -316,5 +341,5 @@ func destroy(ctx context.Context, u *ui.UI, env cloudEnv, r stackRef, bucket aws
 		return false, err
 	}
 	step.Done(say("AWS setup deleted", ""))
-	return true, tf.RemoveState(r.dir)
+	return true, store.Remove(ctx)
 }

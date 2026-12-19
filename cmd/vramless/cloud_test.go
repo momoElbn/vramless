@@ -45,7 +45,7 @@ const (
 func offlineEnv() cloudEnv {
 	env := realCloudEnv()
 	env.aws = func(context.Context, string) (*awsx.Clients, error) { return nil, errors.New("no AWS in this test") }
-	env.terraform = func(context.Context, string, string, io.Writer) (tf.Runner, error) {
+	env.terraform = func(context.Context, string, string, *tf.Remote, io.Writer) (tf.Runner, error) {
 		return nil, errors.New("no Terraform in this test")
 	}
 	return env
@@ -78,8 +78,9 @@ type harness struct {
 	serviceCmds []string
 	launches    []launch
 	ip          string
-	agentSeen   []string // Authorization headers of /v1 requests
-	planned     tf.Vars  // the last plan's variables
+	agentSeen   []string     // Authorization headers of /v1 requests
+	planned     tf.Vars      // the last plan's variables
+	remotes     []*tf.Remote // where each workspace kept its state; nil: in the directory
 }
 
 type launch struct {
@@ -89,16 +90,36 @@ type launch struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, home: isolate(t), cloud: awsfake.New(testRegion), agentState: agent.Ready, ip: testIP, load: cpuOnlyCatalog(t)}
+	return newHarnessOn(t, nil)
+}
+
+// newComputer is a second computer signed in to the same AWS account as first:
+// its own home, config, gateway service and Terraform directory, the same
+// cloud, the same agent.
+func newComputer(t *testing.T, first *harness) *harness {
+	t.Helper()
+	return newHarnessOn(t, first)
+}
+
+func newHarnessOn(t *testing.T, first *harness) *harness {
+	t.Helper()
+	h := &harness{t: t, agentState: agent.Ready, ip: testIP, load: cpuOnlyCatalog(t)}
+	if first == nil {
+		h.home, h.cloud = isolate(t), awsfake.New(testRegion)
+	} else {
+		h.home, h.cloud, h.agent = t.TempDir(), first.cloud, first.agent
+	}
 	t.Setenv(envAPIKey, "") // `up` takes it from SSM
 	for _, k := range []string{"XDG_CONFIG_HOME", "AWS_PROFILE", envOpencodeConfig, envAgentBinary} {
 		t.Setenv(k, "")
 	}
 
-	h.agent = httptest.NewUnstartedServer(http.HandlerFunc(h.serveAgent))
-	h.agent.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
-	h.agent.StartTLS()
-	t.Cleanup(h.agent.Close)
+	if h.agent == nil {
+		h.agent = httptest.NewUnstartedServer(http.HandlerFunc(h.serveAgent))
+		h.agent.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+		h.agent.StartTLS()
+		t.Cleanup(h.agent.Close)
+	}
 	_, port, err := net.SplitHostPort(h.agent.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -126,13 +147,16 @@ func newHarness(t *testing.T) *harness {
 		executable: func() (string, error) { return "/opt/vramless/vramless", nil },
 		environ:    func() []string { return []string{"TERM=xterm", envAPIKey + "=stale"} },
 		aws:        func(context.Context, string) (*awsx.Clients, error) { return h.cloud.Clients(), nil },
-		terraform: func(_ context.Context, home, stack string, _ io.Writer) (tf.Runner, error) {
+		terraform: func(_ context.Context, home, stack string, remote *tf.Remote, _ io.Writer) (tf.Runner, error) {
 			h.count(&h.terraform)
+			h.mu.Lock()
+			h.remotes = append(h.remotes, remote)
+			h.mu.Unlock()
 			dir := tf.StackDir(home, stack)
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return nil, err
 			}
-			return &fakeTF{h: h, stack: stack, dir: dir}, nil
+			return &fakeTF{h: h, stack: stack, dir: dir, remote: remote}, nil
 		},
 		serviceRun: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			h.mu.Lock()
@@ -161,11 +185,13 @@ func newHarness(t *testing.T) *harness {
 			step: 2 * time.Millisecond, boot: 20 * time.Second, mirror: 20 * time.Second, gateway: 5 * time.Second,
 		},
 	}
-	sum := sha256.Sum256(h.agent.Certificate().Raw)
-	h.cloud.Update(func() {
-		// What the agent publishes once it runs.
-		h.cloud.Params[awsx.CertParam("dev")] = hex.EncodeToString(sum[:])
-	})
+	if first == nil {
+		sum := sha256.Sum256(h.agent.Certificate().Raw)
+		h.cloud.Update(func() {
+			// What the agent publishes once it runs.
+			h.cloud.Params[awsx.CertParam("dev")] = hex.EncodeToString(sum[:])
+		})
+	}
 	return h
 }
 
@@ -289,30 +315,85 @@ func writeELF(t *testing.T, path string) {
 }
 
 // fakeTF stands for Terraform on one stack: applying creates the stack in the
-// fake cloud, and the state file lists its resources.
+// fake cloud, and the state lists its resources. The state is an object in the
+// state bucket, as with the real one, or a file in the stack's directory when
+// there is no remote.
 type fakeTF struct {
-	h     *harness
-	stack string
-	dir   string
-	next  tf.Vars
+	h      *harness
+	stack  string
+	dir    string
+	remote *tf.Remote
+	next   tf.Vars
+}
+
+// fakeState is a Terraform state of the given resource addresses, in the shape
+// Terraform writes: the fake keeps it and stackstate reads it.
+func fakeState(addresses ...string) []byte {
+	type resource struct {
+		Mode    string `json:"mode"`
+		Type    string `json:"type"`
+		Name    string `json:"name"`
+		Address string `json:"address"`
+	}
+	state := struct {
+		Version   int        `json:"version"`
+		Resources []resource `json:"resources"`
+	}{Version: 4, Resources: []resource{}}
+	for _, a := range addresses {
+		typ, name, _ := strings.Cut(a, ".")
+		name, _, _ = strings.Cut(name, "[")
+		state.Resources = append(state.Resources, resource{Mode: "managed", Type: typ, Name: name, Address: a})
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+// read is the state: the object in the fake state bucket, or the file in the
+// directory when there is no remote.
+func (f *fakeTF) read() []byte {
+	if f.remote == nil {
+		data, _ := os.ReadFile(filepath.Join(f.dir, "terraform.tfstate"))
+		return data
+	}
+	var data []byte
+	f.h.cloud.Update(func() { data = f.h.cloud.Buckets[f.remote.Bucket][f.remote.Key].Data })
+	return data
 }
 
 func (f *fakeTF) state() []string {
+	data := f.read()
+	if len(data) == 0 {
+		return nil
+	}
+	var st struct {
+		Resources []struct {
+			Address string `json:"address"`
+		} `json:"resources"`
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		f.h.t.Error(err)
+	}
 	var out []string
-	if data, err := os.ReadFile(filepath.Join(f.dir, "terraform.tfstate")); err == nil {
-		if err := json.Unmarshal(data, &out); err != nil {
-			f.h.t.Error(err)
-		}
+	for _, r := range st.Resources {
+		out = append(out, r.Address)
 	}
 	return out
 }
 
 func (f *fakeTF) setState(resources []string) error {
-	data, err := json.Marshal(resources)
-	if err != nil {
-		return err
+	data := fakeState(resources...)
+	if f.remote == nil {
+		return os.WriteFile(filepath.Join(f.dir, "terraform.tfstate"), data, 0o600)
 	}
-	return os.WriteFile(filepath.Join(f.dir, "terraform.tfstate"), data, 0o600)
+	f.h.cloud.Update(func() {
+		if b, ok := f.h.cloud.Buckets[f.remote.Bucket]; ok {
+			b[f.remote.Key] = awsfake.Object{Data: data}
+		}
+	})
+	return nil
 }
 
 func (f *fakeTF) Plan(_ context.Context, v tf.Vars) (tf.Plan, error) {
@@ -338,7 +419,7 @@ func (f *fakeTF) Plan(_ context.Context, v tf.Vars) (tf.Plan, error) {
 	return p, nil
 }
 
-func (f *fakeTF) Apply(context.Context) error {
+func (f *fakeTF) Apply(ctx context.Context) error {
 	f.h.count(&f.h.applies)
 	v := f.next
 	data, err := json.Marshal(v)
@@ -347,6 +428,11 @@ func (f *fakeTF) Apply(context.Context) error {
 	}
 	if err := os.WriteFile(filepath.Join(f.dir, "stack.tfvars.json"), data, 0o600); err != nil {
 		return err
+	}
+	if f.remote != nil {
+		if err := f.remote.SaveVars(ctx, data); err != nil {
+			return err
+		}
 	}
 	resources := []string{"aws_autoscaling_group.gpu", "aws_security_group.gpu"}
 	cloud := f.h.cloud

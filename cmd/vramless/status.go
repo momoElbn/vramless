@@ -19,6 +19,7 @@ import (
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
+	"github.com/momoElbn/vramless/internal/stackstate"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/wake"
@@ -81,28 +82,22 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		fmt.Fprintf(out, "%-9s %s\n", label+":", fmt.Sprintf(format, args...))
 	}
 
-	deployed, hasState, err := tf.Deployed(r.dir)
-	if err != nil {
-		return err
-	}
-	if r.stack.NoGPU() {
-		// no GPU model to find or compare with what is deployed
-	} else if m, err := findModel(load, r.stack.Model); err != nil {
-		found.add(err.Error(), "vramless up --model <model>")
-	} else if hasState && deployed.ModelRepo != "" && (deployed.ModelRepo != m.HFRepo || deployed.ModelRevision != m.Revision) {
-		found.add(fmt.Sprintf("the deployed stack serves %s, not the config's %s", deployed.ServedName, m.ID), "vramless up")
-	}
-
 	services := env.services(r.home)
 	gatewayUp := services.Installed(r.name) && services.Running(ctx, r.name)
 
 	clients, err := env.aws(ctx, r.stack.Region)
 	if err == nil {
 		// The same check as in init and up, with the same fix.
-		_, cred := awsx.Credentials(ctx, clients, false)
+		account, cred := awsx.Credentials(ctx, clients, false)
 		if cred.Failed() {
 			err = fmt.Errorf("%s: %s", cred.Name, cred.Problem)
 			found.add(err.Error(), cred.Fix)
+		} else if !r.stack.NoGPU() {
+			// What the stack was last applied with is in S3: a stack another
+			// computer set up shows here, and one it removed doesn't.
+			if _, perr := stackstate.Pull(ctx, clients.S3, stackstate.Options{Account: account, Region: r.stack.Region, Stack: r.name, Dir: r.dir}); perr != nil {
+				found.add(fmt.Sprintf("the stack's state in S3 could not be read: %v", perr), "check your AWS permissions for S3")
+			}
 		}
 	} else {
 		found.add(err.Error(), "check your AWS configuration, then `aws sso login` (or `aws configure`)")
@@ -112,6 +107,18 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 			row("GPU", "unknown")
 		}
 		clients = nil
+	}
+
+	deployed, hasState, derr := tf.Deployed(r.dir)
+	if derr != nil {
+		return derr
+	}
+	if r.stack.NoGPU() {
+		// no GPU model to find or compare with what is deployed
+	} else if m, err := findModel(load, r.stack.Model); err != nil {
+		found.add(err.Error(), "vramless up --model <model>")
+	} else if hasState && deployed.ModelRepo != "" && (deployed.ModelRepo != m.HFRepo || deployed.ModelRevision != m.Revision) {
+		found.add(fmt.Sprintf("the deployed stack serves %s, not the config's %s", deployed.ServedName, m.ID), "vramless up")
 	}
 
 	// A stack with no GPU has nothing in AWS to ask about: it is "deployed"
