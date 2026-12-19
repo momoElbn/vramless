@@ -356,7 +356,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 ### AWS names and tags
 
-- Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`.
+- Resource names: `vramless-<stack>-<resource>`. Bucket: `vramless-<account-id>-<region>-models`. From Phase 11D, the state bucket is `vramless-<account-id>-<region>-state`, made by the CLI (not Terraform), shared by the account's stacks in that region; a stack's objects are under `<stack>/`: `terraform.tfstate`, `terraform.tfstate.tflock` and `stack.tfvars.json`.
 - SSM parameters: `/vramless/<stack>/api-key` (SecureString), from Phase 10A `/vramless/<stack>/openrouter-key` and `/vramless/<stack>/api/<name>/key` (SecureString, made by the CLI with the stack's tags, like `api-key`), `/vramless/<stack>/cert-sha256` (the agent's certificate: SHA-256 of its DER encoding in lowercase hex; `--backend-cert-sha256` also accepts upper case and colons).
 - Tags on every resource: `vramless:stack`, `vramless:version`, `vramless:managed=true`. IAM policies are conditioned on `aws:ResourceTag/vramless:stack` where the service supports it (Auto Scaling, SSM, EC2); S3 objects and log streams are scoped by ARN.
 - Per stack, `vramless-<stack>-gpu` names the security group, launch template, Auto Scaling group, instance role and profile, and log group.
@@ -364,7 +364,7 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 
 ### Terraform module (`deploy/terraform/solo`)
 
-A root module: the CLI applies it with its own state, one per stack. It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
+A root module: the CLI applies it with its own state, one per stack, in the account's state bucket (an empty `backend "s3" {}` that the CLI fills in at init; without a bucket it takes the block out and keeps the state in the stack's directory). It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
 
 - **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `engine_image` (pinned by digest), `engine_args`.
 - **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm`, `llamacpp` or `strata`, default `vllm`); `model_files` (the catalog's `files`, default none: every file); `spot_allocation_strategy` (the profile's `spot_allocation`; empty, the default, lets the module choose as below); `engine_links` (the catalog's `links`, default none), written to `/etc/vramless/engine.links`.
@@ -388,7 +388,7 @@ User data installs Docker if the AMI lacks it, downloads the agent to `/usr/loca
 ### On the user's machine (from Phase 8)
 
 - `~/.vramless/bin/terraform`: the pinned Terraform, installed by the CLI.
-- `~/.vramless/stacks/<stack>/`: the embedded module and its state, `stack.tfvars.json` (the variables last applied), `account` (whose state it is: `up` and `down` refuse another account or region), `terraform.log` and `gateway.log`.
+- `~/.vramless/stacks/<stack>/`: the embedded module, `stack.tfvars.json` (the variables last applied) and `account` (whose state it is: `up` and `down` refuse another account or region), both a cache of what is in the state bucket from Phase 11D (the state itself is in S3; before it, a `terraform.tfstate` here), `terraform.log` and `gateway.log`.
 - The gateway service runs `vramless serve`: `~/Library/LaunchAgents/com.vramless.gateway.<stack>.plist` on macOS, `~/.config/systemd/user/vramless-gateway-<stack>.service` on Linux; on Windows a Scheduled Task, `Vramless\gateway-<stack>`, defined by `~\.vramless\stacks\<stack>\gateway-task.xml` (Phase 11C). Its file sets `VRAMLESS_STACK` and, when the shell has them, `VRAMLESS_REGION`, `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CA_BUNDLE`, `PATH`, `HTTPS_PROXY` and `NO_PROXY`. Never a key: so `up` refuses AWS credentials that exist only in the shell's variables. `down` removes the service.
 - On Windows the task runs `vramless serve --env-file <stack dir>\gateway.env --log-file <stack dir>\gateway.log`, because a task has neither an environment block nor a redirection: `gateway.env` holds the same variables (`KEY=VALUE` lines, never a key) and the log file gets what the other systems send to stderr. Both flags are hidden from `--help` and only `up` sets them; `serve` closes its console window when it has a log file. The task logs on with the person's own interactive token (`LogonType InteractiveToken`, `RunLevel LeastPrivilege`): a task that runs without a logon needs an administrator, and this needs none. It starts at the person's logon and restarts a minute after it fails. `down` ends and deletes it, and removes both files.
 - Private files (the config, the usage database, the stack's directory, the service files, the log) are readable by their owner only: mode 0700 and 0600 on macOS and Linux, and on Windows a protected access list holding the current user alone, set on `~\.vramless` and inherited by what is created in it (`internal/private`).
@@ -657,7 +657,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 **Goal:** `vramless up` creates the stack, wakes it and opens opencode on `dev-tiny` in AWS; `vramless down`, or idleness, takes it back to zero.
 
 **Changes**
-- `internal/tf`: install pinned Terraform with hc-install into `~/.vramless/bin` if it's missing; run it through terraform-exec; keep state in `~/.vramless/stacks/<stack>/`.
+- `internal/tf`: install pinned Terraform with hc-install into `~/.vramless/bin` if it's missing; run it through terraform-exec; keep state in `~/.vramless/stacks/<stack>/` (from Phase 11D, in the account's state bucket).
 - `internal/awsx`:
   - preflight (credentials, region, quota, offerings);
   - API key → SSM SecureString;
@@ -1128,6 +1128,53 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
+### Phase 11D — One stack on every computer: the Terraform state in S3
+
+**Goal:** a person with more than one computer (a MacBook and a Windows desktop, say) signed in to the same AWS account runs `vramless up`, `down` and `status` for the same stack from any of them, with nothing to copy between them.
+
+**Why:** the Terraform state of a GPU stack was a file in `~/.vramless/stacks/<stack>/`, so only the computer that ran `up` could update or delete the stack. On a second computer, `up` for the same stack name tried to create it again, built a second network, and failed on the IAM role, log group and parameters that exist (found when a second computer was used, 2026-12-19; v0.2.3 made `up` refuse it). A frontier-only stack (`gpu: off`, D25) has no Terraform, so it already works from any computer.
+
+**How it works (D27)**
+- The state is an object in a **state bucket** of the account and region, `vramless-<account-id>-<region>-state`, which the CLI makes with the SDK, not Terraform: Terraform needs it before it can run, and it has to outlive the stacks it describes. The module has an empty `backend "s3" {}`; the CLI fills it in at `terraform init` (`-reconfigure`, `bucket`, `key=<stack>/terraform.tfstate`, `region`, `encrypt`, `use_lockfile`). The S3 backend locks the state with an object next to it (`use_lockfile`), so there is no DynamoDB table.
+- Next to the state, the CLI keeps `<stack>/stack.tfvars.json`: the variables last applied, which Terraform's state doesn't hold and which `down` and `status` need. `up` writes it before each apply, so that a stack that is half applied can be deleted from any computer.
+- A computer's stack directory keeps `stack.tfvars.json` and `account` as a cache. `up`, `down --remove` and `status` bring the cache up to date from S3 first; S3 wins. A stack that S3 doesn't know, with no old state file here, was removed from another computer, and this one forgets it.
+- A first `up` in an account and region plans from nothing, asks the usual question, and makes the state bucket only after the answer is yes. `up --dry-run` makes nothing, and plans without the state lock (the lock is an object written to the bucket).
+- **A state from before this phase** (`terraform.tfstate` in the stack's directory) moves to S3 on the next `up` or `down --remove`, which says so. The variables go first, the state is read back from S3, and only then is the old file renamed `terraform.tfstate.moved-to-s3`. It is not moved when S3 already has a state for the stack (the two are never merged: the error names both), and `up` does not move one that lacks the instance group while the group is in AWS: that is the leftover of a failed attempt, not the stack's state. `down --remove` moves it anyway, because destroying it is how it goes away.
+- A stack set up by an older Vramless on a computer that hasn't moved its state yet has no state in S3: `up` and `down --remove` on another computer refuse, and say to run `up` on the first one with this version.
+- The bucket is versioned (a state can be put back), encrypted, closed to the public and to plain HTTP, and tagged (`vramless:stack=shared`, `vramless:version`, `vramless:managed=true`, so `make cloud-leaks` lists it). `down --remove` deletes the stack's objects and keeps the bucket. `down --remove --purge` also deletes the bucket, with its earlier versions, when no stack has a state in it.
+- The region comes from each computer's config, as before: every computer has to use the same one. A stack remembered in another region is refused, as before.
+
+**Changes**
+- `internal/awsx`: `StateBucketName`, `EnsureStateBucket` (made once and finished if a run stopped halfway: the tags are set last and mark it done), the objects of a stack (`StateKey`, `VarsKey`, `StackKeys`), and the S3 calls it needs, with the fake.
+- `internal/tf`: `Remote`, passed to `Open`; the module's S3 backend is taken out when there is none; `Apply` hands the variables to `Remote.SaveVars` before it applies; a lock timeout on plan, apply, destroy and state rm; `Deployed` reads a stack as set up from its recorded variables or an old state file.
+- `internal/stackstate` (new): `Prepare`, `Pull`, `Store.Remote`, `Store.Remove`, `Store.DeleteBucketIfUnused`, and the move of an old state with its guards.
+- `up`, `down` and `status` use it; `up`'s check of the instance group against the state (v0.2.3) now says what an old state on another computer means.
+- `docs/multiple-computers.md`, and PLAN.md and VRAMLESS.md (D27).
+
+**Not in this phase**
+- The usage database (`vramless cost`, the session report) stays on each computer: a person's report covers the sessions of the computer it is run on.
+- Each computer's `config.yaml`, gateway service and opencode config are its own. A second computer that runs `vramless init` and `up` with a different model or limits than the first sees the usual plan and question, and changes the stack for both.
+
+**Done when**
+- [x] Unit tests, against the fake AWS, for the state bucket (made, finished, left alone), the stack's objects, the move of an old state and each way it is refused, and the pull. `internal/awsx`, `internal/stackstate`, `internal/tf`.
+- [x] Command tests with two computers on one fake account: the second `up` makes nothing new, `down --remove` from the second deletes what the first made and the first then reads it as gone, `status` shows it, an old state moves on `up` and on `down --remove`, `--purge` deletes the state bucket with the last stack and not before, a dry run changes nothing, and the bucket is made after the question.
+- [x] `terraform fmt` and `validate` pass with the backend block, and Terraform 1.17.3's `init` takes the flags the CLI passes (`use_lockfile` and the rest) and rejects an unknown one.
+- [ ] `make lint test` green and CI green.
+
+**🟠 Live checks**
+- [ ] On the computer that set up a stack with an older version (the MacBook): update, then `vramless up`. It says the state moved to S3, `aws s3 ls s3://vramless-<account>-<region>-state/<stack>/` lists the state and the variables, and the old file is renamed.
+- [ ] On a second computer (the Windows PC), signed in to the same account: `vramless init`, then `vramless up` makes nothing new (no second network, no error), `vramless status` shows the stack, a request goes through, and `vramless down` there turns the GPU off for both.
+- [ ] `vramless down --remove` from the second computer deletes the stack, and `vramless up` on the first sets it up again from nothing.
+- [ ] Two `up`s at the same time: the second waits for the lock or stops with Terraform's lock message, and neither damages the state.
+- [ ] `vramless down --remove --purge` ends with `make cloud-leaks` showing nothing, the state bucket included.
+- [ ] On a computer with no stack in the account and region, `vramless up` makes the state bucket only after the question, and `aws s3api get-bucket-versioning`, `get-bucket-encryption`, `get-public-access-block` and `get-bucket-policy` on it show the settings (AWS accepted the policy next to the public-access block).
+
+**Needs:** two computers signed in to one AWS account, and one stack set up by an older version.
+
+**Cost cap:** $5.
+
+---
+
 ### Phase 12 — Team mode on one shared GPU (Auto Scaling group, no Kubernetes)
 
 **Goal:** a team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level. A group too big for one GPU is Scale mode (Phase 13A).
@@ -1142,7 +1189,6 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Changes**
 - `deploy/terraform/solo` gains a `team = true` variable that adds:
   - a DynamoDB table (on-demand) with keys (SHA-256 hashes), per-key daily token counters, and usage rows with a TTL;
-  - an S3 backend bucket with a lock for shared Terraform state;
   - an IAM role `vramless-<stack>-member` that only allows: SetDesiredCapacity and Describe on this ASG; Authorize/RevokeSecurityGroupIngress on this SG, for rules whose description matches the caller; GetParameter on the cert parameter; Query on the member's own usage rows; and, when the fallback or hybrid mode is on, InvokeModel and its streaming form on the frontier model's profile and the models it routes to (provider Bedrock), or GetParameter on the stack's OpenRouter key (provider OpenRouter: the team shares the account and its cap);
   - an optional `team_cidr` (office or VPN range) instead of per-member /32 rules.
 - `internal/agent`:
