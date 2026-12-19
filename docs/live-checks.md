@@ -289,3 +289,20 @@ Findings, and what happened to them:
 - **`up` throws away an instance that is already warming.** After a request had woken the group, `up` set the desired capacity to 0 and back to 1, so the boot started again (issue #22).
 - **Nothing noticed that an instance had been reclaimed or that an engine was crash-looping** in the budget-tier attempt the same morning (issue #22).
 - `cost` and `status` print plain text; their layout is part of the UI work in issue #23.
+
+## Phase 11D: the Terraform state in S3, on two computers (2026-12-19)
+
+Run by the person on the MacBook (macOS, Homebrew) and the Windows PC (Scoop), both signed in to one account, stack `dev` (`qwen4-35b-budget`) in ca-central-1. First with a build of the branch (`phase11d-test`), then with the released v0.3.0. What each run showed is copied from the terminal; what was not run is said so.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. The MacBook, which set the stack up with an older version, updates and runs `up` | pass, in part | `~/.vramless/stacks/dev/` holds `terraform.tfstate.moved-to-s3` and no `terraform.tfstate`. With v0.3.0 `status` shows `dev · qwen4-35b-budget` and `up` asks nothing and builds nothing. Not captured: the line that says the state moved, and the `aws s3 ls` listing of `dev/`. |
+| 2. The Windows PC, same account: `status`, `up`, `down` | pass, in part | The PC had no record of the stack, and `status` showed it with its model; its `stack.tfvars.json` held `served_name` `vramless/qwen4-35b-budget`. With v0.3.0 from Scoop, `up --budget` printed "AWS setup ready 18s" with no setup question, opencode opened, `down` turned the instance off. `aws ec2 describe-vpcs` with the stack's tag listed one VPC afterwards. Not captured: a request through the gateway. |
+| 3. `down --remove` from the PC, then `up` on the Mac sets it up again | not run | The PC's `down --remove` ran once, in the clean-up of an old failed attempt (it moved that attempt's state to S3 and destroyed it). The Mac was not then set up again from nothing. |
+| 4. Two `up`s at the same time | not run | The command line for it failed in PowerShell (an array that was passed on as single letters, not a vramless fault). |
+| 5. `down --remove --purge` and `make cloud-leaks` | not run | |
+| 6. A computer with no stack: the bucket is made only after the question; its four settings | not run | The bucket was made by the first run on this account, with no error from AWS, so AWS accepted the bucket policy next to the public-access block. The settings themselves were not read back. |
+
+Findings:
+- The "Instance starting" line printed `%!(EXTRA string=Bedrock)` on a terminal, on both computers. It dates from Phase 10; the fix is in pull request #39.
+- The fallback and the plan agent are per computer: the PC showed Ergo 1.0 and the Mac Kimi K3.1 for the same stack, as `docs/multiple-computers.md` says for the config.
