@@ -4,6 +4,12 @@
 terraform {
   required_version = ">= 1.15.0"
 
+  # Partial config: the CLI fills it in at init, with the account's state bucket
+  # and the stack's key (PLAN.md, Phase 11D), so that every computer sees the
+  # same stack. Without a bucket the CLI takes this line out and keeps the state
+  # in the stack's directory.
+  backend "s3" {}
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
