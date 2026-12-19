@@ -115,32 +115,48 @@ func TestQuotaSaysWhenARequestIsStillOpen(t *testing.T) {
 	}
 }
 
-// A quota that fits one instance but not two passes with a warning: a wake
-// soon after the GPU stopped has to wait for the old instance to go.
+// A quota that fits one instance of even the smallest type but not two passes
+// with a warning: a wake soon after the GPU stopped has to wait for the old
+// instance to go, whichever type Spot picks.
 func TestQuotaWarnsWithoutRoomForAReplacement(t *testing.T) {
 	cloud := awsfake.New(region)
 	cloud.Offered = append(cloud.Offered, "g7e.4xlarge")
-	cloud.Quotas["L-3819A6DF"] = 16
+	cloud.Quotas["L-3819A6DF"] = 8
 	req := awsx.Requirements{InstanceTypes: []string{"g7e.2xlarge", "g7e.4xlarge"}, GPU: true}
 	_, checks := awsx.Preflight(context.Background(), cloud.Clients(), req)
 	c := find(t, checks, "G and VT")
-	if c.Failed() || !c.Warning || !strings.Contains(c.Problem, "32 vCPUs avoid the wait") || !strings.Contains(c.Fix, "request 32 vCPUs") {
-		t.Fatalf("check = %+v, want a warning asking for 32 vCPUs", c)
+	if c.Failed() || !c.Warning || !strings.Contains(c.Problem, "16 vCPUs avoid the wait") || !strings.Contains(c.Fix, "request 16 vCPUs") {
+		t.Fatalf("check = %+v, want a warning asking for 16 vCPUs", c)
 	}
 
 	created := time.Date(2026, 12, 15, 22, 11, 0, 0, time.UTC)
 	cloud.QuotaRequests = map[string][]quotatypes.RequestedServiceQuotaChange{"L-3819A6DF": {
-		{Status: quotatypes.RequestStatusPending, DesiredValue: aws.Float64(32), Created: &created},
+		{Status: quotatypes.RequestStatusPending, DesiredValue: aws.Float64(16), Created: &created},
 	}}
 	_, checks = awsx.Preflight(context.Background(), cloud.Clients(), req)
-	if c := find(t, checks, "G and VT"); !c.Pending || !strings.Contains(c.Problem, "your request for 32 vCPUs is still open") || strings.Contains(c.Fix, "request 32") {
+	if c := find(t, checks, "G and VT"); !c.Pending || !strings.Contains(c.Problem, "your request for 16 vCPUs is still open") || strings.Contains(c.Fix, "request 16") {
 		t.Errorf("check = %+v, want the open request named and no new one asked for", c)
 	}
 
-	cloud.Quotas["L-3819A6DF"] = 32
+	cloud.Quotas["L-3819A6DF"] = 16
 	_, checks = awsx.Preflight(context.Background(), cloud.Clients(), req)
 	if c := find(t, checks, "G and VT"); c.Problem != "" {
-		t.Errorf("check = %+v, want a pass at 32 vCPUs", c)
+		t.Errorf("check = %+v, want a pass at 16 vCPUs", c)
+	}
+}
+
+// The budget profile lists g6.8xlarge (32 vCPUs) with smaller types. A quota
+// of 32 holds two of the others, and Spot rarely picks the largest, so the
+// check doesn't warn: it did, and told people their 32 vCPUs weren't enough.
+func TestQuotaDoesNotWarnForTheBudgetProfileAt32(t *testing.T) {
+	cloud := awsfake.New(region)
+	types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}
+	cloud.Offered = append(cloud.Offered, "gr6.4xlarge", "g6.8xlarge")
+	cloud.VCPUs["gr6.4xlarge"], cloud.VCPUs["g6.8xlarge"] = 16, 32
+	cloud.Quotas["L-3819A6DF"] = 32
+	_, checks := awsx.Preflight(context.Background(), cloud.Clients(), awsx.Requirements{InstanceTypes: types, GPU: true})
+	if c := find(t, checks, "G and VT"); c.Problem != "" || c.Warning || c.Detail != "32 vCPUs, 8 needed" {
+		t.Errorf("check = %+v, want a pass: `32 vCPUs, 8 needed`", c)
 	}
 }
 

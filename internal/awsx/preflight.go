@@ -225,9 +225,12 @@ func offerings(ctx context.Context, c *Clients, types []string) ([]string, Check
 }
 
 // quota checks that the Spot vCPU quota covers the smallest offered type. A
-// quota under twice the largest one only warns: a wake soon after the GPU
-// stopped then can't launch until the old instance is gone, as both count
-// against the quota, and AWS retries the launch at growing intervals.
+// quota under twice the smallest one only warns: a wake soon after the GPU
+// stopped then can't launch until the old instance is gone, whichever type
+// Spot picks, as both count against the quota, and AWS retries the launch at
+// growing intervals. A quota that holds two of the smaller types but not two
+// of the largest one doesn't warn: Spot rarely picks the largest, and the
+// check would tell most people something that isn't so.
 func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	code, name := standardSpotQuota, "Spot vCPU quota (Standard instances)"
 	if gpu {
@@ -249,7 +252,7 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	if err != nil {
 		return unknown(err)
 	}
-	need, largest := int32(0), int32(0)
+	need := int32(0)
 	for _, t := range out.InstanceTypes {
 		if t.VCpuInfo == nil {
 			continue
@@ -258,7 +261,6 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 		if need == 0 || v < need {
 			need = v
 		}
-		largest = max(largest, v)
 	}
 	if need == 0 {
 		return unknown(fmt.Errorf("EC2 gave no vCPU count for %s", strings.Join(types, ", ")))
@@ -285,7 +287,7 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 		return check
 	}
 	check.Detail = fmt.Sprintf("%.0f vCPUs, %d needed", have, need)
-	if room := 2 * largest; have < float64(room) {
+	if room := 2 * need; have < float64(room) {
 		check.Warning = true
 		check.Problem = fmt.Sprintf("it is %.0f vCPUs in %s: enough for one instance, but a wake soon after the GPU stops can't launch until the old instance has terminated, which makes that cold start much longer; %d vCPUs avoid the wait", have, c.Region, room)
 		check.Fix = fmt.Sprintf("request %d vCPUs at %s", room, quotaURL(c.Region, code))
