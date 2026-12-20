@@ -23,8 +23,12 @@ func TestHelperInstallsTheVramlessApp(t *testing.T) {
 	if path != want {
 		t.Fatalf("path = %q, want %q", path, want)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("executable = %v, %v", info, err)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 { // Windows has no permission bits
+		t.Fatalf("mode = %v", info.Mode().Perm())
 	}
 	if _, err := os.Stat(filepath.Join(home, ".vramless", "Vramless.app", "Contents", "Info.plist")); err != nil {
 		t.Fatal(err)
@@ -100,25 +104,31 @@ func TestHelperReinstallReplacesAChangedFileWithANewOne(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old and unsigned"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
+	// A second name for the stale file: if the install writes over the file,
+	// this name sees the new bytes; if it replaces the file, it keeps the old.
+	// (os.SameFile can't tell on Windows: it reads the file's ID from the path
+	// when it is called, not when the file was statted.)
+	stale := path + ".stale"
+	if err := os.Link(path, stale); err != nil {
+		t.Skipf("no hard links here: %v", err)
 	}
 	if _, err := notify.HelperExecutable(); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(path)
-	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != string(good) {
 		t.Fatal("the changed executable was not restored")
 	}
-	if os.SameFile(before, after) {
+	if got, _ := os.ReadFile(stale); string(got) != "old and unsigned" {
 		t.Fatal("the executable was rewritten in place, not replaced")
 	}
-	if after.Mode().Perm() != 0o700 {
-		t.Fatalf("mode = %v", after.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		after, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Mode().Perm() != 0o700 {
+			t.Fatalf("mode = %v", after.Mode().Perm())
+		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".vramless-*")); len(left) != 0 {
 		t.Fatalf("temporary files left behind: %v", left)
