@@ -506,24 +506,24 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
    pre-existing drift animation moves them, and it is already gated. */
 :root[data-theme="light"] body::before {
   background:
-    radial-gradient(62vw 46vh at 82% -10%, rgba(22, 104, 236, 0.10), transparent 70%),
-    radial-gradient(46vw 42vh at 6% 10%, rgba(124, 92, 255, 0.07), transparent 70%),
-    radial-gradient(52vw 44vh at 48% 108%, rgba(0, 160, 190, 0.06), transparent 70%),
-    radial-gradient(38vw 40vh at 102% 66%, rgba(22, 104, 236, 0.05), transparent 70%);
+    radial-gradient(62vw 46vh at 82% -10%, rgba(22, 104, 236, 0.22), transparent 70%),
+    radial-gradient(46vw 42vh at 6% 10%, rgba(124, 92, 255, 0.15), transparent 70%),
+    radial-gradient(52vw 44vh at 48% 108%, rgba(0, 160, 190, 0.12), transparent 70%),
+    radial-gradient(38vw 40vh at 102% 66%, rgba(22, 104, 236, 0.12), transparent 70%);
 }
 :root[data-theme="light"] body::after {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image: radial-gradient(rgba(22, 104, 236, 0.10) 1px, transparent 1.2px);
+  background-image: radial-gradient(rgba(22, 104, 236, 0.20) 1px, transparent 1.2px);
   background-size: 30px 30px;
   -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000, transparent 78%);
   mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000, transparent 78%);
 }
 :root[data-theme="light"]::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.035; mix-blend-mode: multiply;
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.06; mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 :root[data-theme="light"] .hero { position: relative; }
 :root[data-theme="light"] .hero::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none; left: 50%; top: 4%; width: min(980px, 100%); height: 560px; transform: translateX(-50%);
-  background: radial-gradient(closest-side, rgba(22, 104, 236, 0.16), rgba(22, 104, 236, 0.05) 55%, transparent);
+  background: radial-gradient(closest-side, rgba(22, 104, 236, 0.30), rgba(22, 104, 236, 0.10) 55%, transparent);
 }
