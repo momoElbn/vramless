@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/agent"
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/notify"
 )
 
 // serveStack starts `serve` for the stack's own GPU and returns the gateway's
@@ -214,5 +217,143 @@ func TestServeFrontierOnly(t *testing.T) {
 	log := stop()
 	if !strings.Contains(log, "no GPU") {
 		t.Errorf("the log doesn't say there is no GPU:\n%s", log)
+	}
+}
+
+// The gateway tells the user when the fallback hands a cold start over to
+// the GPU. It doesn't notify when the GPU was already ready, and it doesn't
+// repeat the notification on the next state poll.
+func TestServeNotifiesWhenFallbackHandsOverToTheGPU(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: fallback, fallback: ergo}}\n")
+	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
+	h.agentState = agent.Starting
+	h.cloud.Update(func() {
+		h.cloud.Params[awsx.APIKeyParam("dev")] = "k"
+		h.cloud.Groups[awsx.GroupName("dev")].Desired = 0
+	})
+
+	var mu sync.Mutex
+	var notices []string
+	h.env.goos = "darwin"
+	h.env.notifyRun = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		notices = append(notices, name+" "+strings.Join(args, " "))
+		return nil, nil
+	}
+	calls := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(notices)
+	}
+
+	addr, stop := serveStack(t, h)
+	base := "http://" + addr + "/v1"
+	body := fetch(t, "k", http.MethodPost, base+"/chat/completions",
+		`{"model":"dev-tiny","messages":[{"role":"user","content":"hi"}]}`)
+	if !strings.Contains(body, `"chat.completion"`) || h.group().Desired != 1 {
+		t.Fatalf("fallback answer = %s, desired = %d", body, h.group().Desired)
+	}
+	if calls() != 0 {
+		t.Fatalf("notified before the GPU was ready: %v", notices)
+	}
+
+	h.mu.Lock()
+	h.agentState = agent.Ready
+	h.mu.Unlock()
+	wait(t, "the GPU-ready notification", func() bool { return calls() == 1 })
+	mu.Lock()
+	got := strings.Join(notices, "\n")
+	mu.Unlock()
+	if !strings.HasPrefix(got, "osascript ") || !strings.Contains(got, notify.GPUReadyMessage) || !strings.Contains(got, notify.GPUReadyTitle) {
+		t.Errorf("notification = %s", got)
+	}
+
+	// The next answer comes from the GPU, and the notification isn't
+	// repeated on every state poll.
+	body = fetch(t, "k", http.MethodPost, base+"/chat/completions",
+		`{"model":"dev-tiny","messages":[{"role":"user","content":"again"}]}`)
+	if body != `{"from":"the GPU"}` {
+		t.Errorf("answer = %s", body)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if calls() != 1 {
+		t.Errorf("notifications = %d, want one", calls())
+	}
+	log := stop()
+	if !strings.Contains(log, "GPU model is ready") {
+		t.Errorf("the gateway log doesn't record the handover:\n%s", log)
+	}
+}
+
+// AWS reclaims the Spot GPU: the fallback answers a draining request, and
+// the gateway tells the user. The replacement then becomes ready and the
+// fallback hands back to the GPU.
+func TestServeNotifiesWhenSpotIsReclaimedAndReplaced(t *testing.T) {
+	h := newHarness(t)
+	writeConfig(t, h.home, "stacks: {dev: {model: dev-tiny, cold_policy: fallback, fallback: ergo}}\n")
+	h.cloud.Deploy("dev", []string{"c7i.xlarge"}, "1")
+	h.agentState = agent.Starting
+	h.cloud.Update(func() {
+		h.cloud.Params[awsx.APIKeyParam("dev")] = "k"
+		h.cloud.Groups[awsx.GroupName("dev")].Desired = 0
+	})
+
+	var mu sync.Mutex
+	var notices []string
+	h.env.goos = "darwin"
+	h.env.notifyRun = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		notices = append(notices, name+" "+strings.Join(args, " "))
+		return nil, nil
+	}
+	joined := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Join(notices, "\n")
+	}
+	addr, stop := serveStack(t, h)
+	post := func() string {
+		return fetch(t, "k", http.MethodPost, "http://"+addr+"/v1/chat/completions",
+			`{"model":"dev-tiny","messages":[{"role":"user","content":"hi"}]}`)
+	}
+	// The first request wakes the group; the fallback answers while the
+	// agent starts.
+	if body := post(); !strings.Contains(body, `"chat.completion"`) || h.group().Desired != 1 {
+		t.Fatalf("fallback answer = %s, desired = %d", body, h.group().Desired)
+	}
+	// The replacement is ready, so the GPU answers and the first
+	// notification fires.
+	h.mu.Lock()
+	h.agentState = agent.Ready
+	h.mu.Unlock()
+	wait(t, "the GPU-ready notification", func() bool { return strings.Count(joined(), notify.GPUReadyMessage) == 1 })
+	if body := post(); body != `{"from":"the GPU"}` {
+		t.Fatalf("answer = %s", body)
+	}
+
+	// AWS reclaims it: the agent reports draining, and a fallback answer
+	// triggers the reclaim notification. Keep asking until the gateway's
+	// state poll catches up.
+	h.mu.Lock()
+	h.agentState = agent.Draining
+	h.mu.Unlock()
+	wait(t, "the fallback to answer", func() bool { return strings.Contains(post(), `"chat.completion"`) })
+	wait(t, "the reclaim notification", func() bool { return strings.Contains(joined(), notify.ReclaimedMessage[:20]) })
+	got := joined()
+	if !strings.Contains(got, "Amazon Bedrock") || !strings.Contains(got, "until the replacement is ready") {
+		t.Errorf("reclaim notification = %s", got)
+	}
+
+	// The replacement becomes ready and the fallback hands back.
+	h.mu.Lock()
+	h.agentState = agent.Ready
+	h.mu.Unlock()
+	wait(t, "the replacement notification", func() bool { return strings.Count(joined(), notify.GPUReadyMessage) == 2 })
+	log := stop()
+	if !strings.Contains(log, "GPU model is ready") {
+		t.Errorf("the gateway log doesn't record the handover back:\n%s", log)
 	}
 }

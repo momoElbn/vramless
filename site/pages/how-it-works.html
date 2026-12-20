@@ -43,6 +43,35 @@ path: /how-it-works/
   </div>
 </section>
 
+<section class="wrap reveal" id="fallback">
+  <div class="section-head">
+    <p class="eyebrow">The fallback</p>
+    <h2>Keep coding while<br><span class="blue">the GPU wakes.</span></h2>
+    <p>The first request starts the GPU. Until it is ready, the frontier model you chose answers in opencode. When the GPU is loaded, Vramless sends a desktop notification on macOS and Linux, and new requests switch to your GPU.</p>
+  </div>
+  <div class="steps">
+    <div class="card"><div class="kicker">First request</div><h3>Your GPU starts.</h3><p><code>vramless up</code> opens opencode at once. The gateway starts the GPU in the background.</p></div>
+    <div class="card"><div class="kicker">Meanwhile</div><h3>Your fallback answers.</h3><p>The frontier model you chose, on Bedrock, OpenRouter or your own API, keeps the session moving while the model loads.</p></div>
+    <div class="card"><div class="kicker">Ready</div><h3>Your GPU takes over.</h3><p>The next new request goes to your GPU. No model to switch, no session to restart.</p></div>
+  </div>
+  <figure class="desktop-shot">
+    <div class="mac-bar"><i></i><i></i><i></i><span>opencode · Vramless</span></div>
+    <img src="/assets/opencode-handover.webp" width="2638" height="1180" loading="lazy" decoding="async" alt="opencode on a Mac showing a Vramless coding session with qwen4-35b-budget (Vramless). Two illustrative macOS notifications explain the handovers: AWS reclaimed the GPU, so new requests use the fallback through Amazon Bedrock until the replacement is ready; then the GPU model is ready, so new requests use the GPU instead of the fallback.">
+    <div class="notification">
+      <span class="demo-tag">Illustrative notification</span>
+      <div class="notification-icon"><img src="/assets/logo.svg" width="40" height="40" alt=""></div>
+      <div><div class="notification-title">Vramless <span>now</span></div><p>GPU model is ready; new requests now use the GPU instead of the fallback.</p></div>
+    </div>
+    <div class="notification reclaim">
+      <span class="demo-tag">Spot reclaimed</span>
+      <div class="notification-icon"><img src="/assets/logo.svg" width="40" height="40" alt=""></div>
+      <div><div class="notification-title">Vramless <span>now</span></div><p>AWS reclaimed the GPU; new requests now use the fallback through Amazon Bedrock until the replacement is ready.</p></div>
+    </div>
+    <figcaption>Illustrative macOS notifications: when Spot reclaims the GPU and when its replacement is ready. The first time, macOS asks whether Vramless may send notifications: allow it.</figcaption>
+  </figure>
+  <div class="callout"><strong>Only when there was a handover.</strong> The GPU-ready notification appears once the fallback has answered a request while the GPU was unavailable and the GPU then becomes ready. The Spot-reclaim notification appears once the fallback starts answering for a reclaimed GPU. An already-ready GPU, an unused fallback and a refused fallback stay quiet. An answer already streaming from the fallback finishes there; hybrid plan-agent requests stay on their chosen frontier model.</div>
+</section>
+
 <section class="band reveal">
   <div class="wrap">
     <div class="section-head"><h2>What's in <span class="blue">your account.</span></h2><p><code>vramless up</code> creates a small, tagged stack. <code>vramless down --remove</code> deletes it. Its Terraform state lives in a versioned S3 bucket in your account, so another computer can use the same stack.</p></div>

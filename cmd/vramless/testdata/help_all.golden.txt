@@ -1,15 +1,16 @@
 Every day:
-  init      Check your AWS account and choose your settings
-  up        Create what is missing, wake the GPU and open opencode
-  down      Stop the gateway and turn the GPU off
-  status    Show the GPU, the gateway, today's GPU time and what to fix
+  init        Check your AWS account and choose your settings
+  up          Create what is missing, wake the GPU and open opencode
+  down        Stop the gateway and turn the GPU off
+  status      Show the GPU, the gateway, today's GPU time and what to fix
 
 The rest, for scripts and for looking under the hood:
-  cost      Show what the current stack's requests and GPU time cost
-  logs      Show the gateway's and the instance's logs
-  models    Show the GPU, budget and frontier models a stack can use
-  opencode  Connect opencode to the gateway
-  serve     Run the OpenAI-compatible gateway in the foreground
-  version   Print the version
+  cost        Show what the current stack's requests and GPU time cost
+  logs        Show the gateway's and the instance's logs
+  models      Show the GPU, budget and frontier models a stack can use
+  notify-test Show the gateway's two desktop notifications
+  opencode    Connect opencode to the gateway
+  serve       Run the OpenAI-compatible gateway in the foreground
+  version     Print the version
 
 Run `vramless help <command>` for what a command takes.

@@ -479,3 +479,47 @@ func TestFlowOneWakeForConcurrentColdRequests(t *testing.T) {
 		t.Errorf("wakes = %d after a second cold period, want 2", states.Wakes())
 	}
 }
+
+// The gateway's handover observer hears only an answer the fallback really
+// gave. A refused fallback makes the request wait for the GPU, which is not
+// a handover and must not trigger a notification.
+func TestFallbackObserverCountsOnlyFallbackAnswers(t *testing.T) {
+	var reasons []string
+	observe := func(cfg *Config) { cfg.OnFallback = func(reason string) { reasons = append(reasons, reason) } }
+	t.Run("fallback answered", func(t *testing.T) {
+		reasons = nil
+		gw, _ := newRoutedGateway(t, router.Config{
+			GPU: gpuMock(), Fallback: fallbackMock(), States: wake.NewFake(wake.Cold),
+			ColdPolicy: config.ColdFallback,
+		}, observe)
+		checkAnswer(t, post(t, gw.URL+"/v1/chat/completions", plainReq), router.BackendFallback)
+		if len(reasons) != 1 || reasons[0] != router.ReasonCold {
+			t.Fatalf("observed %v, want [%s]", reasons, router.ReasonCold)
+		}
+	})
+	t.Run("GPU answered", func(t *testing.T) {
+		reasons = nil
+		newGateway(t, gpuMock(), observe)
+		gw, _ := newRoutedGateway(t, router.Config{GPU: gpuMock(), States: wake.Static(wake.Ready)}, observe)
+		checkAnswer(t, post(t, gw.URL+"/v1/chat/completions", plainReq), router.BackendGPU)
+		if len(reasons) != 0 {
+			t.Fatalf("observed %v", reasons)
+		}
+	})
+	t.Run("fallback refused and the GPU answered", func(t *testing.T) {
+		reasons = nil
+		states := wake.NewFake(wake.Cold)
+		refused := failing(&backend.HTTPError{StatusCode: http.StatusPaymentRequired, Body: []byte(`{"error":{"code":402}}`)})
+		gw, rt := newRoutedGateway(t, router.Config{
+			GPU: gpuMock(), Fallback: refused, States: states, ColdPolicy: config.ColdFallback,
+		}, observe)
+		done := make(chan reply, 1)
+		go func() { done <- post(t, gw.URL+"/v1/chat/completions", plainReq) }()
+		eventually(t, "the request to wait", func() bool { return rt.Queued() == 1 })
+		states.Set(wake.Ready)
+		checkAnswer(t, <-done, router.BackendGPU)
+		if len(reasons) != 0 {
+			t.Fatalf("observed %v", reasons)
+		}
+	})
+}

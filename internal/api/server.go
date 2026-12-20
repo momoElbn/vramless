@@ -74,6 +74,10 @@ type Config struct {
 	Metrics *telemetry.Metrics
 	// Tracer starts one span per completion request. Nil means no spans.
 	Tracer trace.Tracer
+	// OnFallback, if set, is called once a fallback answer has started.
+	// reason is the router's FallbackReason. A refused fallback that made
+	// the request wait for the GPU is not a fallback answer.
+	OnFallback func(reason string)
 }
 
 // Server is the gateway's HTTP handler.
@@ -90,6 +94,7 @@ type Server struct {
 	meter   Recorder
 	metrics *telemetry.Metrics
 	tracer  trace.Tracer
+	onFall  func(string)
 }
 
 // New returns a Server.
@@ -112,6 +117,7 @@ func New(cfg Config) (*Server, error) {
 		meter:    cfg.Meter,
 		metrics:  cfg.Metrics,
 		tracer:   cfg.Tracer,
+		onFall:   cfg.OnFallback,
 	}
 	if s.tracer == nil {
 		s.tracer = telemetry.NoopTracer()
@@ -235,6 +241,10 @@ func (s *Server) completion(path string) http.HandlerFunc {
 		}
 		defer ans.Stream.Close()
 		c.backend, c.coldWait, c.fallback, c.refused, c.frontier = ans.Backend, ans.ColdWait, ans.FallbackReason, ans.FallbackRefused, ans.FrontierModel
+
+		if ans.FallbackReason != "" && s.onFall != nil {
+			s.onFall(ans.FallbackReason)
+		}
 
 		attrs := []slog.Attr{slog.String("backend", ans.Backend), slog.Int64("cold_wait_ms", ans.ColdWait.Milliseconds())}
 		if ans.FallbackReason != "" {

@@ -317,22 +317,22 @@ td strong { color: var(--ink); }
 @supports (animation-timeline: scroll()) { .progress { animation: grow linear both; animation-timeline: scroll(root); } }
 
 /* the box you point at glows blue */
-.card, .diagram, .table-wrap, .terminal, .callout { position: relative; }
-.card::after, .diagram::after, .table-wrap::after, .terminal::after, .callout::after {
+.card, .diagram, .table-wrap, .terminal, .callout, .desktop-shot { position: relative; }
+.card::after, .diagram::after, .table-wrap::after, .terminal::after, .callout::after, .desktop-shot::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.3s var(--e);
   background: radial-gradient(440px circle at var(--mx, 50%) var(--my, 50%), rgba(22, 104, 236, 0.16), transparent 62%);
 }
 .dark-band .card::after { background: radial-gradient(440px circle at var(--mx, 50%) var(--my, 50%), rgba(91, 155, 255, 0.22), transparent 62%); }
-.card:hover, .diagram:hover, .table-wrap:hover, .terminal:hover, .callout:hover, .card:focus-within, .card.lit {
+.card:hover, .diagram:hover, .table-wrap:hover, .terminal:hover, .callout:hover, .desktop-shot:hover, .card:focus-within, .card.lit {
   border-color: rgba(22, 104, 236, 0.55);
   box-shadow: 0 0 0 1.5px rgba(22, 104, 236, 0.6), 0 0 38px -2px rgba(22, 104, 236, 0.32), var(--shadow-lg);
 }
-.card:hover::after, .diagram:hover::after, .table-wrap:hover::after, .terminal:hover::after, .callout:hover::after, .card:focus-within::after, .card.lit::after { opacity: 1; }
+.card:hover::after, .diagram:hover::after, .table-wrap:hover::after, .terminal:hover::after, .callout:hover::after, .desktop-shot:hover::after, .card:focus-within::after, .card.lit::after { opacity: 1; }
 .card.lit { --mx: 50%; --my: 15%; }
 .touring > .card.sel:not(.lit):not(:hover) { box-shadow: var(--shadow); }
 .dark-band .card:hover, .dark-band .card.lit { border-color: rgba(91, 155, 255, 0.7); box-shadow: 0 0 0 1.5px rgba(91, 155, 255, 0.65), 0 0 44px -2px rgba(22, 104, 236, 0.5); }
 .terminal:hover { border-color: rgba(22, 104, 236, 0.7); }
-@media (hover: hover) and (pointer: fine) { .card:hover, .card.lit { translate: 0 -4px; } }
+@media (hover: hover) and (pointer: fine) { .card:hover, .card.lit, .desktop-shot:hover { translate: 0 -4px; } }
 tbody tr { transition: background 0.2s; }
 tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 .nav ul a { padding: 6px 12px; border-radius: 999px; transition: background 0.2s, box-shadow 0.2s, opacity 0.2s; }
@@ -526,4 +526,32 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 :root[data-theme="light"] .hero::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none; left: 50%; top: 4%; width: min(980px, 100%); height: 560px; transform: translateX(-50%);
   background: radial-gradient(closest-side, rgba(22, 104, 236, 0.30), rgba(22, 104, 236, 0.10) 55%, transparent);
+}
+
+/* fallback handover: a real opencode capture and an illustrative banner */
+.desktop-shot { position: relative; margin: clamp(30px, 5vw, 56px) auto 0; max-width: 1000px; border: 1px solid var(--card-line); border-radius: 22px; overflow: hidden; background: #1c1c1e; box-shadow: var(--shadow-lg); }
+.desktop-shot img { width: 100%; height: auto; }
+.desktop-shot .mac-bar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: linear-gradient(180deg, #343438, #27272a); border-bottom: 1px solid rgba(255,255,255,0.08); }
+.desktop-shot .mac-bar i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.desktop-shot .mac-bar i:nth-child(2) { background: #febc2e; }
+.desktop-shot .mac-bar i:nth-child(3) { background: #28c840; }
+.desktop-shot .mac-bar span { margin: 0 auto; transform: translateX(-26px); color: #a7abb5; font-size: 13px; }
+.desktop-shot figcaption { margin: 0; padding: 14px 20px; color: var(--muted); background: var(--card-solid); font-size: 13px; line-height: 1.5; border-top: 1px solid var(--line); }
+.desktop-shot .notification { position: absolute; top: 58px; right: 18px; display: flex; gap: 10px; align-items: flex-start; width: min(310px, calc(100% - 36px)); padding: 10px 12px; border: 1px solid rgba(255,255,255,0.35); border-radius: 14px; background: rgba(39,40,45,0.88); color: #f5f5f7; box-shadow: 0 12px 30px rgba(0,0,0,0.35); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.desktop-shot .demo-tag { position: absolute; right: 10px; top: -25px; color: var(--muted); background: var(--card-solid); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+.desktop-shot .notification.reclaim { top: 158px; }
+.notification-icon { flex: 0 0 auto; width: 32px; height: 32px; }
+.notification-icon img { width: 100%; height: 100%; border-radius: 8px; }
+.notification-title { font-size: 12px; font-weight: 650; }
+.notification-title span { float: right; color: rgba(255,255,255,0.55); font-size: 11px; font-weight: 400; }
+.notification p { margin: 2px 0 0; color: rgba(255,255,255,0.9); font-size: 11px; line-height: 1.35; }
+@media (max-width: 720px) {
+  .desktop-shot { border-radius: 16px; }
+  .desktop-shot .mac-bar { height: 34px; padding: 0 12px; }
+  .desktop-shot .notification { top: 44px; right: 8px; width: calc(100% - 16px); padding: 8px 10px; gap: 8px; border-radius: 11px; }
+  .desktop-shot .notification.reclaim { top: 132px; }
+  .desktop-shot .demo-tag { right: 2px; font-size: 10px; }
+  .notification-icon { width: 28px; height: 28px; }
+  .notification-title, .notification p { font-size: 10px; }
+  .desktop-shot figcaption { padding: 12px 14px; }
 }
