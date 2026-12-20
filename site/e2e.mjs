@@ -143,6 +143,58 @@ await test("the five modes light up in turn and the default one stays lit", asyn
   await ctx.close();
 });
 
+await test("the fallback section explains the handover and shows the notification", async () => {
+	const ctx = await browser.newContext({ viewport: viewports.desktop });
+	const page = await ctx.newPage();
+	await page.goto(base + "/how-it-works/");
+	const section = page.locator("#fallback");
+	assert.equal(await section.count(), 1);
+	await section.scrollIntoViewIfNeeded();
+	assert.equal(
+		(await section.locator(".notification:not(.reclaim) p").textContent()).trim(),
+		"GPU model is ready; new requests now use the GPU instead of the fallback.",
+	);
+	assert.equal(
+		(await section.locator(".notification.reclaim p").textContent()).trim(),
+		"AWS reclaimed the GPU; new requests now use the fallback through Amazon Bedrock until the replacement is ready.",
+	);
+	assert.match(await section.locator(".notification:not(.reclaim) .demo-tag").textContent(), /Illustrative/);
+	const logo = section.locator(".notification:not(.reclaim) .notification-icon img");
+	assert.equal(await logo.getAttribute("src"), "/assets/logo.svg");
+	assert.equal(await logo.evaluate((i) => i.complete && i.naturalWidth > 0), true);
+	assert.match(await section.locator("figcaption").textContent(), /illustrative macOS notifications/i);
+	const img = section.locator('img[src="/assets/opencode-handover.webp"]');
+	assert.equal(await img.getAttribute("loading"), "lazy");
+	await page.waitForFunction(() => {
+		const i = document.querySelector("#fallback img[src='/assets/opencode-handover.webp']");
+		return i && i.complete && i.naturalWidth === 2638 && i.naturalHeight === 1180;
+	});
+	assert.ok((await img.getAttribute("alt")).length > 60, "the screenshot needs useful alt text");
+
+	const boxes = await section.locator(".notification").evaluateAll((els) => els.map((el) => {
+		const r = el.getBoundingClientRect();
+		return { top: r.top, bottom: r.bottom };
+	}));
+	assert.equal(boxes.length, 2);
+	assert.ok(boxes[1].top >= boxes[0].bottom, `the notifications overlap: ${JSON.stringify(boxes)}`);
+
+	// The same spotlight and lift as the cards.
+	const shot = section.locator(".desktop-shot");
+	await shot.hover({ position: { x: 60, y: 60 } });
+	await page.waitForTimeout(350);
+	const hover = await shot.evaluate((el) => ({
+		shadow: getComputedStyle(el).boxShadow,
+		spot: getComputedStyle(el, "::after").opacity,
+		mx: el.style.getPropertyValue("--mx"),
+		translate: getComputedStyle(el).translate,
+	}));
+	assert.match(hover.shadow, /22, 104, 236/, "no blue glow: " + hover.shadow);
+	assert.equal(hover.spot, "1");
+	assert.ok(hover.mx.endsWith("px"), "the spotlight doesn't follow the pointer");
+	assert.match(hover.translate, /-4px/, "no lift: " + hover.translate);
+	await ctx.close();
+});
+
 await test("a command block has a Copy button that copies the commands", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await ctx.newPage();

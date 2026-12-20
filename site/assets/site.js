@@ -95,7 +95,7 @@
     document.addEventListener(
       "pointermove",
       (e) => {
-        const box = e.target.closest && e.target.closest(".card, .diagram, .table-wrap, .terminal, .callout");
+        const box = e.target.closest && e.target.closest(".card, .diagram, .table-wrap, .terminal, .callout, .desktop-shot");
         if (box) {
           const r = box.getBoundingClientRect();
           box.style.setProperty("--mx", `${e.clientX - r.left}px`);
