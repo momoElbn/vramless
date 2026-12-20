@@ -442,7 +442,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 | Release | What it adds | Phases |
 |---|---|---|
 | **v0.1** | Solo, hybrid and frontier-only modes on macOS and Linux (ca-central-1), installed with Homebrew or an archive; the vramless.com site | up to 11 |
-| **v0.2** | Windows, with a one-line install (WinGet, Scoop) | 11C |
+| **v0.2** | Windows, with a one-line install (WinGet, Scoop) and the desktop notifications | 11C, 11E |
 | **v0.3** | US regions | 11B |
 | **v0.4** | Team mode, with the team-capacity benchmark | 12, 13B (`team-capacity`) |
 | **v0.5** | Scale mode, with its benchmarks | 13A, 13B (`scale-*`) |
@@ -950,6 +950,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **`cost`** has a compact view: a header with the span, a card for the GPU (hours, cost, unpriced hours), the fallback and the plan agent (requests, cost, price per 1M tokens), a table with thousands separators, and a total that says what it lacks ("at least $2.50 · token costs can't be priced") instead of "unknown". The plain output and `--json` don't change.
 - **`status`** has shorter rows (no instance ID, the fallback and plan agent in one line with where they run, today in one line) and a `--verbose` flag that prints the plain statement with every detail.
 - **Spot capacity**: when AWS can't start the GPU and `up` is waiting for it (`--no-code`, or no fallback), `up` asks what to do: keep waiting (the default), try the regular tier, or stop and turn everything off. `--on-capacity wait|regular|stop` answers it without a terminal; without a terminal and without the flag it waits, as before. With a fallback on, opencode opens at once and the question isn't asked.
+- **Fallback-to-GPU notification**: when the fallback has answered a request while the GPU was cold, warming or draining, the gateway shows a desktop notification once the GPU next becomes READY: "GPU model is ready; new requests now use the GPU instead of the fallback." The gateway, not `up`, watches for it, because opencode opens before the GPU is ready. It fires only after a fallback answer, once per handover; an already-ready GPU at startup, a configured but unused fallback, and a refused fallback that made a request wait for the GPU never trigger it. The gateway log records the handover. macOS uses Notification Center and Linux `notify-send`; Windows has none until Phase 11E, and a missing notification service is not an error. macOS uses Vramless's own helper app (`Vramless.app`, embedded in the CLI and installed in `~/.vramless`) so the notification has Vramless's name and icon, not Script Editor's. It asks macOS for notification permission the first time; a refusal or missing permission makes the helper print why and exit 1, which the gateway logs as a warning (it never fails a request). The bundle must be code-signed with its seal (`codesign --force --deep -s - -i com.vramless.notify`), embedded with `all:` so `_CodeSignature` is included, and installed by rename; macOS shows nothing from an unsigned copy. `vramless notify-test` (hidden, under `help --all`) shows both notifications without AWS or a GPU and says what is missing.
+- **Spot-reclaim notification**: when AWS reclaims the GPU and the fallback starts answering for `draining`, the gateway says so once: "AWS reclaimed the GPU; new requests now use the fallback through <provider> until the replacement is ready." The provider is the one the stack uses: Amazon Bedrock, OpenRouter or the user's API. It appears only after a fallback answer, never when the request waited for the GPU, and the replacement-ready notification follows once the new GPU is ready. Both directions are in the same gateway watch.
 
 **Changes (issue #22, built)**
 - A crash-looping engine is no longer taken for a slow load: its unit records each failed exit, the agent's `/healthz` carries `engine_exits` (Contracts: agent), `up` fails after 3 with the engine's last lines and `vramless logs` / `vramless down`, and `status` lists it.
@@ -969,10 +971,16 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `cost` golden files: by model, with and without prices; `--json` unchanged.
 - [x] `status` golden files: the shorter rows, with a plan agent.
 - [x] `--on-capacity` and the question: each choice, the regular tier only for the budget model, a wrong value refused.
+- [x] Fallback handover: a fallback answer while the GPU was cold, warming or draining is followed by one desktop notification when it is ready; startup readiness, repeated READY polls, an unused fallback and a refused fallback stay silent.
+- [x] The macOS helper: the installed copy has its code-signature seal and `codesign --verify --deep --strict` passes on it (macOS only), a changed copy is replaced by a new file, and `notify-test` shows both texts, names a missing `notify-send` and shows a helper's failure.
+- [x] Spot reclaim: the first fallback answer for a draining GPU notifies once with the provider (Bedrock, OpenRouter or the user's API); the replacement ready then notifies once. Fake-AWS tests cover both directions.
 - [x] Tests for #22: a fake agent whose engine keeps exiting, an instance lost mid-boot, a warming instance kept, `status` naming the crash loop, and the agent's `engine_exits`.
 - [x] The last pass over every command: `NO_COLOR` and a pipe (plain output is unchanged and tested), a narrow terminal and a non-UTF-8 one (the cards wrap and are silent).
 
 **🟠 Live checks**
+- [x] macOS: `vramless notify-test` shows both banners with Vramless's name and icon, from the copy the CLI installs in `~/.vramless` (2026-12-20, on the person's Mac, run by Claude at the person's request; the person saw them). It found that an unsigned copy is refused silently and that `go:embed` drops `_CodeSignature`; both are fixed and tested. macOS's alert style is the person's choice in System Settings > Notifications.
+- [ ] A Linux desktop: `vramless notify-test` shows both banners through `notify-send`.
+- [ ] A real handover with a fallback on: `vramless up`, a question while the GPU starts, and the "GPU model is ready" banner appears once when it is ready.
 - [ ] On a real instance whose engine crashes at once (for example a wrong `--override-tensor`), `curl` on the agent's `/healthz` shows `engine_exits` rising and `vramless up` fails within about a minute with the engine's last lines. This also proves the `ExecStopPost` line under systemd.
 
 ---
@@ -1174,6 +1182,36 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Needs:** two computers signed in to one AWS account, and one stack set up by an older version.
 
 **Cost cap:** $5.
+
+---
+
+### Phase 11E — Desktop notifications on Windows
+
+**Goal:** the two gateway notifications (the GPU is ready; AWS reclaimed the GPU) appear on Windows 11 as toast notifications with Vramless's name and icon, as they do on macOS and Linux, and `vramless notify-test` works there.
+
+**Why it is separate:** Phase 11C makes the gateway run on Windows; until then there is nothing to notify from. Toasts need an identity (macOS needed a signed app for the same reason), so they are their own piece of work, built and checked on a real Windows machine.
+
+**Needs:** Phase 11C merged. `internal/notify` (the Notifier interface, `Handover`, `notify-test`) is unchanged; this phase adds a Windows notifier behind `notify.New("windows", …)`, which returns "unavailable" today.
+
+**Changes**
+- **A toast through PowerShell, no CGO and no new dependency for the toast itself.** The notifier runs `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <script>`, a fixed script that builds a `Windows.UI.Notifications.ToastNotification` from the title and body passed in the environment (`VRAMLESS_TOAST_TITLE`, `VRAMLESS_TOAST_BODY`), never spliced into the script, so no notification text is ever parsed as PowerShell. The script is a constant in the package and a test pins it.
+- **An identity.** The first notification registers an AppUserModelID, `Vramless.Gateway`, under `HKCU\Software\Classes\AppUserModelId` with `DisplayName` "Vramless" and `IconUri` pointing at an icon the CLI writes to `%USERPROFILE%\.vramless\vramless.png` (embedded, written by rename like the macOS helper). Without it a toast shows as "Windows PowerShell". The registration is per user and needs no administrator rights; `golang.org/x/sys/windows/registry` is the only addition.
+- **It must run in the user's session.** The Scheduled Task of Phase 11C runs "only when the user is logged on", which is what lets a toast show; the notifier checks nothing else. A task that runs without a session, a machine in Focus assist and a user who turned Vramless off in Settings all make the toast go to the Action Center or nowhere: PowerShell's exit status and error text come back to the gateway, which logs a warning and never fails a request, as on macOS and Linux.
+- **`vramless notify-test`** shows both toasts on Windows, says when PowerShell is missing or blocked, and names Settings > System > Notifications as the place to turn Vramless on.
+- **Docs:** `docs/frontier-models.md` and VRAMLESS.md say "macOS, Linux and Windows"; the PLAN's Windows line in Phase 8B no longer says "none".
+
+**Done when**
+- [ ] Tests on every OS with a fake runner: the PowerShell command line (the fixed script, the text only in the environment, a title or body full of quotes, `$(...)`, backticks and newlines arrives unchanged), a missing `powershell.exe` is "unavailable", a failing one is a returned error, and the Windows notifier is chosen for `goos == "windows"`.
+- [ ] Tests that run on `windows-latest` in CI: the AppUserModelID registration writes and reads back the right keys under a test key, and the icon is written once and replaced by rename.
+- [ ] `notify-test` golden output for the three cases (sent, unavailable, failed) on Windows.
+- [ ] `make lint test` passes, and the CI job `test-windows` runs the new tests.
+
+**🟠 Live checks**
+- [ ] On a Windows 11 machine: `vramless notify-test` shows two toasts headed "Vramless" with the Vramless icon, and both stay in the Action Center.
+- [ ] A real handover on Windows with a fallback on (`vramless up`, a question while the GPU starts): the "GPU model is ready" toast appears once when it is ready, from the gateway's Scheduled Task, not from an interactive shell.
+- [ ] With Focus assist on, the gateway keeps answering and the log has no error for the missing toast.
+
+**Cost cap:** $0 for the notifier itself; the real handover check is a normal `up` (a few dollars at most, against Phase 11C's cap).
 
 ---
 
