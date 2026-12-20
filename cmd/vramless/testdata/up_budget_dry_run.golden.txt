@@ -2,13 +2,13 @@ Stack dev in ca-central-1, model qwen4-35b-budget
 
 Checking the account:
   ok    AWS credentials: account ********9012
-  ok    instance types in ca-central-1: g6.2xlarge, g6.4xlarge
+  ok    instance types in ca-central-1: g6.2xlarge, g6.4xlarge, g7.2xlarge, g7.4xlarge
   ok    Spot vCPU quota (G and VT instances): 32 vCPUs, 8 needed
 Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in us-east-1, us-east-2, us-west-1 or us-west-2.
 Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
 Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
 When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
-The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one L4 GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge), served by Strata, with 1,048,576 tokens of context as measured and up to 32,768 per answer.
+The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge), served by Strata, with 1,048,576 tokens of context as measured and up to 32,768 per answer.
 
 Planning the AWS setup (terraform plan)...
 Plan: 3 to create, 0 to change, 0 to delete
@@ -17,7 +17,7 @@ Plan: 3 to create, 0 to change, 0 to delete
   + aws_security_group.gpu
 
 What AWS bills:
-  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g6.8xlarge, its 120 GiB disk and public IPv4 address
+  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g7.2xlarge or g7.4xlarge, its 120 GiB disk and public IPv4 address
   while it's off: the weights in S3 and the logs
   No estimate: AWS has no current Spot price for these instance types
   

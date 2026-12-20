@@ -151,6 +151,9 @@ type deployment struct {
 	configChanged bool
 	// contextOverride is set when VRAMLESS_CONTEXT chose the context.
 	contextOverride bool
+	// instanceTypeOverride is set when VRAMLESS_INSTANCE_TYPE narrowed the
+	// profile to one instance type.
+	instanceTypeOverride bool
 	// frontier is the stack's frontier model; route is the inference profile
 	// its routing picks on Bedrock; via names where it runs (Bedrock,
 	// OpenRouter or your API <name>). Unset with the fallback off.
@@ -255,6 +258,9 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if d.catalog, err = load(); err != nil {
 		return d, err
 	}
+	if v := env.getenv(envInstanceType); v != "" && d.stack.NoGPU() {
+		return d, fmt.Errorf("%s=%q: stack %q has no GPU, no instance type to choose", envInstanceType, v, d.name)
+	}
 	if d.stack.NoGPU() {
 		// No GPU model, profile or hybrid: the fallback's model answers all.
 		d.frontierOnly = true
@@ -286,6 +292,15 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		d.contextOverride = true
 	}
 	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
+	if v := env.getenv(envInstanceType); v != "" {
+		if !slices.Contains(d.profile.InstanceTypes, v) {
+			return d, fmt.Errorf("%s=%q: profile %s has %s, not %s", envInstanceType, v, d.model.GPUProfile, strings.Join(d.profile.InstanceTypes, ", "), v)
+		}
+		// Only this run's copy: the profile in the catalog and the stack's
+		// config keep all their types.
+		d.profile.InstanceTypes = []string{v}
+		d.instanceTypeOverride = true
+	}
 	return d, nil
 }
 
@@ -376,6 +391,11 @@ func needsSetup(env cloudEnv, o upOptions) bool {
 // envContext overrides the model's context for one run, as the budget
 // model's context sweep does. It is never saved.
 const envContext = "VRAMLESS_CONTEXT"
+
+// envInstanceType narrows the stack's GPU profile to one of its instance
+// types for one run, as the budget tier's live checks do. It is never saved,
+// and it must name one of the profile's types.
+const envInstanceType = "VRAMLESS_INSTANCE_TYPE"
 
 // vars are the Terraform inputs of the deployment. The /32 rule is not one of
 // them: the CLI and the gateway own it.
@@ -562,6 +582,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		u.Linef("")
 	}
 	u.Detailf("Stack %s in %s, model %s\n", d.name, d.stack.Region, d.model.ID)
+	if d.instanceTypeOverride {
+		u.Detailf("Instance type %s for this run only (%s).\n", d.profile.InstanceTypes[0], envInstanceType)
+	}
 
 	// What can be checked on this machine comes before anything in AWS.
 	services := env.services(d.home)
@@ -928,7 +951,7 @@ func budgetContext(u *ui.UI, d deployment) {
 	if b, ok := d.model.Setting("MODEL"); ok {
 		build = b
 	}
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one L4 GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Detailf("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return

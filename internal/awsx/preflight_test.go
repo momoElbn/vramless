@@ -145,14 +145,13 @@ func TestQuotaWarnsWithoutRoomForAReplacement(t *testing.T) {
 	}
 }
 
-// The budget profile lists g6.8xlarge (32 vCPUs) with smaller types. A quota
-// of 32 holds two of the others, and Spot rarely picks the largest, so the
-// check doesn't warn: it did, and told people their 32 vCPUs weren't enough.
+// The budget profile's largest type is 16 vCPUs; a quota of 32 holds two
+// instances of any of them, so the check doesn't warn.
 func TestQuotaDoesNotWarnForTheBudgetProfileAt32(t *testing.T) {
 	cloud := awsfake.New(region)
-	types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}
-	cloud.Offered = append(cloud.Offered, "gr6.4xlarge", "g6.8xlarge")
-	cloud.VCPUs["gr6.4xlarge"], cloud.VCPUs["g6.8xlarge"] = 16, 32
+	types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}
+	cloud.Offered = append(cloud.Offered, "gr6.4xlarge")
+	cloud.VCPUs["gr6.4xlarge"] = 16
 	cloud.Quotas["L-3819A6DF"] = 32
 	_, checks := awsx.Preflight(context.Background(), cloud.Clients(), awsx.Requirements{InstanceTypes: types, GPU: true})
 	if c := find(t, checks, "G and VT"); c.Problem != "" || c.Warning || c.Detail != "32 vCPUs, 8 needed" {

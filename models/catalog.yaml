@@ -217,13 +217,14 @@ fallbacks:
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  # One L4 (24 GB) with more or less CPU and RAM: g6.2xlarge (8 vCPUs, 32 GiB),
-  # g6.4xlarge (16, 64 GiB), gr6.4xlarge (16, 128 GiB), g6.8xlarge (32, 128
-  # GiB). One GPU for every type, so speeds measured on one hold for the
-  # others while the model fits the GPU. Each has an NVMe instance store for
-  # the model's files. The order isn't a priority: price-capacity-optimized
-  # launches the cheapest type with Spot capacity in each zone (gr6 isn't in
-  # ca-central-1d). The T4 (g4dn, 16 GB) is left out: the model doesn't fit
-  # it (llama.cpp's speed on it: bench/results/budget-context-2026-12-17.json).
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
+  # One GPU per type, so the model and its measured context hold on all of
+  # them: the g6 types carry one L4, the g7 types one RTX PRO 4500 (32 GB).
+  # g6.2xlarge (8 vCPUs, 32 GiB), g6.4xlarge (16, 64 GiB), gr6.4xlarge (16,
+  # 128 GiB), g7.2xlarge (8, 32 GiB), g7.4xlarge (16, 64 GiB). Every type has
+  # an NVMe instance store for the model's files. The order isn't a priority:
+  # price-capacity-optimized launches the cheapest type with Spot capacity in
+  # each zone (gr6 and g7 aren't in every zone of ca-central-1). The T4
+  # (g4dn, 16 GB) is left out: the model doesn't fit it (llama.cpp's speed on
+  # it: bench/results/budget-context-2026-12-17.json).
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

@@ -37,7 +37,8 @@
         "g6.2xlarge",
         "g6.4xlarge",
         "gr6.4xlarge",
-        "g6.8xlarge"
+        "g7.2xlarge",
+        "g7.4xlarge"
       ],
       "context": 1048576,
       "spot_low": null,

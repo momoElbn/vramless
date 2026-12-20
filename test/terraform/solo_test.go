@@ -157,8 +157,8 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
-	t.Run("Strata on an L4, price-capacity-optimized", func(t *testing.T) {
-		types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g6.8xlarge"}
+	t.Run("Strata on the budget profile, price-capacity-optimized", func(t *testing.T) {
+		types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}
 		p := m.plan(t, cpuVars(map[string]any{
 			"gpu_profile":              "budget-gpu",
 			"instance_types":           types,

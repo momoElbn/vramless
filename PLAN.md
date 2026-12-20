@@ -172,7 +172,7 @@ stacks:
 Rules:
 - Keys missing from a stack take the defaults above. A missing or empty file means one `dev` stack with the defaults. Unknown keys are errors.
 - Durations use Go units (`15m`, `12h`). A bare number is an error, so it can't be read as nanoseconds.
-- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
+- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B). `VRAMLESS_INSTANCE_TYPE` (one EC2 instance type) narrows the stack's GPU profile to that one type for one run, never saved; it must be one of the profile's types, and `up` refuses any other before it changes anything: the budget tier's live checks use it, one type per run.
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
 - Phase 10D adds `gpu: on|off` after `model` (D25); it is left out of the example above because omitting it means `on`, and the example is what the defaults are tested against. With `off`, the stack has no GPU, Terraform state or bucket; `fallback` is the frontier model that answers every request (it can't be `off`), `hybrid` must be `off`, and `model`, `idle_timeout`, `max_uptime`, `cold_policy` and `wait_timeout` are kept but unused. The gateway serves the model as `vramless/<fallback>`.
@@ -257,7 +257,7 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4, with an NVMe instance store
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4 (g6, gr6) or one RTX PRO 4500 (g7), each with an NVMe instance store
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
@@ -462,7 +462,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (in the `budget-gpu` profile), g5.xlarge and m7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` profile's types (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
@@ -777,6 +777,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks**
 - **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`, `budget-strata-iq4-gemini-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
 - **Status (2026-12-17, evening):** the code is merged with the speeds measured above. The two live checks that need a running L4 (opencode's three tasks, three cold starts) stay open: `up --budget` waited from 16:01 UTC to past 19:00 UTC and no L4 launched (every `budget-gpu` type had a Spot placement score of 1 in every zone, and every attempt failed with `UnfulfillableCapacity`). momoElbn retries once a day. A request for 8 vCPUs of On-Demand G quota is open (the quota was 0), for a speed benchmark that doesn't need Spot; a cold start and the Spot price still do.
+- **Status (2026-12-20):** the profile became five types: the three L4 ones (g6.2xlarge, g6.4xlarge, gr6.4xlarge) plus g7.2xlarge and g7.4xlarge, one RTX PRO 4500 (32 GB) each; g6.8xlarge is dropped (D28). `VRAMLESS_INSTANCE_TYPE` narrows a run to one of the profile's types, so each can be checked on its own. Whether Strata's pinned CUDA 12 image loads the model on the RTX PRO 4500 is the live check below.
+- [ ] `up --budget` on a g7.2xlarge and on a g7.4xlarge, each on its own stack beside a running one: the model loads (Strata ready, the catalog's context served, a request answered through the GPU), and the running stack is untouched.
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.

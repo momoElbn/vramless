@@ -262,7 +262,7 @@ func sourcePrompt(root string, size int) (string, error) {
 }
 
 // ranOn lists the instance types the measured contexts ran on: the budget
-// profile has an L4 and a T4, and the group chooses among them.
+// profile's types differ in GPU and CPU, and the group chooses among them.
 func ranOn(points []Point) []string {
 	var types []string
 	for _, p := range points {
@@ -341,6 +341,11 @@ func writeContext(catalogPath, from string, n int) error {
 		return fmt.Errorf("%s has no measurement at %d tokens", from, n)
 	case r.Points[i].Error != "" || r.Points[i].Served != n || r.Points[i].DecodeTokensPerS == nil:
 		return fmt.Errorf("%s: the model didn't serve %d tokens, or wasn't timed there", from, n)
+	}
+	// The catalog's context applies to every type of the profile: a context
+	// measured on one GPU says little about another.
+	if types := ranOn(r.Points); len(types) > 1 {
+		return fmt.Errorf("%s: its contexts ran on %s: run them all on one instance type, or the chosen context would apply to every type", from, strings.Join(types, ", "))
 	}
 	if err := live.SetContext(catalogPath, budgetModel, n, filepath.ToSlash(from)); err != nil {
 		return err

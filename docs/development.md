@@ -74,4 +74,4 @@ bin/vramless up --model qwen4-35b --dry-run   # the plan, the estimate; changes 
 bin/vramless up --model qwen4-35b             # the first run copies the weights from Hugging Face into your bucket, then starts the GPU
 ```
 
-Later starts read the weights from the bucket. `--budget` serves the same model at 4-bit (UD-IQ4_XS, with the 8-bit n-gram table) on a much cheaper GPU (one L4) through [Strata](https://github.com/Niko1221/Strata), with 1,048,576 tokens of context. Its measured speed is in `bench/results/budget-strata-iq4-gemini-2026-12-17.json`.
+Later starts read the weights from the bucket. `--budget` serves the same model at 4-bit (UD-IQ4_XS, with the 8-bit n-gram table) on a much cheaper GPU (one L4 or RTX PRO 4500) through [Strata](https://github.com/Niko1221/Strata), with 1,048,576 tokens of context. Its measured speed is in `bench/results/budget-strata-iq4-gemini-2026-12-17.json`.

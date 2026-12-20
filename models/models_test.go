@@ -91,6 +91,26 @@ func TestCatalogContents(t *testing.T) {
 	}
 }
 
+// TestBudgetProfile pins the budget tier's instance types (D28): the three
+// L4 ones plus the two G7 ones, one RTX PRO 4500 each.
+func TestBudgetProfile(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	p, ok := c.GPUProfiles["budget-gpu"]
+	if !ok {
+		t.Fatal("the budget-gpu profile is missing")
+	}
+	want := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}
+	if !slices.Equal(p.InstanceTypes, want) {
+		t.Errorf("budget-gpu instance types = %q, want %q", p.InstanceTypes, want)
+	}
+	if p.RootGB != 120 || p.SpotAllocation != "price-capacity-optimized" {
+		t.Errorf("budget-gpu: root_gb %d, spot allocation %q", p.RootGB, p.SpotAllocation)
+	}
+}
+
 // TestDevTinyContextMatchesTheLocalBackend keeps the three places that size
 // dev-tiny in step. opencode is told the catalog's context, so the server it
 // reaches, deployed or local, has to be started with that much.
