@@ -212,7 +212,7 @@ models:
     served_name: vramless/qwen4-35b-budget
     gpu_profile: budget-gpu
     engine: strata                         # D24; llamacpp until 2026-12-17
-    image: ghcr.io/niko1221/strata:<version>-cuda12@sha256:<digest>
+    image: ghcr.io/niko1221/strata:<version>-cuda13@sha256:<digest>
     files: [UD-IQ4_XS/...-00001-of-00002.gguf, UD-Q4_K_XL/...-00002-of-00002.gguf, MTP/..., UD-Q6_K_XL/...-00002-of-00002.gguf]
     args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, DRAFTING=dflash2, 'STRATA_SET=... ple-gguf=/models/UD-Q6_K_XL/...', ...]   # the image's settings, each explained in the catalog
     context: <chosen from the sweep>
@@ -259,7 +259,7 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4 (g6, gr6) or one RTX PRO 4500 (g7), each with an NVMe instance store
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4 (g6, gr6) or one RTX PRO 4500 (g7), each with an NVMe instance store
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
 ```
 
@@ -464,7 +464,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` profile's types (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge), g5.xlarge and m7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` profile's types (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
@@ -779,8 +779,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks**
 - **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`, `budget-strata-iq4-gemini-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
 - **Status (2026-12-17, evening):** the code is merged with the speeds measured above. The two live checks that need a running L4 (opencode's three tasks, three cold starts) stay open: `up --budget` waited from 16:01 UTC to past 19:00 UTC and no L4 launched (every `budget-gpu` type had a Spot placement score of 1 in every zone, and every attempt failed with `UnfulfillableCapacity`). momoElbn retries once a day. A request for 8 vCPUs of On-Demand G quota is open (the quota was 0), for a speed benchmark that doesn't need Spot; a cold start and the Spot price still do.
-- **Status (2026-12-20):** the profile became five types: the three L4 ones (g6.2xlarge, g6.4xlarge, gr6.4xlarge) plus g7.2xlarge and g7.4xlarge, one RTX PRO 4500 (32 GB) each; g6.8xlarge is dropped (D28). `VRAMLESS_INSTANCE_TYPE` narrows a run to one of the profile's types, so each can be checked on its own. Whether Strata's pinned CUDA 12 image loads the model on the RTX PRO 4500 is the live check below.
-- [ ] `up --budget` on a g7.2xlarge and on a g7.4xlarge, each on its own stack beside a running one: the model loads (Strata ready, the catalog's context served, a request answered through the GPU), and the running stack is untouched.
+- **Status (2026-12-20):** the live checks ran on throwaway stacks beside the running one, each on a single instance type via `VRAMLESS_INSTANCE_TYPE`. The **g7.4xlarge** (one RTX PRO 4500, 32 GB) **passes** on `0.2.33-cuda13`: model ready, the 1,048,576-token context served (`bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json`). The **g7.2xlarge fails** on both the CUDA 12 and CUDA 13 images: the engine hangs loading the model on its 32 GiB of RAM — Strata plans from the whole computer's RAM and loads tens of GB into it; it is dropped, and g6.2xlarge's same 32 GiB is untested (`bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json`). The budget image moved to Strata's **CUDA 13** flavor — its cuda12 flavor is for driver 575–579 — and a **gr6.4xlarge regression** on it passes at D24's speeds (`bench/results/budget-strata-gr6-4xlarge-cuda13-2026-12-20.json`). The profile is now g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge (D28).
+- [x] The budget tier's instance types, each on its own stack beside a running one (2026-12-20): g7.4xlarge loads on `0.2.33-cuda13` (ready, the catalog's context served, requests answered); the gr6.4xlarge regression on it passes at D24's speeds; the g7.2xlarge hangs loading on its 32 GiB of RAM on both images and is dropped. The running stack was untouched.
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.

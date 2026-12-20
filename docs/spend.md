@@ -4,3 +4,4 @@ What each live check cost, taken from the AWS Billing console or Cost Explorer (
 
 | Date | Phase | What ran | Spend (USD) | Source |
 |---|---|---|---|---|
+| 2026-12-20 | Budget tier live checks (D28) | Four throwaway-stack runs: two g7.2xlarge (~40 min each, hung loading), one g7.4xlarge (~7 min), one gr6.4xlarge (~10 min), plus their EBS and IPv4 | ≈ $2.1 | Computed from the instances' launch/termination times and the Spot prices `up` read at the runs ($1.31–$1.33 g7.2xlarge, $1.60–$1.72 g7.4xlarge, $0.46–$0.50 gr6.4xlarge); reconcile against Cost Explorer |

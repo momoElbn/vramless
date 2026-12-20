@@ -29,7 +29,7 @@
 set -uo pipefail
 
 REGION="${1:-ca-central-1}"
-read -r -a TYPES <<<"${PREFLIGHT_INSTANCE_TYPES:-g7e.2xlarge g7e.4xlarge g6.2xlarge g6.4xlarge gr6.4xlarge g7.2xlarge g7.4xlarge g5.xlarge m7i.xlarge}"
+read -r -a TYPES <<<"${PREFLIGHT_INSTANCE_TYPES:-g7e.2xlarge g7e.4xlarge g6.2xlarge g6.4xlarge gr6.4xlarge g7.4xlarge g5.xlarge m7i.xlarge}"
 FALLBACK_MATCH="${FALLBACK_MATCH:-Sonnet 5.5}"
 FALLBACK_ROUTING="${FALLBACK_ROUTING:-geo}"
 SPOT_QUOTA_CODE=L-3819A6DF     # All G and VT Spot Instance Requests

@@ -46,9 +46,11 @@ models:
     quant: 4-bit IQ4_XS
     gpu_profile: budget-gpu
     engine: strata
-    # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU
-    # AMI's driver is newer than the 575 it needs.
-    image: ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e
+    # Strata 0.2.33, its CUDA 13 image: Strata's cuda12 flavor is for driver
+    # 575-579 and its engine hangs loading the model on the RTX PRO 4500
+    # (Blackwell), observed 2026-12-20 on a g7.2xlarge; cuda13 is the flavor
+    # for Blackwell and driver 580 or newer, which the GPU AMI's driver is.
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
     # Byte for byte the files Strata pins for UD-IQ4_XS: the model
     # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB; Strata checks it's there,
     # named after UD-Q4_K_XL's) and the MTP layer (1.9 GiB). Then the Q8_0
@@ -218,13 +220,16 @@ fallbacks:
 gpu_profiles:
   rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
   # One GPU per type, so the model and its measured context hold on all of
-  # them: the g6 types carry one L4, the g7 types one RTX PRO 4500 (32 GB).
+  # them: the g6 types carry one L4, the g7 type one RTX PRO 4500 (32 GB).
   # g6.2xlarge (8 vCPUs, 32 GiB), g6.4xlarge (16, 64 GiB), gr6.4xlarge (16,
-  # 128 GiB), g7.2xlarge (8, 32 GiB), g7.4xlarge (16, 64 GiB). Every type has
-  # an NVMe instance store for the model's files. The order isn't a priority:
-  # price-capacity-optimized launches the cheapest type with Spot capacity in
-  # each zone (gr6 and g7 aren't in every zone of ca-central-1). The T4
-  # (g4dn, 16 GB) is left out: the model doesn't fit it (llama.cpp's speed on
-  # it: bench/results/budget-context-2026-12-17.json).
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
+  # 128 GiB), g7.4xlarge (16, 64 GiB). Every type has an NVMe instance store
+  # for the model's files. The order isn't a priority: price-capacity-
+  # optimized launches the cheapest type with Spot capacity in each zone (gr6
+  # and g7 aren't in every zone of ca-central-1). g7.2xlarge is left out:
+  # Strata hangs loading the model on its 32 GiB of RAM, measured 2026-12-20
+  # (bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json); g6.2xlarge
+  # has the same 32 GiB and is untested. The T4 (g4dn, 16 GB) is left out: the
+  # model doesn't fit it (llama.cpp's speed on it:
+  # bench/results/budget-context-2026-12-17.json).
+  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

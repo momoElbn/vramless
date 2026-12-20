@@ -8,8 +8,8 @@ Regular:
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
 Budget:
-  MODEL             GPU                                                          CONTEXT    SPOT NOW
-  qwen4-35b-budget  g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge  1,048,576  -
+  MODEL             GPU                                              CONTEXT    SPOT NOW
+  qwen4-35b-budget  g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge  1,048,576  -
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 

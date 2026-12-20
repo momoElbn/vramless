@@ -102,7 +102,7 @@ func TestBudgetProfile(t *testing.T) {
 	if !ok {
 		t.Fatal("the budget-gpu profile is missing")
 	}
-	want := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}
+	want := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}
 	if !slices.Equal(p.InstanceTypes, want) {
 		t.Errorf("budget-gpu instance types = %q, want %q", p.InstanceTypes, want)
 	}

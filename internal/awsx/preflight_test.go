@@ -149,7 +149,7 @@ func TestQuotaWarnsWithoutRoomForAReplacement(t *testing.T) {
 // instances of any of them, so the check doesn't warn.
 func TestQuotaDoesNotWarnForTheBudgetProfileAt32(t *testing.T) {
 	cloud := awsfake.New(region)
-	types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}
+	types := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}
 	cloud.Offered = append(cloud.Offered, "gr6.4xlarge")
 	cloud.VCPUs["gr6.4xlarge"] = 16
 	cloud.Quotas["L-3819A6DF"] = 32

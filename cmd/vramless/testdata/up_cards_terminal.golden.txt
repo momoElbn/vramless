@@ -15,17 +15,17 @@
 
   ✓ Account ready
 
-  ╭─ What AWS bills ─────────────────────────────────────────────────────────────────────────────╮
-  │                                                                                              │
-  │  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g7.2xlarge or g7.4xlarge,  │
-  │  its 120 GiB disk and public IPv4 address                                                    │
-  │  while it's off: the weights in S3 and the logs                                              │
-  │  No estimate: AWS has no current Spot price for these instance types                         │
-  │                                                                                              │
-  │  Turns itself off after 15m without a request (12h at most).                                 │
-  │  The first start copies the model into your bucket.                                          │
-  │                                                                                              │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+  ╭─ What AWS bills ───────────────────────────────────────────────────────────────────────────╮
+  │                                                                                            │
+  │  while it runs: a Spot g6.2xlarge or g6.4xlarge or gr6.4xlarge or g7.4xlarge, its 120 GiB  │
+  │  disk and public IPv4 address                                                              │
+  │  while it's off: the weights in S3 and the logs                                            │
+  │  No estimate: AWS has no current Spot price for these instance types                       │
+  │                                                                                            │
+  │  Turns itself off after 15m without a request (12h at most).                               │
+  │  The first start copies the model into your bucket.                                        │
+  │                                                                                            │
+  ╰────────────────────────────────────────────────────────────────────────────────────────────╯
 
 Steps:
   1. make the API key in SSM, if it has none

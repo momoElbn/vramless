@@ -37,7 +37,6 @@
         "g6.2xlarge",
         "g6.4xlarge",
         "gr6.4xlarge",
-        "g7.2xlarge",
         "g7.4xlarge"
       ],
       "context": 1048576,

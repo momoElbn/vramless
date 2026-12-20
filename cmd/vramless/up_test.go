@@ -508,7 +508,7 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
@@ -547,7 +547,7 @@ func TestUpBudgetVars(t *testing.T) {
 	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
 		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
 	}
-	if !slices.Equal(v.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}) {
+	if !slices.Equal(v.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}) {
 		t.Errorf("instance_types = %q", v.InstanceTypes)
 	}
 }
@@ -622,7 +622,7 @@ func TestUpInstanceTypeOverride(t *testing.T) {
 	}
 
 	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g6.8xlarge")
-	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `profile budget-gpu has g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.2xlarge, g7.4xlarge, not g6.8xlarge`) {
+	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `profile budget-gpu has g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge, not g6.8xlarge`) {
 		t.Errorf("VRAMLESS_INSTANCE_TYPE=g6.8xlarge: %v", err)
 	}
 
@@ -630,7 +630,7 @@ func TestUpInstanceTypeOverride(t *testing.T) {
 	// run's, and the next up is back to the whole profile.
 	t.Setenv("VRAMLESS_INSTANCE_TYPE", "")
 	h.mustUp("--budget", "--dry-run")
-	if !slices.Equal(h.planned.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.2xlarge", "g7.4xlarge"}) {
+	if !slices.Equal(h.planned.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}) {
 		t.Errorf("instance_types = %q, want the whole profile", h.planned.InstanceTypes)
 	}
 }
