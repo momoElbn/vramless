@@ -27,6 +27,7 @@ import (
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/meter"
+	"github.com/momoElbn/vramless/internal/notify"
 	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/router"
 	"github.com/momoElbn/vramless/internal/telemetry"
@@ -255,6 +256,10 @@ request.`,
 				return err
 			}
 			defer rt.Close()
+			// The gateway watches the GPU long after up returned. When the
+			// fallback answered while it was starting (or being replaced),
+			// the next READY tells the user that new requests moved to it.
+			handover := notify.NewHandover(notify.New(env.goos, env.notifyRun), logger, frontierProviderLabel(frontierName))
 			h, err := api.New(api.Config{
 				Router:     rt,
 				Auth:       clientAuth,
@@ -265,6 +270,7 @@ request.`,
 				Meter:      usage,
 				Metrics:    telemetry.NewMetrics(),
 				Tracer:     tracer,
+				OnFallback: handover.FallbackUsed,
 			})
 			if err != nil {
 				return err
@@ -306,8 +312,9 @@ request.`,
 				var wg sync.WaitGroup
 				defer wg.Wait()
 				defer stop()
-				wg.Add(2)
+				wg.Add(3)
 				go func() { defer wg.Done(); gpu.Run(ctx) }()
+				go func() { defer wg.Done(); handover.Watch(ctx, gpu) }()
 				go func() { defer wg.Done(); updater.Run(ctx) }()
 			}
 			return serveHTTP(ctx, ln, h, logger, shutdownGrace)
@@ -322,6 +329,20 @@ request.`,
 	_ = cmd.Flags().MarkHidden("env-file")
 	_ = cmd.Flags().MarkHidden("log-file")
 	return cmd
+}
+
+// frontierProviderLabel names where the fallback runs for a notification.
+// Empty (a stack with no fallback, or --backend-url) means a generic one.
+func frontierProviderLabel(name string) string {
+	switch name {
+	case "bedrock":
+		return "Amazon Bedrock"
+	case "openrouter":
+		return "OpenRouter"
+	case "api":
+		return "your API"
+	}
+	return ""
 }
 
 // findModel returns the catalog model with the given ID.

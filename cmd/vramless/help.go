@@ -52,10 +52,15 @@ func writeAllCommands(out io.Writer, root *cobra.Command) error {
 		}
 	}
 	slices.SortFunc(others, func(a, b *cobra.Command) int { return strings.Compare(a.Name(), b.Name()) })
+	// One column for both lists, as wide as the longest name.
+	width := 0
+	for _, c := range slices.Concat(everyday, others) {
+		width = max(width, len(c.Name()))
+	}
 	write := func(title string, cmds []*cobra.Command) {
 		fmt.Fprintln(out, title)
 		for _, c := range cmds {
-			fmt.Fprintf(out, "  %-9s %s\n", c.Name(), c.Short)
+			fmt.Fprintf(out, "  %-*s %s\n", width, c.Name(), c.Short)
 		}
 	}
 	write("Every day:", everyday)

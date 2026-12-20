@@ -23,6 +23,7 @@ import (
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/notify"
 	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -68,6 +69,9 @@ type cloudEnv struct {
 	// agentPort and timing are changed by tests; zero means the defaults.
 	agentPort int
 	timing    timing
+	// notifyRun runs the platform's notification command; nil means
+	// service.Exec. Tests replace it to observe the notification.
+	notifyRun notify.RunFunc
 }
 
 func realCloudEnv() cloudEnv {

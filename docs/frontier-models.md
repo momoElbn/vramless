@@ -4,7 +4,11 @@
 
 `vramless init` asks, with arrow keys, whether a frontier model should help your GPU model:
 
-- **Fallback** (recommended): a frontier model answers while the GPU starts, when AWS reclaims the Spot machine, and when the GPU is full.
+- **Fallback** (recommended): a frontier model answers while the GPU starts, when AWS reclaims the Spot machine, and when the GPU is full. Once the GPU is ready again, the gateway sends a desktop notification (macOS and Linux): "GPU model is ready; new requests now use the GPU instead of the fallback." It appears only when the fallback answered a request while the GPU was unavailable, and once per handover. A fallback answer that is already streaming finishes on the frontier model; hybrid plan-agent requests stay on their chosen frontier model.
+
+**Spot reclaim.** When AWS takes the GPU back, the gateway sends a second kind of notification after the fallback starts answering: "AWS reclaimed the GPU; new requests now use the fallback through Amazon Bedrock until the replacement is ready." It names OpenRouter or your API when that is where the fallback runs, and it appears once per reclaim. The replacement becoming ready produces the GPU-ready notification above.
+
+**macOS notifications.** Vramless uses its own small helper app, `~/.vramless/Vramless.app`, so the banner has Vramless's name and icon rather than Script Editor's. macOS asks for notification permission the first time it runs; if notifications were denied, allow Vramless in System Settings → Notifications. Test both messages without AWS or a GPU with `vramless notify-test`. On Linux, install `notify-send` (libnotify).
 - **Fallback and hybrid**: hybrid also sends opencode's *plan* agent to a frontier model, while the *build* agent stays on your GPU. Planning never wakes the GPU, is billed per token, and `vramless status` and `vramless cost` show it apart from the fallback. It needs opencode 2.5.1 or later; `vramless up --hybrid <model>` or `--hybrid off` changes it.
 - **Hybrid only**, or **neither** (every request waits for your GPU).
 
