@@ -25,6 +25,26 @@ const (
 	StatusStable    Status = "stable" // needs a results file in evals/results/
 )
 
+// Tier is the catalog tier a model belongs to: what `vramless models` and
+// the tier question show it under. The model is the tier's concrete
+// variant: its instance types, engine, context and speed.
+type Tier string
+
+// Tiers. A model's tier decides the box it appears in and the `--tier` value
+// that selects it; the model is the variant (its GPU, context and engine).
+const (
+	TierBudget  Tier = "budget"  // the cheapest GPU; one session
+	TierPremium Tier = "premium" // a faster or larger-context GPU for solo use
+	TierTeam    Tier = "team"    // a GPU for several people at once (Phase 12)
+	TierTrial   Tier = "trial"   // a small model on a CPU
+)
+
+// Tiers lists the tiers in the order the CLI shows them.
+var Tiers = []Tier{TierBudget, TierPremium, TierTeam, TierTrial}
+
+// ValidTier reports whether t is a catalog tier.
+func ValidTier(t Tier) bool { return slices.Contains(Tiers, t) }
+
 // Geo keys a frontier model's inference profiles: the country all of a
 // profile's destination Regions are in (ca, us), or global.
 type Geo string
@@ -109,8 +129,11 @@ type Catalog struct {
 
 // Model is one self-hosted model and how its engine serves it.
 type Model struct {
-	ID         string `yaml:"id"`
-	Status     Status `yaml:"status"`
+	ID     string `yaml:"id"`
+	Status Status `yaml:"status"`
+	// Tier is the catalog tier the model is shown under (budget, premium,
+	// team, trial). Required: every deployable model belongs to one.
+	Tier       Tier   `yaml:"tier"`
 	HFRepo     string `yaml:"hf_repo,omitempty"`
 	Revision   string `yaml:"revision,omitempty"` // a 40-character commit SHA
 	ServedName string `yaml:"served_name,omitempty"`

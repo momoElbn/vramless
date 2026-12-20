@@ -139,7 +139,7 @@ func TestUpCardsOnATerminal(t *testing.T) {
 	h.load = models.Load // the shipped catalog: the budget model is pinned there
 	h.withPrices()
 	h.env.screen = func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 100} }
-	out, err := h.up("--budget", "--hybrid", "ergo", "--dry-run", "--yes")
+	out, err := h.up("--tier", "budget", "--hybrid", "ergo", "--dry-run", "--yes")
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}

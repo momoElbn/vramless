@@ -1,6 +1,7 @@
 # Invalid: call-in-wrong-country. Otherwise identical to valid.yaml.
 models:
   - id: big
+    tier: team
     status: stable
     hf_repo: Example/Big-FP8
     revision: 0123456789abcdef0123456789abcdef01234567
@@ -10,7 +11,8 @@ models:
     args: [--enable-prefix-caching, --max-model-len, auto]
     max_concurrency: 16
     fallback: sonnet
-  - id: small # not pinned yet: valid, but not enabled
+  - id: small
+    tier: trial # not pinned yet: valid, but not enabled
     gpu_profile: cpu
     fallback: "off"
 

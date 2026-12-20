@@ -107,6 +107,11 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	if !nameRE.MatchString(m.ID) {
 		add("id: use lowercase letters, digits, dots and hyphens")
 	}
+	if m.Tier == "" {
+		add("tier is missing: one of %s", strings.Join(tierNames(), ", "))
+	} else if !ValidTier(m.Tier) {
+		add("tier %q: want one of %s", m.Tier, strings.Join(tierNames(), ", "))
+	}
 	if m.HFRepo != "" && !hfRepoRE.MatchString(m.HFRepo) {
 		add("hf_repo %q: want owner/name", m.HFRepo)
 	}
@@ -175,6 +180,14 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 
 // validateLlamaCpp checks what llama.cpp needs: the files to copy to the
 // instance, and --model naming one of them under /models.
+func tierNames() []string {
+	out := make([]string, len(Tiers))
+	for i, t := range Tiers {
+		out[i] = string(t)
+	}
+	return out
+}
+
 func (m Model) validateLlamaCpp() []error {
 	var errs []error
 	add := func(format string, args ...any) {

@@ -91,23 +91,33 @@ func TestCatalogContents(t *testing.T) {
 	}
 }
 
-// TestBudgetProfile pins the budget tier's instance types (D28): the three
-// L4 ones plus the two G7 ones, one RTX PRO 4500 each.
-func TestBudgetProfile(t *testing.T) {
+// TestTiers pins the catalog's tiers (D29): the budget tier's two L4 types,
+// the premium tier's RTX PRO 4500, and the team tier's 96 GB GPU.
+func TestTiers(t *testing.T) {
 	c, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	p, ok := c.GPUProfiles["budget-gpu"]
-	if !ok {
-		t.Fatal("the budget-gpu profile is missing")
+	for profile, want := range map[string][]string{
+		"budget-gpu":  {"g6.4xlarge", "gr6.4xlarge"},
+		"premium-gpu": {"g7.4xlarge", "g7.2xlarge"},
+	} {
+		p, ok := c.GPUProfiles[profile]
+		if !ok {
+			t.Errorf("the %s profile is missing", profile)
+			continue
+		}
+		if !slices.Equal(p.InstanceTypes, want) {
+			t.Errorf("%s instance types = %q, want %q", profile, p.InstanceTypes, want)
+		}
+		if p.RootGB != 120 || p.SpotAllocation != "price-capacity-optimized" {
+			t.Errorf("%s: root_gb %d, spot allocation %q", profile, p.RootGB, p.SpotAllocation)
+		}
 	}
-	want := []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}
-	if !slices.Equal(p.InstanceTypes, want) {
-		t.Errorf("budget-gpu instance types = %q, want %q", p.InstanceTypes, want)
-	}
-	if p.RootGB != 120 || p.SpotAllocation != "price-capacity-optimized" {
-		t.Errorf("budget-gpu: root_gb %d, spot allocation %q", p.RootGB, p.SpotAllocation)
+	for _, m := range c.Models {
+		if m.Tier == "" {
+			t.Errorf("model %s has no tier", m.ID)
+		}
 	}
 }
 

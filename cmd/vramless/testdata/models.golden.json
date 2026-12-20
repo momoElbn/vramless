@@ -5,7 +5,33 @@
   "fallback": "ergo",
   "provider": "bedrock",
   "aws": true,
-  "regular": [
+  "budget": [
+    {
+      "id": "qwen4-35b-budget",
+      "enabled": true,
+      "instance_types": [
+        "g6.4xlarge",
+        "gr6.4xlarge"
+      ],
+      "context": 1048576,
+      "spot_low": null,
+      "spot_high": null
+    }
+  ],
+  "premium": [
+    {
+      "id": "qwen4-35b-premium",
+      "enabled": true,
+      "instance_types": [
+        "g7.4xlarge",
+        "g7.2xlarge"
+      ],
+      "context": 1048576,
+      "spot_low": null,
+      "spot_high": null
+    }
+  ],
+  "team": [
     {
       "id": "qwen4-35b",
       "enabled": true,
@@ -16,7 +42,9 @@
       "context": 1048576,
       "spot_low": null,
       "spot_high": null
-    },
+    }
+  ],
+  "trial": [
     {
       "id": "dev-tiny",
       "enabled": true,
@@ -27,21 +55,6 @@
       "context": 32768,
       "spot_low": 0.1,
       "spot_high": 0.2
-    }
-  ],
-  "budget": [
-    {
-      "id": "qwen4-35b-budget",
-      "enabled": true,
-      "instance_types": [
-        "g6.2xlarge",
-        "g6.4xlarge",
-        "gr6.4xlarge",
-        "g7.4xlarge"
-      ],
-      "context": 1048576,
-      "spot_low": null,
-      "spot_high": null
     }
   ],
   "frontier": [

@@ -8,6 +8,8 @@
 models:
   - id: qwen4-35b
     status: candidate
+    tier: team   # the 96 GB GPU for several people at once (Phase 12);
+                 # a solo stack serves it until team mode exists
     hf_repo: Qwen/Qwen4-35B-A3B-FP8
     revision: 96ea0a8503cae69ab63ba4710bce595e50d2998e
     # The image vLLM's Qwen4 recipe names; Qwen4 isn't in a vLLM release yet.
@@ -31,8 +33,9 @@ models:
     max_concurrency: 16
     fallback: ergo
 
-  - id: qwen4-35b-budget # selected by --budget
+  - id: qwen4-35b-budget # selected by --tier budget
     status: candidate
+    tier: budget
     # Unsloth's UD-IQ4_XS GGUF with the Q8_0 n-gram table, served by Strata
     # (Phase 9B, D18, D24): every expert fits the L4, the n-gram table is
     # read from disk, and DFlash2 drafts. Measured with exactly these
@@ -82,8 +85,36 @@ models:
     max_output: 32768
     max_concurrency: 1
 
+  - id: qwen4-35b-premium # selected by --tier premium
+    status: candidate
+    tier: premium
+    # The same files and engine settings as the budget model, on the RTX PRO
+    # 4500 (32 GB): more room than an L4 and more Spot capacity. Both G7 types
+    # serve it: the g7.4xlarge at 1,048,576 tokens
+    # (bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json) and the
+    # g7.2xlarge at 524,288, its 32 GiB of RAM hanging at more
+    # (bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json).
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+    served_name: vramless/qwen4-35b-premium
+    quant: 4-bit IQ4_XS
+    gpu_profile: premium-gpu
+    engine: strata
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
+    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
+            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
+    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
+    context: 1048576   # measured on the g7.4xlarge: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json; the g7.2xlarge serves 524,288
+    max_output: 32768
+    max_concurrency: 1
+
   - id: dev-tiny
     status: candidate
+    tier: trial
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     revision: 2e1fd397ee46e1388853d2af2c993145b0f1098a
     image: vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
@@ -225,11 +256,17 @@ gpu_profiles:
   # 128 GiB), g7.4xlarge (16, 64 GiB). Every type has an NVMe instance store
   # for the model's files. The order isn't a priority: price-capacity-
   # optimized launches the cheapest type with Spot capacity in each zone (gr6
-  # and g7 aren't in every zone of ca-central-1). g7.2xlarge is left out:
-  # Strata hangs loading the model on its 32 GiB of RAM, measured 2026-12-20
-  # (bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json); g6.2xlarge
-  # has the same 32 GiB and is untested. The T4 (g4dn, 16 GB) is left out: the
+  # and g7 aren't in every zone of ca-central-1). g7.2xlarge is left out: it
+  # hangs loading the model at 1,048,576 tokens of context (32 GiB of RAM;
+  # bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json), so it
+  # needs a smaller context before it can join the catalog. g6.2xlarge has
+  # the same 32 GiB and is untested. The T4 (g4dn, 16 GB) is left out: the
   # model doesn't fit it (llama.cpp's speed on it:
   # bench/results/budget-context-2026-12-17.json).
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
+  budget-gpu:     { instance_types: [g6.4xlarge, gr6.4xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
+  # The Premium tier: one RTX PRO 4500 (32 GB). The g7.4xlarge serves it at
+  # 1M context; the g7.2xlarge's 32 GiB of RAM hangs at more than 524,288,
+  # so a stack on it serves 512k (the g7.2xlarge's result:
+  # bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json).
+  premium-gpu:    { instance_types: [g7.4xlarge, g7.2xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
   cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }

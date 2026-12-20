@@ -241,7 +241,7 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Which tier?", "Regular · qwen4-35b", "on a GPU", "Trial · dev-tiny · small, on a CPU, to try Vramless",
+	contains(t, out, "Which tier?", "Team · preview · solo until Phase 12 · qwen4-35b", "Trial · dev-tiny · small, on a CPU, to try Vramless",
 		"Should a frontier model help your GPU model?", "1. Fallback: a frontier model answers while your GPU starts or is busy (recommended)",
 		"4. Neither: every request waits for your GPU")
 	if strings.Contains(out, "How long may the GPU idle") {
@@ -250,15 +250,20 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 15m")
 }
 
-func TestInitBudgetFlagPicksTheBudgetModel(t *testing.T) {
+func TestInitTierFlagPicksTheTiersModel(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
-	if _, err := h.init("", "--budget", "--fallback", "off", "--yes"); err != nil {
-		t.Fatal(err)
+	for tier, model := range map[string]string{"budget": "qwen4-35b-budget", "premium": "qwen4-35b-premium"} {
+		if _, err := h.init("", "--tier", tier, "--fallback", "off", "--yes"); err != nil {
+			t.Fatal(err)
+		}
+		contains(t, h.configFile(), "model: "+model)
 	}
-	contains(t, h.configFile(), "model: qwen4-35b-budget")
-	if _, err := h.init("", "--budget", "--model", "dev-tiny", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "not both") {
-		t.Errorf("--budget with --model: err = %v", err)
+	if _, err := h.init("", "--tier", "budget", "--model", "dev-tiny", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("--tier with --model: err = %v", err)
+	}
+	if _, err := h.init("", "--tier", "nonsense", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "use budget, premium, team or trial") {
+		t.Errorf("--tier nonsense: err = %v", err)
 	}
 }
 

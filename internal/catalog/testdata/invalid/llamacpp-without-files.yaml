@@ -1,6 +1,7 @@
 # Invalid: llamacpp-without-files. Otherwise identical to valid.yaml, plus a llama.cpp model without files.
 models:
   - id: big
+    tier: team
     status: stable
     hf_repo: Example/Big-FP8
     revision: 0123456789abcdef0123456789abcdef01234567
@@ -10,10 +11,12 @@ models:
     args: [--enable-prefix-caching, --max-model-len, auto]
     max_concurrency: 16
     fallback: sonnet
-  - id: small # not pinned yet: valid, but not enabled
+  - id: small
+    tier: trial # not pinned yet: valid, but not enabled
     gpu_profile: cpu
     fallback: "off"
-  - id: gguf # served by llama.cpp from two files of a GGUF repository
+  - id: gguf
+    tier: budget # served by llama.cpp from two files of a GGUF repository
     hf_repo: Example/Big-GGUF
     revision: 89abcdef0123456789abcdef0123456789abcdef
     gpu_profile: cpu

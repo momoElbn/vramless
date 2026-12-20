@@ -360,7 +360,7 @@ func TestUpFailures(t *testing.T) {
 		wantOutput string
 	}{
 		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
-		{name: "two models", args: []string{"--budget", "--model", "dev-tiny"}, want: "not both"},
+		{name: "two models", args: []string{"--tier", "budget", "--model", "dev-tiny"}, want: "not both"},
 		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
 		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},
 		{
@@ -504,25 +504,25 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	}
 	h := newHarness(t)
 	h.load = budget(0, 0)
-	out, err := h.up("--budget", "--dry-run")
+	out, err := h.up("--tier", "budget", "--dry-run")
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.4xlarge, gr6.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
 
 	h = newHarness(t)
 	h.load = budget(20480, 5120)
-	contains(t, h.mustUp("--budget", "--dry-run"), "served by Strata, with 20,480 tokens of context as measured and up to 5,120 per answer.")
+	contains(t, h.mustUp("--tier", "budget", "--dry-run"), "served by Strata, with 20,480 tokens of context as measured and up to 5,120 per answer.")
 }
 
 // The shipped budget model: what `up --budget --dry-run` says, pinned.
 func TestUpBudgetDryRun(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
-	out := h.mustUp("--budget", "--dry-run")
+	out := h.mustUp("--tier", "budget", "--dry-run")
 	// A path under the home directory is written with the separators the golden file uses.
 	out = regexp.MustCompile(`\$HOME[^\s)]*`).ReplaceAllStringFunc(strings.ReplaceAll(out, h.home, "$HOME"), filepath.ToSlash)
 	golden(t, "up_budget_dry_run.golden.txt", out)
@@ -534,7 +534,7 @@ func TestUpBudgetDryRun(t *testing.T) {
 func TestUpBudgetVars(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
-	h.mustUp("--budget", "--dry-run")
+	h.mustUp("--tier", "budget", "--dry-run")
 	v := h.planned
 	if args := v.EngineArgs; len(args) < 3 || args[0] != "CONTEXT=1048576" || args[2] != "MODEL=UD-IQ4_XS" || slices.Contains(args, "--alias") {
 		t.Errorf("engine_args = %q", args)
@@ -547,7 +547,7 @@ func TestUpBudgetVars(t *testing.T) {
 	if !strings.Contains(set, "ple-gguf=/models/"+v.ModelFiles[3]) {
 		t.Errorf("STRATA_SET = %q, files %q", set, v.ModelFiles)
 	}
-	if !slices.Equal(v.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}) {
+	if !slices.Equal(v.InstanceTypes, []string{"g6.4xlarge", "gr6.4xlarge"}) {
 		t.Errorf("instance_types = %q", v.InstanceTypes)
 	}
 }
@@ -578,7 +578,7 @@ func TestUpLlamaCppVars(t *testing.T) {
 		}
 		return c, nil
 	}
-	h.mustUp("--budget", "--dry-run")
+	h.mustUp("--tier", "budget", "--dry-run")
 	if args := h.planned.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget" || args[2] != "--model" {
 		t.Errorf("engine_args = %q", args)
 	}
@@ -593,7 +593,7 @@ func TestUpContextOverride(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
 	t.Setenv("VRAMLESS_CONTEXT", "262144")
-	out := h.mustUp("--budget", "--dry-run")
+	out := h.mustUp("--tier", "budget", "--dry-run")
 	contains(t, out, "with 262,144 tokens of context for this run (VRAMLESS_CONTEXT) and up to 32,768 per answer")
 	if strings.Contains(out, "as measured") {
 		t.Errorf("a context for one run is called measured:\n%s", out)
@@ -603,7 +603,7 @@ func TestUpContextOverride(t *testing.T) {
 	}
 
 	t.Setenv("VRAMLESS_CONTEXT", "lots")
-	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), "want a number of tokens") {
+	if _, err := h.up("--tier", "budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), "want a number of tokens") {
 		t.Errorf("VRAMLESS_CONTEXT=lots: %v", err)
 	}
 }
@@ -614,23 +614,23 @@ func TestUpContextOverride(t *testing.T) {
 func TestUpInstanceTypeOverride(t *testing.T) {
 	h := newHarness(t)
 	h.load = models.Load
-	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g7.4xlarge")
-	out := h.mustUp("--budget", "--dry-run")
-	contains(t, out, "Instance type g7.4xlarge for this run only (VRAMLESS_INSTANCE_TYPE)")
-	if !slices.Equal(h.planned.InstanceTypes, []string{"g7.4xlarge"}) {
-		t.Errorf("instance_types = %q, want [g7.4xlarge]", h.planned.InstanceTypes)
+	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g6.4xlarge")
+	out := h.mustUp("--tier", "budget", "--dry-run")
+	contains(t, out, "Instance type g6.4xlarge for this run only (VRAMLESS_INSTANCE_TYPE)")
+	if !slices.Equal(h.planned.InstanceTypes, []string{"g6.4xlarge"}) {
+		t.Errorf("instance_types = %q, want [g6.4xlarge]", h.planned.InstanceTypes)
 	}
 
-	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g6.8xlarge")
-	if _, err := h.up("--budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `profile budget-gpu has g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge, not g6.8xlarge`) {
-		t.Errorf("VRAMLESS_INSTANCE_TYPE=g6.8xlarge: %v", err)
+	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g7.4xlarge")
+	if _, err := h.up("--tier", "budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `profile budget-gpu has g6.4xlarge, gr6.4xlarge, not g7.4xlarge`) {
+		t.Errorf("VRAMLESS_INSTANCE_TYPE=g7.4xlarge: %v", err)
 	}
 
 	// The stack's config never holds an instance type: the override is one
 	// run's, and the next up is back to the whole profile.
 	t.Setenv("VRAMLESS_INSTANCE_TYPE", "")
-	h.mustUp("--budget", "--dry-run")
-	if !slices.Equal(h.planned.InstanceTypes, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge", "g7.4xlarge"}) {
+	h.mustUp("--tier", "budget", "--dry-run")
+	if !slices.Equal(h.planned.InstanceTypes, []string{"g6.4xlarge", "gr6.4xlarge"}) {
 		t.Errorf("instance_types = %q, want the whole profile", h.planned.InstanceTypes)
 	}
 }

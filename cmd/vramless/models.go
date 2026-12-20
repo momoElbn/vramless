@@ -50,7 +50,7 @@ func newModelsCmd(load catalogLoader, scores scoreLoaders, env cloudEnv) *cobra.
 
 Regular   the models that run on the stack's GPU, with the GPU's instance types,
           their context and the Spot price an hour now
-Budget    the budget model (vramless up --budget), the same way
+Budget    the budget tier's model (vramless up --tier budget), the same way
 Frontier  the frontier models through the stack's provider (OpenRouter or
           Bedrock; --provider shows the other), one of which answers while the
           GPU is off or busy (--fallback): whether a new AWS account can call
@@ -102,8 +102,10 @@ type modelsView struct {
 	// AWS is false when AWS couldn't be read: Spot prices, Regions and
 	// quotas are then left out.
 	AWS      bool          `json:"aws"`
-	Regular  []gpuRow      `json:"regular"`
 	Budget   []gpuRow      `json:"budget"`
+	Premium  []gpuRow      `json:"premium"`
+	Team     []gpuRow      `json:"team"`
+	Trial    []gpuRow      `json:"trial"`
 	Frontier []frontierRow `json:"frontier"`
 	// Scores says where the AA scores come from; nil when this release has
 	// none.
@@ -221,10 +223,15 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 				row.SpotLow, row.SpotHigh = &p.SpotLow, &p.SpotHigh
 			}
 		}
-		if m.ID == budgetModel {
+		switch m.Tier {
+		case catalog.TierBudget:
 			v.Budget = append(v.Budget, row)
-		} else {
-			v.Regular = append(v.Regular, row)
+		case catalog.TierPremium:
+			v.Premium = append(v.Premium, row)
+		case catalog.TierTeam:
+			v.Team = append(v.Team, row)
+		case catalog.TierTrial:
+			v.Trial = append(v.Trial, row)
 		}
 	}
 
@@ -370,10 +377,15 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		return lines
 	}
-	u.Box("Regular", gpuLines(v.Regular)...)
-	fmt.Fprintln(out)
-	u.Box("Budget", gpuLines(v.Budget)...)
-	fmt.Fprintln(out)
+	for _, box := range []struct {
+		name string
+		rows []gpuRow
+	}{{"Budget", v.Budget}, {"Premium", v.Premium}, {"Team", v.Team}, {"Trial", v.Trial}} {
+		if len(box.rows) > 0 {
+			u.Box(box.name, gpuLines(box.rows)...)
+			fmt.Fprintln(out)
+		}
+	}
 
 	utf8 := u.Env().UTF8
 	row := func(r frontierRow) (model, weights, price string) {

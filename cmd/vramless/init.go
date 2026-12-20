@@ -28,10 +28,11 @@ type initOptions struct {
 	noBrowser, keyStdin                    bool
 	spendingCap                            float64
 	yes                                    bool
-	// budget picks the budget tier's model, as `up --budget` does.
-	budget bool
+	// tier picks a catalog tier's model (budget, premium, team, trial), as
+	// `up --tier` does; empty asks.
+	tier string
 	// gpu is "off" for a stack with no GPU (Phase 10D), "on" for one with;
-	// empty asks, with the tier question's fourth answer.
+	// empty asks, with the tier question's last answer.
 	gpu string
 	// fromUp is set when the first `up` of a stack runs this setup: the
 	// headline and the next step are up's.
@@ -46,8 +47,9 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 		Use:   "init",
 		Short: "Check your AWS account and choose your settings",
 		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
-and opencode, say how to fix what fails, then ask which tier to use (regular,
-budget, a small trial on a CPU, or frontier models only with no GPU), whether
+and opencode, say how to fix what fails, then ask which tier to use (budget,
+premium, team, a small trial on a CPU, or frontier models only with no GPU),
+whether
 a frontier model helps it (a fallback while the GPU is off, hybrid planning,
 both or neither), and where frontier models run (OpenRouter, Bedrock or your
 own OpenAI-compatible API).
@@ -73,7 +75,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium, team, trial")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU and nothing in AWS but the gateway's key")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
@@ -118,19 +120,23 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if len(deployable) == 0 {
 		return errors.New("the catalog has no model that can be deployed yet")
 	}
-	if o.budget {
-		if o.model != "" && o.model != budgetModel {
-			return errors.New("--budget selects its own model: give --budget or --model, not both")
+	if o.tier != "" {
+		if o.model != "" {
+			return errors.New("--tier selects a tier's model: give --tier or --model, not both")
 		}
-		o.model = budgetModel
+		m, ok := tierModel(cat, o.tier)
+		if !ok {
+			return fmt.Errorf("--tier %q: use budget, premium, team or trial", o.tier)
+		}
+		o.model = m.ID
 	}
 	switch o.gpu {
 	case "", string(config.GPUOn), string(config.GPUOff):
 	default:
 		return fmt.Errorf("--gpu %q: use on or off", o.gpu)
 	}
-	if o.gpu == string(config.GPUOff) && (o.model != "" || o.budget) {
-		return errors.New("--model and --budget choose a GPU model; with --gpu off the frontier model is named by --fallback")
+	if o.gpu == string(config.GPUOff) && (o.model != "" || o.tier != "") {
+		return errors.New("--model and --tier choose a GPU model; with --gpu off the frontier model is named by --fallback")
 	}
 	if o.gpu == string(config.GPUOff) && (o.hybrid != "" && o.hybrid != config.HybridOff || o.fallback == config.FallbackOff) {
 		return errors.New("--gpu off: the frontier model answers everything, so --fallback can't be off and --hybrid doesn't apply")
@@ -508,13 +514,18 @@ func tierLabel(m catalog.Model) string {
 		facts = append(facts, m.Quant)
 	}
 	facts = append(facts, m.EngineTitle())
-	switch m.GPUProfile {
-	case cpuProfile:
+	title := m.Tier
+	switch m.Tier {
+	case catalog.TierBudget:
+		title = "Budget"
+	case catalog.TierPremium:
+		title = "Premium"
+	case catalog.TierTeam:
+		title = "Team · preview · solo until Phase 12"
+	case catalog.TierTrial:
 		return "Trial · " + m.ID + " · small, on a CPU, to try Vramless"
-	case "budget-gpu":
-		return "Budget · " + m.ID + " · " + strings.Join(facts, " · ") + " · a smaller, cheaper GPU"
 	}
-	return "Regular · " + m.ID + " · " + strings.Join(facts, " · ") + " · on a GPU"
+	return string(title) + " · " + m.ID + " · " + strings.Join(facts, " · ")
 }
 
 func fallbackNames(c *catalog.Catalog) string {

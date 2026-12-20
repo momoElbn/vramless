@@ -50,7 +50,7 @@ func TestUpFrontierOnlyFlagsAndStates(t *testing.T) {
 		want string
 	}{
 		"a GPU model":       {[]string{"--gpu", "off", "--model", "dev-tiny"}, "choose a GPU model"},
-		"the budget model":  {[]string{"--gpu", "off", "--budget"}, "choose a GPU model"},
+		"the budget model":  {[]string{"--gpu", "off", "--tier", "budget"}, "choose a GPU model"},
 		"hybrid":            {[]string{"--gpu", "off", "--hybrid", "ergo"}, "don't go together"},
 		"no frontier model": {[]string{"--gpu", "off", "--fallback", "off"}, "can't be off"},
 		"a wrong value":     {[]string{"--gpu", "maybe"}, "use on or off"},
