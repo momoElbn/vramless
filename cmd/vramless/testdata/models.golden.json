@@ -7,7 +7,7 @@
   "aws": true,
   "budget": [
     {
-      "id": "qwen4-35b-budget",
+      "id": "qwen4-35b-budget-1m",
       "enabled": true,
       "instance_types": [
         "g6.4xlarge",
@@ -20,20 +20,29 @@
   ],
   "premium": [
     {
-      "id": "qwen4-35b-premium",
+      "id": "qwen4-35b-premium-1m",
       "enabled": true,
       "instance_types": [
-        "g7.4xlarge",
-        "g7.2xlarge"
+        "g7.4xlarge"
       ],
       "context": 1048576,
+      "spot_low": null,
+      "spot_high": null
+    },
+    {
+      "id": "qwen4-35b-premium-512k",
+      "enabled": true,
+      "instance_types": [
+        "g7.2xlarge"
+      ],
+      "context": 524288,
       "spot_low": null,
       "spot_high": null
     }
   ],
   "team": [
     {
-      "id": "qwen4-35b",
+      "id": "qwen4-35b-team-1m",
       "enabled": true,
       "instance_types": [
         "g7e.2xlarge",

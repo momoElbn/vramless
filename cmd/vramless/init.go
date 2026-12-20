@@ -197,7 +197,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		checks = []awsx.Check{cred}
 	} else {
 		_, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
-			InstanceTypes: cat.GPUProfiles[probeModel.GPUProfile].InstanceTypes, GPU: probeModel.GPUProfile != cpuProfile,
+			InstanceTypes: probeModel.InstanceTypes, GPU: probeModel.Tier != catalog.TierTrial,
 		})
 	}
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
@@ -230,27 +230,24 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		def := stack.Model
 		if stack.NoGPU() && o.gpu == "" {
 			def = gpuOffChoice
-		} else if m, ok := modelByID(cat, def); !ok || !m.Enabled() || (gpuNotReady && m.GPUProfile != cpuProfile) {
-			def = firstCPU(deployable).ID
-			if gpuNotReady {
-				u.Linef("")
-				u.Notef("The GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.", def)
-			}
 		}
 		u.Linef("")
-		if len(deployable) == 1 {
+		switch {
+		case gpuNotReady:
+			// The GPU quota isn't ready: the CPU model is the default, and
+			// there is no tier to choose between.
+			model = firstCPU(deployable).ID
+			u.Notef("The GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.", model)
+		case len(deployable) == 1:
 			// Nothing to choose between (and so no tier question): --gpu off
 			// still asks for no GPU.
 			model = deployable[0].ID
 			if !u.Pretty() {
 				fmt.Fprintf(out, "Model: %s, the only one that can be deployed yet.\n", model)
 			}
-		} else {
-			options := modelOptions(deployable)
-			if o.gpu == "" {
-				options = append(options, ui.Option{Label: "Frontier only · no GPU, nothing running while you're idle · billed per token", Value: gpuOffChoice})
-			}
-			if model, err = ask.selectOne("Which tier?", options, def); err != nil {
+		default:
+			// Tier → model → context, each able to go back.
+			if model, err = pickGPUModel(ctx, ask, clients, cat, def); err != nil {
 				return err
 			}
 		}
@@ -405,6 +402,13 @@ func (a *asker) selectOne(title string, options []ui.Option, def string) (string
 	return a.p.Select(a.ctx, title, options, def)
 }
 
+func (a *asker) selectWithDescription(title string, options []ui.Option, def string, desc func(value string) string) (string, error) {
+	if !a.interactive {
+		return def, nil
+	}
+	return a.p.SelectWithDescription(a.ctx, title, options, def, desc)
+}
+
 // bedrockProbe makes the one-token call, after asking: it is billed. ran is
 // false when the person said no, or nothing was asked.
 func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, profileID string, yes, terminal bool) (check awsx.Check, ran bool, err error) {
@@ -467,12 +471,7 @@ func deployableModels(c *catalog.Catalog) []catalog.Model {
 }
 
 func modelByID(c *catalog.Catalog, id string) (catalog.Model, bool) {
-	for _, m := range c.Models {
-		if m.ID == id {
-			return m, true
-		}
-	}
-	return catalog.Model{}, false
+	return c.Find(id)
 }
 
 func modelIDs(ms []catalog.Model) string {
@@ -485,7 +484,7 @@ func modelIDs(ms []catalog.Model) string {
 
 func firstCPU(ms []catalog.Model) catalog.Model {
 	for _, m := range ms {
-		if m.GPUProfile == cpuProfile {
+		if m.Tier == catalog.TierTrial {
 			return m
 		}
 	}
@@ -494,39 +493,6 @@ func firstCPU(ms []catalog.Model) catalog.Model {
 
 // gpuOffChoice is the tier question's answer for a stack with no GPU.
 const gpuOffChoice = "gpu-off"
-
-func modelOptions(ms []catalog.Model) []ui.Option {
-	out := make([]ui.Option, len(ms))
-	for i, m := range ms {
-		out[i] = ui.Option{Label: tierLabel(m), Value: m.ID}
-	}
-	return out
-}
-
-// tierLabel is how the model question names a model: its tier, then what it
-// is, on one line.
-func tierLabel(m catalog.Model) string {
-	var facts []string
-	if m.Context > 0 {
-		facts = append(facts, contextLabel(m.Context)+" context")
-	}
-	if m.Quant != "" {
-		facts = append(facts, m.Quant)
-	}
-	facts = append(facts, m.EngineTitle())
-	title := m.Tier
-	switch m.Tier {
-	case catalog.TierBudget:
-		title = "Budget"
-	case catalog.TierPremium:
-		title = "Premium"
-	case catalog.TierTeam:
-		title = "Team · preview · solo until Phase 12"
-	case catalog.TierTrial:
-		return "Trial · " + m.ID + " · small, on a CPU, to try Vramless"
-	}
-	return string(title) + " · " + m.ID + " · " + strings.Join(facts, " · ")
-}
 
 func fallbackNames(c *catalog.Catalog) string {
 	names := make([]string, 0, len(c.Fallbacks))

@@ -1,0 +1,345 @@
+package main
+
+// The tier picker (Phase 12A): tier → model family → context variant, each
+// step able to go back to the one before it. Spot prices and placement scores
+// are read once, before the questions, so the arrows stay instant. Trial is
+// not a tier to choose: it is the CPU fallback when the GPU quota isn't ready.
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/momoElbn/vramless/internal/awsx"
+	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/pricing"
+	"github.com/momoElbn/vramless/internal/ui"
+)
+
+// backChoice is the value of a question's "go back" option.
+const backChoice = "← back"
+
+// keepChoice is the alternatives list's "keep what I chose" option.
+const keepChoice = "← keep my selection"
+
+// variantInfo is what the picker shows beside a model: its Spot price range
+// and its best Spot placement score, read once before the questions.
+type variantInfo struct {
+	price string // "$1.31–$1.72 an hour"; "" when it could not be read
+	score int    // best Spot placement score, 1–10; 0 when unknown
+}
+
+// prefetchVariantInfo reads the Spot price and placement score of every
+// deployable model, so the picker's questions need no further AWS calls. A
+// model whose price or score could not be read simply shows none.
+func prefetchVariantInfo(ctx context.Context, clients *awsx.Clients, models []catalog.Model) map[string]variantInfo {
+	out := map[string]variantInfo{}
+	if clients == nil || clients.EC2 == nil {
+		return out
+	}
+	for _, m := range models {
+		var info variantInfo
+		if low, high, err := pricing.SpotNow(ctx, clients.EC2, m.InstanceTypes); err == nil && high > 0 {
+			info.price = moneyRange(low, high) + " an hour"
+		}
+		if s, ok, err := awsx.SpotPlacement(ctx, clients.EC2, clients.Region, m.InstanceTypes); err == nil && ok {
+			info.score = s.Best
+		}
+		out[m.ID] = info
+	}
+	return out
+}
+
+// pickGPUModel asks which GPU model to serve: the tier, then the model
+// family, then the context variant. Each question after the tier can go back
+// to the one before it. It returns the catalog model's id, or gpuOffChoice
+// for a stack with no GPU. def is the stack's current model, pre-selected
+// where it is still deployable.
+func pickGPUModel(ctx context.Context, ask *asker, clients *awsx.Clients, cat *catalog.Catalog, def string) (string, error) {
+	deployable := deployableModels(cat)
+	info := prefetchVariantInfo(ctx, clients, deployable)
+	defModel, _ := cat.Find(def)
+	tier := defTier(cat, def, defModel)
+	for {
+		t, err := chooseTier(ask, cat, tier)
+		if err != nil {
+			return "", err
+		}
+		if t == gpuOffChoice {
+			return gpuOffChoice, nil
+		}
+		family := defFamily(cat, catalog.Tier(t), defModel)
+		family, err = chooseFamily(ask, cat, catalog.Tier(t), family, info)
+		if err != nil {
+			return "", err
+		}
+		if family == backChoice {
+			continue // back to the tier question
+		}
+		variant := defVariant(cat, catalog.Tier(t), family, defModel)
+		model, err := chooseVariant(ask, cat, catalog.Tier(t), family, variant, info)
+		if err != nil {
+			return "", err
+		}
+		if model == backChoice {
+			continue // back to the family question
+		}
+		kept, chosen, err := confirmAvailability(ctx, ask, cat, model, info)
+		if err != nil {
+			return "", err
+		}
+		if kept {
+			return model, nil
+		}
+		if chosen == backChoice {
+			continue // back to the variant question
+		}
+		return chosen, nil
+	}
+}
+
+// defTier is the tier the tier question starts on: the stack's model's tier
+// when it is a GPU tier that can still be deployed, else the first one.
+func defTier(cat *catalog.Catalog, def string, defModel catalog.Model) string {
+	if def == gpuOffChoice {
+		return gpuOffChoice
+	}
+	if defModel.Enabled() && defModel.Tier != catalog.TierTrial {
+		return string(defModel.Tier)
+	}
+	for _, t := range catalog.Tiers {
+		if t == catalog.TierTrial {
+			continue
+		}
+		if tierHasModel(cat, t) {
+			return string(t)
+		}
+	}
+	return string(catalog.TierBudget)
+}
+
+// defFamily is the family the family question starts on: the stack's model's
+// family within the tier, else the tier's first.
+func defFamily(cat *catalog.Catalog, tier catalog.Tier, defModel catalog.Model) string {
+	if defModel.Enabled() && defModel.Tier == tier && defModel.Family != "" {
+		return defModel.Family
+	}
+	for _, m := range tierModels(cat, tier) {
+		if m.Family != "" {
+			return m.Family
+		}
+	}
+	return ""
+}
+
+// defVariant is the variant the variant question starts on: the stack's model
+// when it is one of the tier's variants of the family, else the largest.
+func defVariant(cat *catalog.Catalog, tier catalog.Tier, family string, defModel catalog.Model) string {
+	variants := familyVariants(cat, tier, family)
+	if len(variants) == 0 {
+		return ""
+	}
+	for _, m := range variants {
+		if m.ID == defModel.ID || slices.Contains(m.LegacyIDs, defModel.ID) {
+			return m.ID
+		}
+	}
+	return variants[0].ID
+}
+
+// tierHasModel reports whether the tier has a deployable model.
+func tierHasModel(cat *catalog.Catalog, tier catalog.Tier) bool {
+	return len(tierModels(cat, tier)) > 0
+}
+
+// tierModels are the tier's deployable models, in catalog order.
+func tierModels(cat *catalog.Catalog, tier catalog.Tier) []catalog.Model {
+	var out []catalog.Model
+	for _, m := range cat.Models {
+		if m.Tier == tier && m.Enabled() {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// chooseTier asks which tier: the ones with a deployable model, plus frontier
+// only. Trial is left out: it is the CPU fallback, not a choice.
+func chooseTier(ask *asker, cat *catalog.Catalog, def string) (string, error) {
+	var options []ui.Option
+	for _, t := range catalog.Tiers {
+		if t == catalog.TierTrial || !tierHasModel(cat, t) {
+			continue
+		}
+		options = append(options, ui.Option{Label: tierTitle(t), Value: string(t)})
+	}
+	options = append(options, ui.Option{Label: "Frontier only · no GPU, nothing running while you're idle · billed per token", Value: gpuOffChoice})
+	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
+		def = options[0].Value
+	}
+	return ask.selectOne("Which tier?", options, def)
+}
+
+// tierTitle is a tier's name as the picker shows it.
+func tierTitle(t catalog.Tier) string {
+	switch t {
+	case catalog.TierBudget:
+		return "Budget · the cheapest GPU, one session at a time"
+	case catalog.TierPremium:
+		return "Premium · a faster GPU, more Spot capacity"
+	case catalog.TierTeam:
+		return "Team · preview · one GPU for several people (solo until Phase 12)"
+	}
+	return string(t)
+}
+
+// chooseFamily asks which model family within the tier. With one family there
+// is nothing to choose, and the question is skipped.
+func chooseFamily(ask *asker, cat *catalog.Catalog, tier catalog.Tier, def string, info map[string]variantInfo) (string, error) {
+	var families []string
+	for _, m := range tierModels(cat, tier) {
+		if m.Family != "" && !slices.Contains(families, m.Family) {
+			families = append(families, m.Family)
+		}
+	}
+	if len(families) <= 1 {
+		if len(families) == 1 {
+			return families[0], nil
+		}
+		return "", fmt.Errorf("no deployable model in the %s tier", tier)
+	}
+	options := []ui.Option{{Label: backChoice, Value: backChoice}}
+	for _, f := range families {
+		options = append(options, ui.Option{Label: familyLabel(cat, tier, f, info), Value: f})
+	}
+	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
+		def = families[0]
+	}
+	return ask.selectOne("Which model?", options, def)
+}
+
+// familyLabel names a family and what it runs on.
+func familyLabel(cat *catalog.Catalog, tier catalog.Tier, family string, info map[string]variantInfo) string {
+	var quants, contexts []string
+	for _, m := range tierModels(cat, tier) {
+		if m.Family != family {
+			continue
+		}
+		if m.Quant != "" && !slices.Contains(quants, m.Quant) {
+			quants = append(quants, m.Quant)
+		}
+		if m.Context > 0 {
+			c := contextLabel(m.Context)
+			if !slices.Contains(contexts, c) {
+				contexts = append(contexts, c)
+			}
+		}
+	}
+	parts := []string{family}
+	if len(quants) > 0 {
+		parts = append(parts, strings.Join(quants, ", "))
+	}
+	if len(contexts) > 0 {
+		parts = append(parts, strings.Join(contexts, ", ")+" context")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// chooseVariant asks which context variant of the family. The highlighted
+// option's Spot price and placement score show in grey beneath it; the arrows
+// move between the variants.
+func chooseVariant(ask *asker, cat *catalog.Catalog, tier catalog.Tier, family, def string, info map[string]variantInfo) (string, error) {
+	variants := familyVariants(cat, tier, family)
+	if len(variants) == 0 {
+		return "", fmt.Errorf("no deployable model for %s in the %s tier", family, tier)
+	}
+	if len(variants) == 1 {
+		return variants[0].ID, nil
+	}
+	options := []ui.Option{{Label: backChoice, Value: backChoice}}
+	for _, m := range variants {
+		options = append(options, ui.Option{Label: variantLabel(m), Value: m.ID})
+	}
+	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
+		def = variants[0].ID
+	}
+	return ask.selectWithDescription("Which context?", options, def, func(value string) string {
+		i, ok := info[value]
+		if !ok {
+			return ""
+		}
+		var parts []string
+		if i.price != "" {
+			parts = append(parts, "Spot now: "+i.price)
+		}
+		if i.score > 0 {
+			parts = append(parts, fmt.Sprintf("Spot placement score %d out of 10", i.score))
+		}
+		return strings.Join(parts, " · ")
+	})
+}
+
+// familyVariants are the tier's deployable models of one family, largest
+// context first.
+func familyVariants(cat *catalog.Catalog, tier catalog.Tier, family string) []catalog.Model {
+	var out []catalog.Model
+	for _, m := range tierModels(cat, tier) {
+		if m.Family == family {
+			out = append(out, m)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b catalog.Model) int { return b.Context - a.Context })
+	return out
+}
+
+// variantLabel names a variant: its context, then what it runs on.
+func variantLabel(m catalog.Model) string {
+	parts := []string{m.Variant, contextLabel(m.Context) + " context"}
+	parts = append(parts, strings.Join(m.InstanceTypes, " or "))
+	return strings.Join(parts, " · ")
+}
+
+// confirmAvailability warns when the chosen variant's Spot placement score is
+// 5 or less, and offers the combinations with more availability. It returns
+// whether the choice stands, and the model to serve when it does not.
+func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, model string, info map[string]variantInfo) (keep bool, chosen string, err error) {
+	i, ok := info[model]
+	if !ok || i.score == 0 || i.score > 5 {
+		return true, model, nil
+	}
+	see, err := ask.p.Confirm(ctx, fmt.Sprintf("Spot availability for this choice looks low (placement score %d out of 10). See the combinations with more availability?", i.score), true)
+	if err != nil {
+		return false, "", err
+	}
+	if !see {
+		return true, model, nil
+	}
+	chosen, err = chooseAlternative(ask, cat, info)
+	if err != nil {
+		return false, "", err
+	}
+	if chosen == keepChoice {
+		return true, model, nil
+	}
+	return false, chosen, nil
+}
+
+// chooseAlternative lists every deployable model, grouped by tier with its
+// Spot price, so the person can move to one with more availability.
+func chooseAlternative(ask *asker, cat *catalog.Catalog, info map[string]variantInfo) (string, error) {
+	options := []ui.Option{{Label: keepChoice, Value: keepChoice}}
+	for _, t := range catalog.Tiers {
+		if t == catalog.TierTrial {
+			continue
+		}
+		for _, m := range tierModels(cat, t) {
+			label := string(t) + " · " + familyLabel(cat, t, m.Family, info) + " · " + m.Variant
+			if i, ok := info[m.ID]; ok && i.price != "" {
+				label += " — " + i.price
+			}
+			options = append(options, ui.Option{Label: label, Value: m.ID})
+		}
+	}
+	return ask.selectOne("Which combination has more availability?", options, keepChoice)
+}

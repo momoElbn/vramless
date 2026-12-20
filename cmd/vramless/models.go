@@ -217,7 +217,7 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 	v.AWS = err == nil
 
 	for _, m := range cat.Models {
-		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: cat.GPUProfiles[m.GPUProfile].InstanceTypes, Context: m.Context}
+		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: m.InstanceTypes, Context: m.Context}
 		if v.AWS && m.Enabled() {
 			if p, err := pricing.Now(ctx, clients, row.InstanceTypes); err == nil && p.SpotHigh > 0 {
 				row.SpotLow, row.SpotHigh = &p.SpotLow, &p.SpotHigh
@@ -600,7 +600,7 @@ for none.`,
 
 func writeModels(w io.Writer, c *catalog.Catalog) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSTATUS\tPROFILE\tENABLED\tFALLBACK")
+	fmt.Fprintln(tw, "ID\tSTATUS\tTIER\tENABLED\tFALLBACK")
 	for _, m := range c.Models {
 		enabled := "no"
 		if m.Enabled() {
@@ -610,7 +610,7 @@ func writeModels(w io.Writer, c *catalog.Catalog) error {
 		if fallback == "" {
 			fallback = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Status, m.GPUProfile, enabled, fallback)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Status, m.Tier, enabled, fallback)
 	}
 	return tw.Flush()
 }

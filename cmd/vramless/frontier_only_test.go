@@ -132,19 +132,20 @@ func TestInitTierQuestionOffersNoGPU(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// The tier (3: frontier only), where it runs (1: Bedrock), which model
-	// (1: Ergo), then the billed Bedrock call.
-	out, err := h.init("3\n1\n1\ny\n")
+	// The tier (2: frontier only, after the Team tier), where it runs
+	// (1: Bedrock), which model (1: Ergo), then the billed Bedrock call.
+	out, err := h.init("2\n1\n1\ny\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Which tier?", "3. Frontier only · no GPU", "Which frontier model answers?")
+	contains(t, out, "Which tier?", "2. Frontier only · no GPU", "Which frontier model answers?")
 	if strings.Contains(out, "Should a frontier model help") {
 		t.Errorf("a stack with no GPU was asked what the frontier model is for:\n%s", out)
 	}
 	contains(t, h.configFile(), `gpu: "off"`, "fallback: ergo")
 
-	// Running init again offers it as the default, and a GPU tier takes it back.
+	// Running init again offers it as the default, and a GPU tier takes it
+	// back: the tier (1: Team), then no frontier model (4).
 	h2 := h
 	out, err = h2.init("1\n4\n")
 	if err != nil {

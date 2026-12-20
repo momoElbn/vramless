@@ -134,7 +134,7 @@ func TestServeForwardsToBackend(t *testing.T) {
 		t.Errorf("GET /v1/models = %s, want the default stack's model", body)
 	}
 	// The served name and the catalog ID both reach the backend.
-	for _, model := range []string{"vramless/qwen4-35b", "qwen4-35b"} {
+	for _, model := range []string{"vramless/qwen4-35b", "qwen4-35b-team-1m"} {
 		body := fetch(t, testKey, http.MethodPost, base+"/chat/completions", `{"model":"`+model+`","stream":true}`)
 		if body != "data: {\"choices\":[]}\n\ndata: [DONE]\n\n" {
 			t.Errorf("%s: stream = %q", model, body)

@@ -61,8 +61,7 @@ func TestCostAddsFixedCosts(t *testing.T) {
 	seedUsage(t, home)
 	withModel := func() (*catalog.Catalog, error) {
 		c, err := priced(1, 2)()
-		c.Models = []catalog.Model{{ID: "qwen4-35b", GPUProfile: "g"}}
-		c.GPUProfiles = map[string]catalog.GPUProfile{"g": {RootGB: 250}}
+		c.Models = []catalog.Model{{ID: "qwen4-35b", InstanceTypes: []string{"g7e.2xlarge"}, RootGB: 250}}
 		return c, err
 	}
 	out, err := runCostOn(t, env, withModel)

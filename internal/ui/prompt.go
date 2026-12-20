@@ -30,6 +30,10 @@ type Prompter interface {
 	Confirm(ctx context.Context, question string, def bool) (bool, error)
 	// Select asks for one of options; def is the Value chosen on Enter.
 	Select(ctx context.Context, title string, options []Option, def string) (string, error)
+	// SelectWithDescription is Select with a grey line under the question
+	// that describes the highlighted option: desc receives the option's
+	// Value. The line prompter prints it after the answer.
+	SelectWithDescription(ctx context.Context, title string, options []Option, def string, desc func(value string) string) (string, error)
 	// Pick asks for one of a few short options, shown on one line.
 	Pick(ctx context.Context, title string, options []Option, def string) (string, error)
 	// Input asks for a line of text; def is what Enter takes. A validate that
@@ -90,12 +94,20 @@ func (p *huhPrompter) Confirm(ctx context.Context, question string, def bool) (b
 }
 
 func (p *huhPrompter) Select(ctx context.Context, title string, options []Option, def string) (string, error) {
+	return p.SelectWithDescription(ctx, title, options, def, nil)
+}
+
+func (p *huhPrompter) SelectWithDescription(ctx context.Context, title string, options []Option, def string, desc func(value string) string) (string, error) {
 	opts := make([]huh.Option[string], len(options))
 	for i, o := range options {
 		opts[i] = huh.NewOption(o.Label, o.Value)
 	}
 	v := def
-	err := p.run(ctx, huh.NewSelect[string]().Title(title).Options(opts...).Value(&v))
+	sel := huh.NewSelect[string]().Title(title).Options(opts...).Value(&v)
+	if desc != nil {
+		sel = sel.DescriptionFunc(func() string { return desc(v) }, &v)
+	}
+	err := p.run(ctx, sel)
 	return v, err
 }
 
@@ -212,6 +224,16 @@ func (p *linePrompter) Select(_ context.Context, title string, options []Option,
 		}
 		fmt.Fprintf(p.out, "Type a number from 1 to %d.\n", len(options))
 	}
+}
+
+func (p *linePrompter) SelectWithDescription(ctx context.Context, title string, options []Option, def string, desc func(value string) string) (string, error) {
+	v, err := p.Select(ctx, title, options, def)
+	if err == nil && desc != nil {
+		if d := desc(v); d != "" {
+			fmt.Fprintln(p.out, d)
+		}
+	}
+	return v, err
 }
 
 func (p *linePrompter) Pick(ctx context.Context, title string, options []Option, def string) (string, error) {

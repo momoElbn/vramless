@@ -235,19 +235,21 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// The tier (2: dev-tiny), no frontier model (4). The idle timeout isn't
-	// asked: a new stack keeps its 15 minutes.
-	out, err := h.init("2\n4\n")
+	// The tier (1: Team, the only GPU tier this catalog has), no frontier
+	// model (4). The family and context questions skip themselves: the tier
+	// has one family with one variant. The idle timeout isn't asked: a new
+	// stack keeps its 15 minutes.
+	out, err := h.init("1\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Which tier?", "Team · preview · solo until Phase 12 · qwen4-35b", "Trial · dev-tiny · small, on a CPU, to try Vramless",
+	contains(t, out, "Which tier?", "Team · preview · one GPU for several people (solo until Phase 12)",
 		"Should a frontier model help your GPU model?", "1. Fallback: a frontier model answers while your GPU starts or is busy (recommended)",
 		"4. Neither: every request waits for your GPU")
 	if strings.Contains(out, "How long may the GPU idle") {
 		t.Errorf("init asks about the idle timeout:\n%s", out)
 	}
-	contains(t, h.configFile(), "model: dev-tiny", `fallback: "off"`, "idle_timeout: 15m")
+	contains(t, h.configFile(), "model: qwen4-35b-team-1m", `fallback: "off"`, "idle_timeout: 15m")
 }
 
 func TestInitTierFlagPicksTheTiersModel(t *testing.T) {

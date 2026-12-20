@@ -18,10 +18,10 @@ import (
 func TestModelsListTable(t *testing.T) {
 	c := &catalog.Catalog{Models: []catalog.Model{
 		{
-			ID: "big", Status: catalog.StatusStable, GPUProfile: "gpu-96g", Fallback: "sonnet",
+			ID: "big", Status: catalog.StatusStable, Tier: catalog.TierTeam, InstanceTypes: []string{"g7e.2xlarge"}, Fallback: "sonnet",
 			HFRepo: "Example/Big", Revision: strings.Repeat("a", 40), Image: "img@sha256:" + strings.Repeat("b", 64),
 		},
-		{ID: "small", Status: catalog.StatusCandidate, GPUProfile: "cpu", Fallback: "off"},
+		{ID: "small", Status: catalog.StatusCandidate, Tier: catalog.TierTrial, InstanceTypes: []string{"c7i.xlarge"}, Fallback: "off"},
 	}}
 	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return c, nil }, scoreLoaders{}, cloudEnv{})
 	var out bytes.Buffer
@@ -31,9 +31,9 @@ func TestModelsListTable(t *testing.T) {
 		t.Fatalf("models list: %v", err)
 	}
 	want := "" +
-		"ID     STATUS     PROFILE  ENABLED  FALLBACK\n" +
-		"big    stable     gpu-96g  yes      sonnet\n" +
-		"small  candidate  cpu      no       -\n"
+		"ID     STATUS     TIER   ENABLED  FALLBACK\n" +
+		"big    stable     team   yes      sonnet\n" +
+		"small  candidate  trial  no       -\n"
 	if out.String() != want {
 		t.Errorf("models list printed:\n%s\nwant:\n%s", out.String(), want)
 	}
@@ -56,7 +56,7 @@ func TestModelsListEmbeddedCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("models list: %v", err)
 	}
-	for _, id := range []string{"qwen4-35b ", "qwen4-35b-budget ", "dev-tiny "} {
+	for _, id := range []string{"qwen4-35b-team-1m ", "qwen4-35b-budget-1m ", "dev-tiny "} {
 		if !strings.Contains(out, "\n"+id) {
 			t.Errorf("models list lacks %s:\n%s", id, out)
 		}

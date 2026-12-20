@@ -1,4 +1,4 @@
-Stack dev in ca-central-1, model qwen4-35b-budget
+Stack dev in ca-central-1, model qwen4-35b-budget-1m
 
 Checking the account:
   ok    AWS credentials: account ********9012

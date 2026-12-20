@@ -10,7 +10,7 @@ import (
 	"github.com/momoElbn/vramless/internal/ui"
 )
 
-const budgetModel = "qwen4-35b-budget"
+const budgetModel = "qwen4-35b-budget-1m"
 
 // When AWS has no Spot capacity, the choice is --on-capacity, else a question
 // on a terminal, else waiting (#23).
@@ -77,7 +77,7 @@ func TestAskOnCapacityTurnsTheChoiceIntoAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sw errSwitchTier
-	if err := askOnCapacity(u, deployment{catalog: cat, onCapacity: func() (string, error) { return "premium", nil }}); !errors.As(err, &sw) || sw.model != "qwen4-35b-premium" {
+	if err := askOnCapacity(u, deployment{catalog: cat, onCapacity: func() (string, error) { return "premium", nil }}); !errors.As(err, &sw) || sw.model != "qwen4-35b-premium-1m" {
 		t.Errorf("premium: %v", err)
 	}
 	if err := ask("stop"); !errors.Is(err, errStopWaiting) {

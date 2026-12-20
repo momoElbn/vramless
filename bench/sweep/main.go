@@ -162,7 +162,7 @@ func run() error {
 		if r.Model == "" && s != nil && s.Model.ID == budgetModel {
 			m := s.Model
 			r.Region = s.Region
-			r.Model, r.HFRepo, r.Revision, r.Engine, r.Image, r.Args, r.GPUProfile = m.ID, m.HFRepo, m.Revision, string(m.EngineName()), m.Image, m.Args, m.GPUProfile
+			r.Model, r.HFRepo, r.Revision, r.Engine, r.Image, r.Args, r.GPUProfile = m.ID, m.HFRepo, m.Revision, string(m.EngineName()), m.Image, m.Args, string(m.Tier)
 		}
 		r.Points = append(r.Points, p)
 		if err := save(*out, r); err != nil {

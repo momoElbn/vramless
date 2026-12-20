@@ -1,25 +1,34 @@
 # Invalid: strata-not-a-setting. Otherwise identical to valid.yaml, plus a Strata model with a flag where a setting goes.
 models:
   - id: big
+    family: test
+    variant: 1M
     tier: team
     status: stable
     hf_repo: Example/Big-FP8
     revision: 0123456789abcdef0123456789abcdef01234567
     served_name: vramless/big
-    gpu_profile: gpu-96g
+    instance_types: [g7e.2xlarge]
+    root_gb: 150
     image: vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab
     args: [--enable-prefix-caching, --max-model-len, auto]
     max_concurrency: 16
     fallback: sonnet
   - id: small
+    family: test
+    variant: 1M
     tier: trial # not pinned yet: valid, but not enabled
-    gpu_profile: cpu
+    instance_types: [c7i.xlarge, c6i.xlarge]
+    root_gb: 40
     fallback: "off"
   - id: packed # served by Strata from files of a GGUF repository
+    family: test
+    variant: 1M
     tier: budget
     hf_repo: Example/Big-GGUF
     revision: 89abcdef0123456789abcdef0123456789abcdef
-    gpu_profile: cpu
+    instance_types: [c7i.xlarge, c6i.xlarge]
+    root_gb: 40
     engine: strata
     image: ghcr.io/example/strata@sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef
     files: ["Q4/*"]
@@ -39,6 +48,3 @@ fallbacks:
       global: { in: 1.1, out: 2.2 }
     price_date: 2026-12-13
 
-gpu_profiles:
-  gpu-96g: { instance_types: [g7e.2xlarge], root_gb: 150 }
-  cpu: { instance_types: [c7i.xlarge, c6i.xlarge], root_gb: 40 }

@@ -39,23 +39,25 @@ import (
 )
 
 const (
-	// cpuProfile is the GPU profile without a GPU. A GPU model's weights are
-	// mirrored on one of its instance types.
-	cpuProfile = "cpu"
 	// envOpencodeConfig is opencode's inline config, merged over its files for
 	// that one process.
 	envOpencodeConfig = "OPENCODE_CONFIG_CONTENT"
 )
 
-// tierModel returns the catalog model a --tier name selects. Tiers are the
-// catalog's models: a model's tier says which one it is.
+// tierModel returns the catalog model a --tier name selects: the tier's
+// variant with the largest context, the one a tier means by default.
 func tierModel(c *catalog.Catalog, tier string) (catalog.Model, bool) {
+	var best catalog.Model
+	found := false
 	for _, m := range c.Models {
-		if m.Tier == catalog.Tier(tier) {
-			return m, true
+		if m.Tier != catalog.Tier(tier) || !m.Enabled() {
+			continue
+		}
+		if !found || m.Context > best.Context {
+			best, found = m, true
 		}
 	}
-	return catalog.Model{}, false
+	return best, found
 }
 
 // timing is how often and how long the commands poll; zero means the default.
@@ -191,7 +193,7 @@ type deployment struct {
 	onCapacity func() (string, error)
 }
 
-func (d deployment) gpu() bool { return !d.frontierOnly && d.model.GPUProfile != cpuProfile }
+func (d deployment) gpu() bool { return !d.frontierOnly && d.model.Tier != catalog.TierTrial }
 
 // prepare reads the config and applies the flags to the stack, creating it
 // when it is new.
@@ -213,6 +215,11 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if !known {
 		s = config.Defaults()
 		fmt.Fprintf(out, "New stack %q, with the default settings.\n", d.name)
+	}
+	// The frontier-only conflict is a flag question, answered before the tier
+	// is resolved: --gpu off takes no GPU model, whichever it names.
+	if o.gpu == string(config.GPUOff) && (o.model != "" || o.tier != "") {
+		return d, errors.New("--model and --tier choose a GPU model; with --gpu off the frontier model is named by --fallback")
 	}
 	if o.tier != "" {
 		cat, err := load()
@@ -311,10 +318,10 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		d.model = d.model.WithContext(n)
 		d.contextOverride = true
 	}
-	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
+	d.profile = d.model.Profile()
 	if v := env.getenv(envInstanceType); v != "" {
 		if !slices.Contains(d.profile.InstanceTypes, v) {
-			return d, fmt.Errorf("%s=%q: profile %s has %s, not %s", envInstanceType, v, d.model.GPUProfile, strings.Join(d.profile.InstanceTypes, ", "), v)
+			return d, fmt.Errorf("%s=%q: model %s runs on %s, not %s", envInstanceType, v, d.model.ID, strings.Join(d.profile.InstanceTypes, ", "), v)
 		}
 		// Only this run's copy: the profile in the catalog and the stack's
 		// config keep all their types.
@@ -437,11 +444,17 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 	default:
 		args = append([]string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/", "--served-model-name"}, names...)
 	}
+	// The Terraform module reads gpu_profile only to tell a CPU stack from a
+	// GPU one ("cpu" has no GPU); the trial tier is the CPU one.
+	gpuProfile := m.Tier.String()
+	if m.Tier == catalog.TierTrial {
+		gpuProfile = "cpu"
+	}
 	return tf.Vars{
 		Stack:           d.name,
 		Region:          d.stack.Region,
 		VramlessVersion: releaseVersion(),
-		GPUProfile:      m.GPUProfile,
+		GPUProfile:      gpuProfile,
 		InstanceTypes:   d.profile.InstanceTypes,
 		RootGB:          d.profile.RootGB,
 		SpotAllocation:  d.profile.SpotAllocation,
@@ -1213,9 +1226,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 // its own instance types back, and is at 0, however this ends.
 func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, bucket awsx.Bucket, d deployment) (err error) {
 	name := awsx.GroupName(d.name)
-	cpu, ok := d.catalog.GPUProfiles[cpuProfile]
-	if !ok {
-		return errors.New("the catalog has no cpu profile to mirror the weights on")
+	cpu := catalog.GPUProfile{}
+	for _, m := range d.catalog.Models {
+		if m.Tier == catalog.TierTrial {
+			cpu = m.Profile()
+		}
+	}
+	if len(cpu.InstanceTypes) == 0 {
+		return errors.New("the catalog has no trial model to mirror the weights on")
 	}
 	say := sayer(u)
 	step := u.Step(say("Copying the model weights", fmt.Sprintf("Copying %s into the bucket on a CPU instance (%s)...", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))))

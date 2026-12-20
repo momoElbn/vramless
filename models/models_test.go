@@ -32,7 +32,7 @@ func TestCatalogContents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	for _, id := range []string{"qwen4-35b", "qwen4-35b-budget", "dev-tiny"} {
+	for _, id := range []string{"qwen4-35b-team-1m", "qwen4-35b-budget-1m", "dev-tiny"} {
 		if !hasModel(c, id) {
 			t.Errorf("model %s is missing", id)
 		}
@@ -98,20 +98,22 @@ func TestTiers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	for profile, want := range map[string][]string{
-		"budget-gpu":  {"g6.4xlarge", "gr6.4xlarge"},
-		"premium-gpu": {"g7.4xlarge", "g7.2xlarge"},
-	} {
-		p, ok := c.GPUProfiles[profile]
+	want := map[string][]string{
+		"qwen4-35b-budget-1m":    {"g6.4xlarge", "gr6.4xlarge"},
+		"qwen4-35b-premium-1m":   {"g7.4xlarge"},
+		"qwen4-35b-premium-512k": {"g7.2xlarge"},
+	}
+	for id, types := range want {
+		m, ok := c.Find(id)
 		if !ok {
-			t.Errorf("the %s profile is missing", profile)
+			t.Errorf("model %s is missing", id)
 			continue
 		}
-		if !slices.Equal(p.InstanceTypes, want) {
-			t.Errorf("%s instance types = %q, want %q", profile, p.InstanceTypes, want)
+		if !slices.Equal(m.InstanceTypes, types) {
+			t.Errorf("%s instance types = %q, want %q", id, m.InstanceTypes, types)
 		}
-		if p.RootGB != 120 || p.SpotAllocation != "price-capacity-optimized" {
-			t.Errorf("%s: root_gb %d, spot allocation %q", profile, p.RootGB, p.SpotAllocation)
+		if m.RootGB != 120 || m.SpotAllocation != "price-capacity-optimized" {
+			t.Errorf("%s: root_gb %d, spot allocation %q", id, m.RootGB, m.SpotAllocation)
 		}
 	}
 	for _, m := range c.Models {

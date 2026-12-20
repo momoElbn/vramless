@@ -29,11 +29,7 @@ func addFixedCosts(ctx context.Context, env cloudEnv, load catalogLoader, stack 
 	if err != nil {
 		return
 	}
-	cat, err := load()
-	if err != nil {
-		return
-	}
-	rootGB := cat.GPUProfiles[model.GPUProfile].RootGB
+	rootGB := model.RootGB
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	clients, err := env.aws(ctx, stack.Region)

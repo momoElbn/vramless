@@ -134,6 +134,9 @@ type Cloud struct {
 	// each type and zone, the last change at or before its end time, as AWS
 	// answers with the price in effect then.
 	SpotHistory []ec2types.SpotPrice
+	// SpotPlacementScores are the placement scores by instance type, as AWS
+	// reports them; zero means the fake has none and reports no score.
+	SpotPlacementScores map[string]int32
 	// PriceList is what the Price List returns, by service code: JSON
 	// documents as AWS sends them.
 	PriceList map[string][]string
@@ -567,6 +570,27 @@ func (c *Cloud) DescribeSpotPriceHistory(ctx context.Context, in *ec2.DescribeSp
 
 // GetProducts implements awsx.Pricing: every document of the service. The
 // caller picks the product it wants, as with the real API's loose filters.
+// GetSpotPlacementScores implements awsx.EC2: the fake's scores for the
+// requested types, one entry per type's AZ.
+func (c *Cloud) GetSpotPlacementScores(ctx context.Context, in *ec2.GetSpotPlacementScoresInput, _ ...func(*ec2.Options)) (*ec2.GetSpotPlacementScoresOutput, error) {
+	done, err := c.begin(ctx, "GetSpotPlacementScores")
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	var out ec2.GetSpotPlacementScoresOutput
+	for _, t := range in.InstanceTypes {
+		score, ok := c.SpotPlacementScores[t]
+		if !ok {
+			continue
+		}
+		out.SpotPlacementScores = append(out.SpotPlacementScores, ec2types.SpotPlacementScore{
+			AvailabilityZoneId: aws.String(c.Region + "a"), Region: aws.String(c.Region), Score: aws.Int32(score),
+		})
+	}
+	return &out, nil
+}
+
 func (c *Cloud) GetProducts(ctx context.Context, in *pricing.GetProductsInput, _ ...func(*pricing.Options)) (*pricing.GetProductsOutput, error) {
 	done, err := c.begin(ctx, "GetProducts", aws.ToString(in.ServiceCode))
 	defer done()

@@ -579,7 +579,7 @@ func TestUpLlamaCppVars(t *testing.T) {
 		return c, nil
 	}
 	h.mustUp("--tier", "budget", "--dry-run")
-	if args := h.planned.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget" || args[2] != "--model" {
+	if args := h.planned.EngineArgs; len(args) < 4 || args[0] != "--alias" || args[1] != "vramless/qwen4-35b-budget,qwen4-35b-budget-1m" || args[2] != "--model" {
 		t.Errorf("engine_args = %q", args)
 	}
 	if h.planned.Engine != "llamacpp" {
@@ -622,7 +622,7 @@ func TestUpInstanceTypeOverride(t *testing.T) {
 	}
 
 	t.Setenv("VRAMLESS_INSTANCE_TYPE", "g7.4xlarge")
-	if _, err := h.up("--tier", "budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `profile budget-gpu has g6.4xlarge, gr6.4xlarge, not g7.4xlarge`) {
+	if _, err := h.up("--tier", "budget", "--dry-run"); err == nil || !strings.Contains(err.Error(), `runs on g6.4xlarge, gr6.4xlarge, not g7.4xlarge`) {
 		t.Errorf("VRAMLESS_INSTANCE_TYPE=g7.4xlarge: %v", err)
 	}
 

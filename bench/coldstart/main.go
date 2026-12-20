@@ -133,7 +133,7 @@ func run() error {
 
 	r := Result{
 		Date: time.Now().UTC().Format(time.DateOnly), Stack: s.Name, Region: s.Region, Model: s.Model.ID,
-		Revision: s.Model.Revision, Engine: string(s.Model.EngineName()), Image: s.Model.Image, GPUProfile: s.Model.GPUProfile,
+		Revision: s.Model.Revision, Engine: string(s.Model.EngineName()), Image: s.Model.Image, GPUProfile: string(s.Model.Tier),
 		VramlessVersion: version.Get().Version,
 	}
 	if *out == "" {
