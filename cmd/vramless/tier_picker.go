@@ -277,11 +277,11 @@ func familyVariants(cat *catalog.Catalog, tier catalog.Tier, family string) []ca
 	return out
 }
 
-// variantLabel names a variant: its context and its engine, without the
-// instance types, which say little next to the tier.
+// variantLabel names a variant: its model id, its context, its engine and
+// its quantization, without the instance types, which say little next to
+// the tier. The id comes first so every suggestion says which model it is.
 func variantLabel(m catalog.Model) string {
-	parts := []string{m.Variant + " context"}
-	parts = append(parts, m.EngineTitle())
+	parts := []string{m.ID, m.Variant + " context", m.EngineTitle()}
 	if m.Quant != "" {
 		parts = append(parts, m.Quant)
 	}
@@ -328,7 +328,8 @@ func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, 
 
 // chooseAlternative lists the deployable models whose Spot placement score is
 // at least availableScore, best first, so the person can move to one with
-// more availability. It leaves out the current choice and the trial tier.
+// more availability. It leaves out the current choice. Each option names the
+// model by its id, as the context question does.
 func chooseAlternative(ask *asker, cat *catalog.Catalog, current string, info map[string]variantInfo) (string, error) {
 	type alt struct {
 		model catalog.Model
@@ -360,10 +361,7 @@ func chooseAlternative(ask *asker, cat *catalog.Catalog, current string, info ma
 	})
 	options := make([]ui.Option, 0, len(alts)+1)
 	for _, a := range alts {
-		options = append(options, ui.Option{
-			Label: fmt.Sprintf("%s · %s · %s", a.model.Tier, familyLabel(cat, a.model.Tier, a.model.Family), a.model.Variant),
-			Value: a.model.ID,
-		})
+		options = append(options, ui.Option{Label: variantLabel(a.model), Value: a.model.ID})
 	}
 	options = append(options, ui.Option{Label: keepChoice, Value: keepChoice})
 	return ask.selectWithDescription("Which combination has more availability?", options, keepChoice, func(value string) string {
