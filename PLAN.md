@@ -1252,33 +1252,6 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 12A — The tier picker: tier → model → context (D30)
-
-**Goal:** `init` and the first `up` of a stack guide the person from a tier to a concrete model and context, and the catalog is shaped so adding a model later is a catalog change, not a code change. Released with Phase 12 in v0.4.0.
-
-**Why:** the catalog had one model per tier with one context shared by every instance type, which could not express the Premium tier's two GPUs (the g7.4xlarge serves 1M, the g7.2xlarge's 32 GiB of RAM hangs at more than 512K), and the tier question listed models rather than tiers.
-
-**Changes**
-- **Catalog:** every model carries a `tier`, a `family` (the model it is a variant of), a `variant` (its context, as shown), `instance_types` (the types it was measured on), `root_gb`, an optional `spot_allocation`, and `legacy_ids` (the ids it answers as, so a stack configured by an older Vramless keeps its model). The `gpu_profiles` section is gone: the hardware is per model. `qwen4-35b` becomes `qwen4-35b-team-1m` (legacy id `qwen4-35b`), `qwen4-35b-budget` becomes `qwen4-35b-budget-1m`, and the Premium tier gains `qwen4-35b-premium-1m` (g7.4xlarge) and `qwen4-35b-premium-512k` (g7.2xlarge).
-- **CLI:** `--tier budget|premium|team` on `init` and `up` selects a tier's model (the largest-context variant unless `--model` names one). The tier question offers Budget, Premium, Team and Frontier only. After the tier, the picker asks the model family (skipped when the tier has one family), then the context variant — asked even with a single variant, so every tier is chosen the same way; `← back` is the last option of every question after the tier. Every model suggestion names the model (`qwen4-35b`), its context, engine and quantization — no model id, which would repeat the tier and the context already shown; the alternatives list adds the tier, since it spans tiers. Spot prices and placement scores are read once before the questions (`pricing.SpotNow`, `awsx.SpotPlacement`); the highlighted variant's price and placement score show in grey beneath it (`ui.Prompter.SelectWithDescription`).
-- **Availability:** when the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations whose score is 5 or more, best first, each named by its model id with its price and score in grey, or to keep the selection; with none it says so and keeps the selection. The score is a recommendation read at run time, never stored.
-- **`vramless models`:** a box per tier (Budget, Premium, Team) plus the Frontier box; `models list` shows each model's tier. The trial model (`dev-tiny`) is not a tier the CLI offers: it is the CPU backend of local development and the tests.
-
-**Done when**
-- [x] Catalog tests: every model has a tier, family, variant, instance types and root volume; legacy ids resolve; the Premium tier's two variants are pinned to their GPUs.
-- [x] `init` tests: the tier question offers Budget, Premium, Team and Frontier only; the picker goes tier → family → context and back; `--tier` and `--model` select a variant; the availability prompt fires at a score of 5 or less and offers the alternatives.
-- [x] `up --tier` resolves the largest-context variant; `--model` names one; the gateway serves the variant's served name and id, and a legacy id resolves to its variant.
-- [x] `make lint test`, `make tf-test` and the site checks pass.
-
-**🟠 Live checks**
-- [ ] On a terminal: `vramless init` on a fresh stack walks tier → model → context, shows the grey Spot price and placement score, goes back with the back option, and warns at a low placement score. (No GPU is launched: the picker reads prices and scores only.)
-
-**Cost cap:** $0 — the picker reads Spot prices and placement scores, which are free; no instance is created.
-
-**Needs:** nothing; it is a catalog and CLI change. Phase 12 builds on the tier names.
-
----
-
 ### Phase 12 — Team mode on one shared GPU (Auto Scaling group, no Kubernetes)
 
 **Goal:** a team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level. A group too big for one GPU is Scale mode (Phase 13A).
@@ -1322,6 +1295,33 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live check:** two laptops on different networks join the same stack and code at the same time. `team usage` shows both. The GPU turns off only after both are idle. Revoking one key blocks that member.
 
 **Cost cap:** $10.
+
+---
+
+### Phase 12A — The tier picker: tier → model → context (D30)
+
+**Goal:** `init` and the first `up` of a stack guide the person from a tier to a concrete model and context, and the catalog is shaped so adding a model later is a catalog change, not a code change. Released with Phase 12 in v0.4.0.
+
+**Why:** the catalog had one model per tier with one context shared by every instance type, which could not express the Premium tier's two GPUs (the g7.4xlarge serves 1M, the g7.2xlarge's 32 GiB of RAM hangs at more than 512K), and the tier question listed models rather than tiers.
+
+**Changes**
+- **Catalog:** every model carries a `tier`, a `family` (the model it is a variant of), a `variant` (its context, as shown), `instance_types` (the types it was measured on), `root_gb`, an optional `spot_allocation`, and `legacy_ids` (the ids it answers as, so a stack configured by an older Vramless keeps its model). The `gpu_profiles` section is gone: the hardware is per model. `qwen4-35b` becomes `qwen4-35b-team-1m` (legacy id `qwen4-35b`), `qwen4-35b-budget` becomes `qwen4-35b-budget-1m`, and the Premium tier gains `qwen4-35b-premium-1m` (g7.4xlarge) and `qwen4-35b-premium-512k` (g7.2xlarge).
+- **CLI:** `--tier budget|premium|team` on `init` and `up` selects a tier's model (the largest-context variant unless `--model` names one). The tier question offers Budget, Premium, Team and Frontier only. After the tier, the picker asks the model family (skipped when the tier has one family), then the context variant — asked even with a single variant, so every tier is chosen the same way; `← back` is the last option of every question after the tier. Every model suggestion names the model (`qwen4-35b`), its context, engine and quantization — no model id, which would repeat the tier and the context already shown; the alternatives list adds the tier, since it spans tiers. Spot prices and placement scores are read once before the questions (`pricing.SpotNow`, `awsx.SpotPlacement`); the highlighted variant's price and placement score show in grey beneath it (`ui.Prompter.SelectWithDescription`).
+- **Availability:** when the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations whose score is 5 or more, best first, each named by its model id with its price and score in grey, or to keep the selection; with none it says so and keeps the selection. The score is a recommendation read at run time, never stored.
+- **`vramless models`:** a box per tier (Budget, Premium, Team) plus the Frontier box; `models list` shows each model's tier. The trial model (`dev-tiny`) is not a tier the CLI offers: it is the CPU backend of local development and the tests.
+
+**Done when**
+- [x] Catalog tests: every model has a tier, family, variant, instance types and root volume; legacy ids resolve; the Premium tier's two variants are pinned to their GPUs.
+- [x] `init` tests: the tier question offers Budget, Premium, Team and Frontier only; the picker goes tier → family → context and back; `--tier` and `--model` select a variant; the availability prompt fires at a score of 5 or less and offers the alternatives.
+- [x] `up --tier` resolves the largest-context variant; `--model` names one; the gateway serves the variant's served name and id, and a legacy id resolves to its variant.
+- [x] `make lint test`, `make tf-test` and the site checks pass.
+
+**🟠 Live checks**
+- [x] On a terminal: `vramless init` on a fresh stack walks tier → model → context, shows the grey Spot price and placement score, goes back with the back option, and warns at a low placement score. (No GPU is launched: the picker reads prices and scores only.)
+
+**Cost cap:** $0 — the picker reads Spot prices and placement scores, which are free; no instance is created.
+
+**Needs:** nothing; it is a catalog and CLI change. Phase 12 builds on the tier names.
 
 ---
 
