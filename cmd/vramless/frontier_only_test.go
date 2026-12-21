@@ -145,9 +145,10 @@ func TestInitTierQuestionOffersNoGPU(t *testing.T) {
 	contains(t, h.configFile(), `gpu: "off"`, "fallback: ergo")
 
 	// Running init again offers it as the default, and a GPU tier takes it
-	// back: the tier (1: Team), then no frontier model (4).
+	// back: the tier (1: Team), the context (1: the tier's one variant,
+	// asked even so), then no frontier model (4).
 	h2 := h
-	out, err = h2.init("1\n4\n")
+	out, err = h2.init("1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("init again: %v\n%s", err, out)
 	}

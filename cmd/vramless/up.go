@@ -89,7 +89,7 @@ func (t timing) withDefaults() timing {
 type upOptions struct {
 	stack, model, fallback string
 	hybrid                 string
-	// tier selects a catalog tier's model (budget, premium, team, trial);
+	// tier selects a catalog tier's model (budget, premium, team);
 	// empty keeps the stack's model.
 	tier                string
 	chaos               bool
@@ -140,7 +140,7 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium, team, trial (see vramless models)")
+	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team (see vramless models)")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU (the fallback's name picks the model)")
 	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, premium (switch to the premium tier) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
@@ -228,7 +228,7 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		}
 		m, ok := tierModel(cat, o.tier)
 		if !ok {
-			return d, fmt.Errorf("--tier %q: use budget, premium, team or trial", o.tier)
+			return d, fmt.Errorf("--tier %q: use budget, premium or team", o.tier)
 		}
 		o.model = m.ID
 	}
@@ -445,9 +445,9 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		args = append([]string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/", "--served-model-name"}, names...)
 	}
 	// The Terraform module reads gpu_profile only to tell a CPU stack from a
-	// GPU one ("cpu" has no GPU); the trial tier is the CPU one.
+	// GPU one ("cpu" has no GPU); dev-tiny, the CPU model, is the CPU one.
 	gpuProfile := "gpu"
-	if len(m.InstanceTypes) == 0 {
+	if m.Tier == catalog.TierTrial {
 		gpuProfile = "cpu"
 	}
 	return tf.Vars{

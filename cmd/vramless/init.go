@@ -28,7 +28,7 @@ type initOptions struct {
 	noBrowser, keyStdin                    bool
 	spendingCap                            float64
 	yes                                    bool
-	// tier picks a catalog tier's model (budget, premium, team, trial), as
+	// tier picks a catalog tier's model (budget, premium, team), as
 	// `up --tier` does; empty asks.
 	tier string
 	// gpu is "off" for a stack with no GPU (Phase 10D), "on" for one with;
@@ -48,7 +48,7 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 		Short: "Check your AWS account and choose your settings",
 		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
 and opencode, say how to fix what fails, then ask which tier to use (budget,
-premium, team, a small trial on a CPU, or frontier models only with no GPU),
+premium, team, or frontier models only with no GPU),
 whether
 a frontier model helps it (a fallback while the GPU is off, hybrid planning,
 both or neither), and where frontier models run (OpenRouter, Bedrock or your
@@ -75,7 +75,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium, team, trial")
+	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU and nothing in AWS but the gateway's key")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")

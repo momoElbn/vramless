@@ -240,16 +240,15 @@ func familyLabel(cat *catalog.Catalog, tier catalog.Tier, family string) string 
 	return strings.Join(parts, " · ")
 }
 
-// chooseVariant asks which context variant of the family. The highlighted
-// option's Spot price and placement score show in grey beneath it; the arrows
-// move between the variants. The back option is last.
+// chooseVariant asks which context variant of the family. The question is
+// asked even with a single variant, so every tier is chosen the same way:
+// the highlighted option's Spot price and placement score show in grey
+// beneath it, and the arrows move between the variants. The back option is
+// last.
 func chooseVariant(ask *asker, cat *catalog.Catalog, tier catalog.Tier, family, def string, info map[string]variantInfo) (string, error) {
 	variants := familyVariants(cat, tier, family)
 	if len(variants) == 0 {
 		return "", fmt.Errorf("no deployable model for %s in the %s tier", family, tier)
-	}
-	if len(variants) == 1 {
-		return variants[0].ID, nil
 	}
 	var options []ui.Option
 	for _, m := range variants {

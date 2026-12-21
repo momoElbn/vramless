@@ -235,11 +235,12 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// The tier (1: Team, the only GPU tier this catalog has), no frontier
-	// model (4). The family and context questions skip themselves: the tier
-	// has one family with one variant. The idle timeout isn't asked: a new
-	// stack keeps its 15 minutes.
-	out, err := h.init("1\n4\n")
+	// The tier (1: Team, the only GPU tier this catalog has), the context
+	// (1: the tier's one variant — the question is asked even so, as every
+	// tier's models are chosen the same way), no frontier model (4). The
+	// family question skips itself: the tier has one family. The idle
+	// timeout isn't asked: a new stack keeps its 15 minutes.
+	out, err := h.init("1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}

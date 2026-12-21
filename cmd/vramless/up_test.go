@@ -550,6 +550,20 @@ func TestUpBudgetVars(t *testing.T) {
 	if !slices.Equal(v.InstanceTypes, []string{"g6.4xlarge", "gr6.4xlarge"}) {
 		t.Errorf("instance_types = %q", v.InstanceTypes)
 	}
+	if v.GPUProfile != "gpu" {
+		t.Errorf("gpu_profile = %q, want gpu", v.GPUProfile)
+	}
+}
+
+// dev-tiny is the CPU model: Terraform is told the stack has no GPU, which is
+// how it tells a CPU instance from a GPU one.
+func TestUpTellsTerraformTheCPUModelIsCPU(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	h.mustUp("--model", "dev-tiny", "--dry-run")
+	if v := h.planned; v.GPUProfile != "cpu" {
+		t.Errorf("gpu_profile = %q, want cpu", v.GPUProfile)
+	}
 }
 
 func budgetSetting(args []string, name string) (string, bool) {
