@@ -277,11 +277,16 @@ func familyVariants(cat *catalog.Catalog, tier catalog.Tier, family string) []ca
 	return out
 }
 
-// variantLabel names a variant: its model id, its context, its engine and
-// its quantization, without the instance types, which say little next to
-// the tier. The id comes first so every suggestion says which model it is.
+// variantLabel names a variant: the model it is a variant of, its context,
+// its engine and its quantization — without the model id or the instance
+// types, which repeat the tier (chosen at the tier question) and the
+// context written right next to them.
 func variantLabel(m catalog.Model) string {
-	parts := []string{m.ID, m.Variant + " context", m.EngineTitle()}
+	name := m.Family
+	if name == "" {
+		name = m.ID
+	}
+	parts := []string{name, m.Variant + " context", m.EngineTitle()}
 	if m.Quant != "" {
 		parts = append(parts, m.Quant)
 	}
@@ -328,8 +333,9 @@ func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, 
 
 // chooseAlternative lists the deployable models whose Spot placement score is
 // at least availableScore, best first, so the person can move to one with
-// more availability. It leaves out the current choice. Each option names the
-// model by its id, as the context question does.
+// more availability. It leaves out the current choice. The tier comes first,
+// since the alternatives span tiers; the model and its context follow, as
+// the context question shows them.
 func chooseAlternative(ask *asker, cat *catalog.Catalog, current string, info map[string]variantInfo) (string, error) {
 	type alt struct {
 		model catalog.Model
@@ -361,7 +367,7 @@ func chooseAlternative(ask *asker, cat *catalog.Catalog, current string, info ma
 	})
 	options := make([]ui.Option, 0, len(alts)+1)
 	for _, a := range alts {
-		options = append(options, ui.Option{Label: variantLabel(a.model), Value: a.model.ID})
+		options = append(options, ui.Option{Label: fmt.Sprintf("%s · %s", a.model.Tier, variantLabel(a.model)), Value: a.model.ID})
 	}
 	options = append(options, ui.Option{Label: keepChoice, Value: keepChoice})
 	return ask.selectWithDescription("Which combination has more availability?", options, keepChoice, func(value string) string {
