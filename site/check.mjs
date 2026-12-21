@@ -122,6 +122,9 @@ else {
   const want = block.split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => "$ " + l.trim());
   for (const p of ["/install/", "/"]) {
     const m = html.get(p)?.match(/<div class="cmd"[^>]*>([\s\S]*?)<\/div>/);
+    // The install guide always shows the quickstart; the home page shows it
+    // only if it has one, and then it must be the README's.
+    if (p === "/" && !m) continue;
     const got = m ? commands(m[1]) : [];
     if (JSON.stringify(got) !== JSON.stringify(want)) bad(p, `the quickstart is ${JSON.stringify(got)}, the README's is ${JSON.stringify(want)}`);
   }
