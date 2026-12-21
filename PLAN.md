@@ -74,15 +74,16 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--model qwen4-35b] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--budget] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
+vramless init [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
 ```
 
-- **`init`**, once: checks AWS credentials, region offerings, GPU quota, the frontier provider and the opencode version, says how to fix each failure, then asks for the model, the frontier provider (from Phase 10A: Bedrock, the default; OpenRouter; the person's own endpoint; or off), the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
+- **`init`**, once: checks AWS credentials, region offerings, GPU quota, the frontier provider and the opencode version, says how to fix each failure, then asks for the tier (budget, premium, team, or frontier only), the model family and its context (Phase 12A), the frontier provider (from Phase 10A: Bedrock, the default; OpenRouter; the person's own endpoint; or off), the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
+  - The tier picker (Phase 12A, D30) asks the tier, then the model family (skipped when the tier has one family), then the context variant — asked even when the tier has a single variant, so every tier's models are chosen the same way; `← back` is the last option of every question after the tier, so the person can change their mind at each step. Every model suggestion names the model (e.g. `qwen4-35b`), its context, engine and quantization. Spot prices and placement scores are read once before the questions, so the arrows stay instant; the highlighted variant's Spot price and placement score show in grey beneath it. When the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations whose score is 5 or more, best first, or to keep the selection; with none it says so and keeps the selection.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
-  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and defaults to `dev-tiny` on a CPU. A quota that fits the smallest type but is under twice the smallest only warns, and asks for twice the smallest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
+  - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and keeps the stack's model until the quota is there. A quota that fits the smallest type but is under twice the smallest only warns, and asks for twice the smallest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
   - From Phase 10A, the frontier questions come in this order, each with arrow keys: what a frontier model does (a fallback, the recommended answer; a fallback and hybrid planning; hybrid only; or neither), then where frontier models run (OpenRouter, recommended; Bedrock; or the person's own OpenAI-compatible API), then that provider's setup, then the models.
   - With OpenRouter, `init` connects the account in the browser and reads the key's info for free (Phase 10A has the steps). It makes no test request. Without a terminal it uses the key already in SSM, or one from `--key-stdin`; with neither, frontier models are turned off with the way back, unless `--fallback` or `--hybrid` named one, which fails.
   - With the person's own API, `init` asks for a name, the base URL (HTTPS only), the model, where the provider runs requests and the key (not shown as it is typed, or `--key-stdin`), and checks the key with the API's free model list.
@@ -96,9 +97,10 @@ vramless status [--stack dev]
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
   - The first `up` of a stack (nothing deployed yet), and `--dry-run`, ask how many days a week and how many hours on those days the person codes with AI (`--days-per-week`, `--hours-per-day`; `--yes` takes 5 and 4), then show an estimate of a month before asking to set it up. The estimate is the coding hours plus `idle_timeout` each day, at the Spot prices of the profile's instance types now (`DescribeSpotPriceHistory`), with the instance's disk and public IPv4 address at the AWS Price List's prices (`pricing:GetProducts`, which answers in us-east-1; only the price query goes there). Every price is read from AWS when `up` runs; none is written in the code. Without a Spot price there is no estimate, and the box says what is billed instead. An `up` that only starts the instance says the hourly Spot price.
   - On a terminal `up` shows one line per step (a spinner, then a check mark), the cost box and the problems; the Terraform plan, the instance IDs, the addresses and what is written where are left out. `--verbose`, a pipe and a log get every detail as plain lines.
-- **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows three boxes, drawn like the cost box:
-  - **Regular:** the GPU models (`qwen4-35b`, `dev-tiny`), with their GPU, context and Spot $ per hour now.
-  - **Budget:** `qwen4-35b-budget` (Phase 9B), the same way.
+- **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows boxes drawn like the cost box, one per tier plus the frontier models (Phase 12A, D30):
+   - **Budget:** the budget tier's model (`qwen4-35b-budget-1m`, Phase 9B), with its GPU, context and Spot $ per hour now.
+   - **Premium:** the premium tier's models (`qwen4-35b-premium-1m` and `qwen4-35b-premium-512k`, D29), the same way: a faster GPU, more Spot capacity, each on the context its GPU's RAM allows.
+  - **Team:** the team tier's model (`qwen4-35b-team-1m`), the same way; a GPU for several people at once (Phase 12).
   - **Frontier:** the catalog's frontier models, the default marked: name, open weights or not, one independent score (the Artificial Analysis Intelligence Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date, marked as general and not a coding score; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
   - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
     - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
@@ -172,7 +174,7 @@ stacks:
 Rules:
 - Keys missing from a stack take the defaults above. A missing or empty file means one `dev` stack with the defaults. Unknown keys are errors.
 - Durations use Go units (`15m`, `12h`). A bare number is an error, so it can't be read as nanoseconds.
-- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B).
+- `VRAMLESS_STACK` selects the stack (default `dev`). `VRAMLESS_REGION` overrides that stack's region for one run and is never saved. `VRAMLESS_CONTEXT` (tokens, at least 4096) makes `up` serve the model with another context for one run, never saved: the budget model's context sweep uses it (Phase 9B). `VRAMLESS_INSTANCE_TYPE` (one EC2 instance type) narrows the stack's GPU profile to that one type for one run, never saved; it must be one of the profile's types, and `up` refuses any other before it changes anything: the budget tier's live checks use it, one type per run.
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
 - Phase 10D adds `gpu: on|off` after `model` (D25); it is left out of the example above because omitting it means `on`, and the example is what the defaults are tested against. With `off`, the stack has no GPU, Terraform state or bucket; `fallback` is the frontier model that answers every request (it can't be `off`), `hybrid` must be `off`, and `model`, `idle_timeout`, `max_uptime`, `cold_policy` and `wait_timeout` are kept but unused. The gateway serves the model as `vramless/<fallback>`.
@@ -188,12 +190,22 @@ Rules:
 
 ```yaml
 models:
-  - id: qwen4-35b
+  # One model per tier and context: a model is a tier's variant, and its
+  # instance_types are the ones it was measured on (Phase 12A, D30). A model's
+  # family groups the variants of one model (qwen4-35b); its variant names the
+  # context (1M, 512K). legacy_ids are the ids this variant answers as, so a
+  # stack configured by an older Vramless keeps its model.
+  - id: qwen4-35b-team-1m                 # selected by --tier team
     status: candidate                      # candidate | stable
+    tier: team
+    family: qwen4-35b
+    variant: 1M
+    legacy_ids: [qwen4-35b]
+    instance_types: [g7e.2xlarge, g7e.4xlarge]   # one RTX PRO 6000, 96 GB
+    root_gb: 150
     hf_repo: Qwen/Qwen4-35B-A3B-FP8
     revision: <commit sha>                 # always pinned
     served_name: vramless/qwen4-35b
-    gpu_profile: rtxpro6000-96g
     image: vllm/vllm-openai:qwen4@sha256:<digest>   # the engine's image; engine: vllm, the default
     # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), weights from S3:
     args: [--trust-remote-code, --enable-prefix-caching, --max-model-len, <measured; auto until then>,
@@ -204,20 +216,44 @@ models:
     context: <measured>                    # with max_output, once bench/context has measured it
     max_concurrency: 16
     fallback: ergo
-  - id: qwen4-35b-budget                   # selected by --budget (Phase 9B)
+  - id: qwen4-35b-budget-1m               # selected by --tier budget (Phase 9B)
+    tier: budget
+    family: qwen4-35b
+    variant: 1M
+    legacy_ids: [qwen4-35b-budget]
+    instance_types: [g6.4xlarge, gr6.4xlarge]   # one L4, with an NVMe instance store
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
     hf_repo: unsloth/Qwen4-35B-A3B-GGUF
     revision: <commit sha>
     served_name: vramless/qwen4-35b-budget
-    gpu_profile: budget-gpu
     engine: strata                         # D24; llamacpp until 2026-12-17
-    image: ghcr.io/niko1221/strata:<version>-cuda12@sha256:<digest>
+    image: ghcr.io/niko1221/strata:<version>-cuda13@sha256:<digest>
     files: [UD-IQ4_XS/...-00001-of-00002.gguf, UD-Q4_K_XL/...-00002-of-00002.gguf, MTP/..., UD-Q6_K_XL/...-00002-of-00002.gguf]
     args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, DRAFTING=dflash2, 'STRATA_SET=... ple-gguf=/models/UD-Q6_K_XL/...', ...]   # the image's settings, each explained in the catalog
     context: <chosen from the sweep>
     max_concurrency: 1
-  - id: dev-tiny
+  # The premium tier serves the same model at two contexts, each on the GPU
+  # its RAM allows: the g7.4xlarge at 1M, the g7.2xlarge at 512K (D29, D30).
+  - id: qwen4-35b-premium-1m
+    tier: premium
+    family: qwen4-35b
+    variant: 1M
+    instance_types: [g7.4xlarge]
+    ...
+  - id: qwen4-35b-premium-512k
+    tier: premium
+    family: qwen4-35b
+    variant: 512K
+    instance_types: [g7.2xlarge]
+    ...
+  - id: dev-tiny                          # local development only, not a tier the CLI offers
+    tier: trial
+    family: dev-tiny
+    variant: 32K
+    instance_types: [m7i.xlarge, m6i.xlarge]
+    root_gb: 40
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
-    gpu_profile: cpu
     args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
@@ -255,18 +291,17 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 # out_of_box_checked: <YYYY-MM-DD> is the day a new account called the model without a quota request, a form or a
 # sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0.
 
-gpu_profiles:
-  rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }   # one L4, with an NVMe instance store
-  cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
+# There is no gpu_profiles section any more (Phase 12A, D30): each model
+# carries its own instance_types, root_gb and spot_allocation, so a tier's
+# variants differ by the GPU and context they were measured on.
 ```
 
 Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
+- Every model has a `tier` (budget, premium or team; `trial` is the local-development CPU model, not a tier the CLI offers), a `family`, a `variant`, at least one `instance_types` entry (each an EC2 instance type), and a positive `root_gb`. `legacy_ids` are model ids the variant answers as.
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
-- A GPU profile's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
+- A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
-- Every `gpu_profile` exists.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - A `fallbacks` entry has at least one profile, keyed `ca`, `us` or `global`, and exactly one entry is `default: true` (from Phase 10). From Phase 10A an entry has Bedrock profiles, an `openrouter` id, or both, and a stack's `fallback` and `hybrid` are refused when the entry lacks the fields of the stack's provider.
 - `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
@@ -442,7 +477,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 | **v0.1** | Solo, hybrid and frontier-only modes on macOS and Linux (ca-central-1), installed with Homebrew or an archive; the vramless.com site | up to 11 |
 | **v0.2** | Windows, with a one-line install (WinGet, Scoop) and the desktop notifications | 11C, 11E |
 | **v0.3** | US regions | 11B |
-| **v0.4** | Team mode, with the team-capacity benchmark | 12, 13B (`team-capacity`) |
+| **v0.4** | Team mode, with the team-capacity benchmark, and the tier picker (tier → model → context) | 12A, 12, 13B (`team-capacity`) |
 | **v0.5** | Scale mode, with its benchmarks | 13A, 13B (`scale-*`) |
 | **v1.0** | The official launch: benchmarks and docs generated from result files, and a short list of clear, simple issues for what's coming and what's open to contribute | 13, 14–16, 17 |
 
@@ -462,7 +497,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
 - `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
-  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, g6.2xlarge (in the `budget-gpu` profile), g5.xlarge and m7i.xlarge;
+  - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` and `premium-gpu` profiles' types (g6.4xlarge, gr6.4xlarge, g7.4xlarge, g7.2xlarge), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
   - the two quota values;
   - for the fallback (Claude Sonnet 5.5): its in-region model ID if the region has one, the geo and global inference profiles with the regions each routes to, its TPM quotas, and a one-token Converse test call through the configured routing (geo, preferring the profile that stays in the region's geography: `ca.*` over `us.*`). The model card says Bedrock serves Sonnet 5.5 through Converse, Messages and InvokeModel only, not the OpenAI-compatible endpoint, so the script doesn't probe that;
@@ -747,6 +782,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 9B — The budget tier: Qwen4 at 4-bit on an L4, with llama.cpp
 
+(The flag was `--budget` then; D29 renamed the tiers and the flag to `--tier budget`. The history below keeps the old name.)
+
 **Goal:** `vramless up --budget` serves the same model, Qwen4 35B-A3B, at 4-bit on one L4 Spot instance, a much cheaper GPU than the g7e, with a long context. Its measured speed, context and price decide whether solo mode's default moves to it (VRAMLESS.md, D18).
 
 **Why llama.cpp:** vLLM keeps every weight on the GPU, so no 4-bit Qwen4 leaves an L4 room for the cache (Phase 9). llama.cpp splits the model: the GPU keeps the dense part, the KV cache and as many experts as fit (`--fit`, with a GPU cache for the others, `--moe-cache-mib`); the CPU computes the experts left in host RAM; the n-gram table is read from disk on demand (`--lazy-mode`). It is the ggml-org project (MIT), with official server images, its own Qwen4 GGUF and Qwen4 support (`qwen4exp`, the Qwen4 chat template and tool-call parser). Strata, built on parts of llama.cpp and tuned for the same split, is not used: it is three months old and run by one person. It can become a second engine only if a committed benchmark on the same instance shows it faster, with its image pinned like any other.
@@ -777,6 +814,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks**
 - **Status (2026-12-17):** L4 Spot instances launch again (gr6.4xlarge in ca-central-1b). The sweeps are committed: llama.cpp (`budget-context-2026-12-17.json`, `budget-context-1m-2026-12-17.json`) and Strata (`budget-strata-2026-12-17.json`, `budget-strata-gsq-2026-12-17.json`, `budget-strata-iq4-gemini-2026-12-17.json`). Until the decision below, solo mode's default stays on g7e. (2026-12-15: no L4 or T4 Spot instance could be launched; `bench/results/spot-budget-gpu-2026-12-15.json`.)
 - **Status (2026-12-17, evening):** the code is merged with the speeds measured above. The two live checks that need a running L4 (opencode's three tasks, three cold starts) stay open: `up --budget` waited from 16:01 UTC to past 19:00 UTC and no L4 launched (every `budget-gpu` type had a Spot placement score of 1 in every zone, and every attempt failed with `UnfulfillableCapacity`). momoElbn retries once a day. A request for 8 vCPUs of On-Demand G quota is open (the quota was 0), for a speed benchmark that doesn't need Spot; a cold start and the Spot price still do.
+- **Status (2026-12-20):** the live checks ran on throwaway stacks beside the running one, each on a single instance type via `VRAMLESS_INSTANCE_TYPE`. The **g7.4xlarge** (one RTX PRO 4500, 32 GB) **passes** on `0.2.33-cuda13`: model ready, the 1,048,576-token context served (`bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json`). The **g7.2xlarge fails at 1M context** on both the CUDA 12 and CUDA 13 images: the engine hangs loading the model (`bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json`). The budget image moved to Strata's **CUDA 13** flavor — its cuda12 flavor is for driver 575–579 — and a **gr6.4xlarge regression** on it passes at D24's speeds (`bench/results/budget-strata-gr6-4xlarge-cuda13-2026-12-20.json`). The profile is now g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge (D28); a g7.2xlarge at a smaller context is checked before the Premium tier (D29) decides.
+- [x] The budget tier's instance types, each on its own stack beside a running one (2026-12-20): g7.4xlarge loads on `0.2.33-cuda13` (ready, the catalog's context served, requests answered); the gr6.4xlarge regression on it passes at D24's speeds; the g7.2xlarge hangs loading on its 32 GiB of RAM on both images and is dropped. The running stack was untouched.
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
@@ -810,7 +849,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - It reads `GET https://artificialanalysis.ai/api/v2/language/models/free` (paginated, `x-api-key`; a free key, 100 requests a day). A model is matched by its slug (the catalog name made into one, or the `slugs` table); one it doesn't list, or lists without the index, gets `null`.
   - Why not a coding score (2026-12-15): the Coding Agent Index (`/language/agents/coding`) and the per-benchmark scores need the paid API tier, Artificial Analysis no longer publishes its Coding Index, and its Terms of Use forbid copying figures from the website or scraping it. A coding score comes back when one can be read under its terms.
   - The key is read from `AA_API_KEY` and written nowhere. The CLI embeds `bench/results/*.json` (package `bench/results`), so `vramless models` shows the newest file of its release.
-- `vramless models`: the Regular, Budget and Frontier boxes (CLI contract).
+- `vramless models`: the Budget, Premium, Team and Frontier boxes (CLI contract).
 - Config: `routing: auto | country | global`, and `kimi-k3.1` as the default fallback (config contract). The CLI checks that the chosen model's TPM quota for its routing isn't 0, naming the quota when it is (Sonnet's output tokens count 10x against it).
 - `init` and `up` name the regions the frontier model's requests may be processed in, say that Bedrock doesn't train on them or share them with the model's maker (VRAMLESS.md §6), and that `--fallback off` keeps every request on the GPU. `init` shows the region's Bedrock data retention mode and offers zero retention where the model allows it.
 - Send Bedrock prompt-caching hints for the long, repeated opencode system prompt where the model supports them, and record cache reads and writes in the usage rows.
@@ -944,7 +983,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `up` opens with the headline on every run, then a card for the model (name, context, quantization, engine: the catalog's new `quant` field) and one for the plan agent and one for the fallback when they are on (name, catalog price per 1M tokens in and out, where it runs: Bedrock's profile geography, OpenRouter or the person's API). The Spot price range of the profile's instance types sits next to the instance step, in grey. The notes about the frontier model, its backups, retention and the budget model's context are plain-output and `--verbose` text only; a retention mode that makes the model's requests fail is still an alert.
 
 **Changes (slice 2, built)**
-- **One guided setup** for `init` and for the first plain `up` of a stack on a terminal (no `--model`, `--budget`, `--fallback`, `--hybrid`, `--yes` or `--dry-run`): "Which tier?" with a line per model (Regular, Budget or Trial; context, quantization, engine), then frontier help, then the provider, then the same cards `up` draws. The idle timeout isn't asked any more (15 minutes, `--idle-timeout` changes it). `init --budget` picks the budget model, like `up --budget`.
+- **One guided setup** for `init` and for the first plain `up` of a stack on a terminal (no `--model`, `--tier`, `--fallback`, `--hybrid`, `--yes` or `--dry-run`): "Which tier?" with a line per tier (Budget, Premium or Team; context, quantization, engine), then frontier help, then the provider, then the same cards `up` draws. The idle timeout isn't asked any more (15 minutes, `--idle-timeout` changes it). `init --tier <tier>` picks that tier's model, like `up --tier`.
 - **`cost`** has a compact view: a header with the span, a card for the GPU (hours, cost, unpriced hours), the fallback and the plan agent (requests, cost, price per 1M tokens), a table with thousands separators, and a total that says what it lacks ("at least $2.50 · token costs can't be priced") instead of "unknown". The plain output and `--json` don't change.
 - **`status`** has shorter rows (no instance ID, the fallback and plan agent in one line with where they run, today in one line) and a `--verbose` flag that prints the plain statement with every detail.
 - **Spot capacity**: when AWS can't start the GPU and `up` is waiting for it (`--no-code`, or no fallback), `up` asks what to do: keep waiting (the default), try the regular tier, or stop and turn everything off. `--on-capacity wait|regular|stop` answers it without a terminal; without a terminal and without the flag it waits, as before. With a fallback on, opencode opens at once and the question isn't asked.
@@ -964,7 +1003,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Done when**
 - [x] `Cards` tests: side by side, wrapped at 40 columns, boxes of one height, silent in a pipe, without UTF-8 and with `--verbose`.
 - [x] `up` golden files: the headline on every run, the cards with the budget model and the hybrid model, the Spot range on the instance step, and no note in the compact view that the plain output keeps.
-- [x] `init` golden file and tests: tier question, no idle-timeout question, `--budget`, and the cards of the choice.
+- [x] `init` golden file and tests: tier question, no idle-timeout question, `--tier`, and the cards of the choice.
 - [x] A first plain `up` on a terminal runs the guided setup; a flag or `--yes` skips it.
 - [x] `cost` golden files: by model, with and without prices; `--json` unchanged.
 - [x] `status` golden files: the shorter rows, with a plan agent.
@@ -1256,6 +1295,33 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live check:** two laptops on different networks join the same stack and code at the same time. `team usage` shows both. The GPU turns off only after both are idle. Revoking one key blocks that member.
 
 **Cost cap:** $10.
+
+---
+
+### Phase 12A — The tier picker: tier → model → context (D30)
+
+**Goal:** `init` and the first `up` of a stack guide the person from a tier to a concrete model and context, and the catalog is shaped so adding a model later is a catalog change, not a code change. Released with Phase 12 in v0.4.0.
+
+**Why:** the catalog had one model per tier with one context shared by every instance type, which could not express the Premium tier's two GPUs (the g7.4xlarge serves 1M, the g7.2xlarge's 32 GiB of RAM hangs at more than 512K), and the tier question listed models rather than tiers.
+
+**Changes**
+- **Catalog:** every model carries a `tier`, a `family` (the model it is a variant of), a `variant` (its context, as shown), `instance_types` (the types it was measured on), `root_gb`, an optional `spot_allocation`, and `legacy_ids` (the ids it answers as, so a stack configured by an older Vramless keeps its model). The `gpu_profiles` section is gone: the hardware is per model. `qwen4-35b` becomes `qwen4-35b-team-1m` (legacy id `qwen4-35b`), `qwen4-35b-budget` becomes `qwen4-35b-budget-1m`, and the Premium tier gains `qwen4-35b-premium-1m` (g7.4xlarge) and `qwen4-35b-premium-512k` (g7.2xlarge).
+- **CLI:** `--tier budget|premium|team` on `init` and `up` selects a tier's model (the largest-context variant unless `--model` names one). The tier question offers Budget, Premium, Team and Frontier only. After the tier, the picker asks the model family (skipped when the tier has one family), then the context variant — asked even with a single variant, so every tier is chosen the same way; `← back` is the last option of every question after the tier. Every model suggestion names the model (`qwen4-35b`), its context, engine and quantization — no model id, which would repeat the tier and the context already shown; the alternatives list adds the tier, since it spans tiers. Spot prices and placement scores are read once before the questions (`pricing.SpotNow`, `awsx.SpotPlacement`); the highlighted variant's price and placement score show in grey beneath it (`ui.Prompter.SelectWithDescription`).
+- **Availability:** when the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations whose score is 5 or more, best first, each named by its model id with its price and score in grey, or to keep the selection; with none it says so and keeps the selection. The score is a recommendation read at run time, never stored.
+- **`vramless models`:** a box per tier (Budget, Premium, Team) plus the Frontier box; `models list` shows each model's tier. The trial model (`dev-tiny`) is not a tier the CLI offers: it is the CPU backend of local development and the tests.
+
+**Done when**
+- [x] Catalog tests: every model has a tier, family, variant, instance types and root volume; legacy ids resolve; the Premium tier's two variants are pinned to their GPUs.
+- [x] `init` tests: the tier question offers Budget, Premium, Team and Frontier only; the picker goes tier → family → context and back; `--tier` and `--model` select a variant; the availability prompt fires at a score of 5 or less and offers the alternatives.
+- [x] `up --tier` resolves the largest-context variant; `--model` names one; the gateway serves the variant's served name and id, and a legacy id resolves to its variant.
+- [x] `make lint test`, `make tf-test` and the site checks pass.
+
+**🟠 Live checks**
+- [x] On a terminal: `vramless init` on a fresh stack walks tier → model → context, shows the grey Spot price and placement score, goes back with the back option, and warns at a low placement score. (No GPU is launched: the picker reads prices and scores only.)
+
+**Cost cap:** $0 — the picker reads Spot prices and placement scores, which are free; no instance is created.
+
+**Needs:** nothing; it is a catalog and CLI change. Phase 12 builds on the tier names.
 
 ---
 

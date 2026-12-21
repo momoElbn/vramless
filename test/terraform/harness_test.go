@@ -82,8 +82,9 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, `<DescribeAvailabilityZonesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">`+
 			`<availabilityZoneInfo>%s</availabilityZoneInfo></DescribeAvailabilityZonesResponse>`, items.String())
 	case strings.Contains(form, "Action=DescribeInstanceTypeOfferings"):
-		// As in ca-central-1, g7e is in one zone and g4dn and gr6 in two;
-		// "none.*" types are in no zone; any other type is in every zone.
+		// As in ca-central-1, g7e is in one zone, g4dn and gr6 in two, and
+		// g7 in two (a and d); "none.*" types are in no zone; any other type
+		// is in every zone.
 		q, err := url.ParseQuery(form)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -96,6 +97,8 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			zones = []string{"a"}
 		case strings.HasPrefix(typ, "g4dn."), strings.HasPrefix(typ, "gr6."):
 			zones = []string{"a", "b"}
+		case strings.HasPrefix(typ, "g7."):
+			zones = []string{"a", "d"}
 		case strings.HasPrefix(typ, "none."):
 			zones = nil
 		}

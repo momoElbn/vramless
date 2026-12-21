@@ -179,7 +179,7 @@ Always know where you stand:
 | **Team** | One GPU shared by a group, with a key and a quota for each person | *Coming* |
 | **Scale** | A pool of GPUs behind a load balancer for a department | *Coming* |
 
-The default model is Qwen4 35B-A3B at FP8. `--budget` serves the same model at 4-bit on a cheaper GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
+The default model is Qwen4 35B-A3B at FP8. `--tier budget` serves the same model at 4-bit on a cheaper GPU, `--tier premium` on a faster one, `--tier team` on the 96 GB GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
 
 <br>
 

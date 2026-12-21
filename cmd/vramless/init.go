@@ -28,10 +28,11 @@ type initOptions struct {
 	noBrowser, keyStdin                    bool
 	spendingCap                            float64
 	yes                                    bool
-	// budget picks the budget tier's model, as `up --budget` does.
-	budget bool
+	// tier picks a catalog tier's model (budget, premium, team), as
+	// `up --tier` does; empty asks.
+	tier string
 	// gpu is "off" for a stack with no GPU (Phase 10D), "on" for one with;
-	// empty asks, with the tier question's fourth answer.
+	// empty asks, with the tier question's last answer.
 	gpu string
 	// fromUp is set when the first `up` of a stack runs this setup: the
 	// headline and the next step are up's.
@@ -46,8 +47,9 @@ func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
 		Use:   "init",
 		Short: "Check your AWS account and choose your settings",
 		Long: `Set Vramless up, once: check the AWS credentials, the region, the GPU quota
-and opencode, say how to fix what fails, then ask which tier to use (regular,
-budget, a small trial on a CPU, or frontier models only with no GPU), whether
+and opencode, say how to fix what fails, then ask which tier to use (budget,
+premium, team, or frontier models only with no GPU),
+whether
 a frontier model helps it (a fallback while the GPU is off, hybrid planning,
 both or neither), and where frontier models run (OpenRouter, Bedrock or your
 own OpenAI-compatible API).
@@ -73,7 +75,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU and nothing in AWS but the gateway's key")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.provider, "provider", "", "where frontier models run: openrouter, bedrock, or api (your own OpenAI-compatible API)")
@@ -118,19 +120,23 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if len(deployable) == 0 {
 		return errors.New("the catalog has no model that can be deployed yet")
 	}
-	if o.budget {
-		if o.model != "" && o.model != budgetModel {
-			return errors.New("--budget selects its own model: give --budget or --model, not both")
+	if o.tier != "" {
+		if o.model != "" {
+			return errors.New("--tier selects a tier's model: give --tier or --model, not both")
 		}
-		o.model = budgetModel
+		m, ok := tierModel(cat, o.tier)
+		if !ok {
+			return fmt.Errorf("--tier %q: use budget, premium or team", o.tier)
+		}
+		o.model = m.ID
 	}
 	switch o.gpu {
 	case "", string(config.GPUOn), string(config.GPUOff):
 	default:
 		return fmt.Errorf("--gpu %q: use on or off", o.gpu)
 	}
-	if o.gpu == string(config.GPUOff) && (o.model != "" || o.budget) {
-		return errors.New("--model and --budget choose a GPU model; with --gpu off the frontier model is named by --fallback")
+	if o.gpu == string(config.GPUOff) && (o.model != "" || o.tier != "") {
+		return errors.New("--model and --tier choose a GPU model; with --gpu off the frontier model is named by --fallback")
 	}
 	if o.gpu == string(config.GPUOff) && (o.hybrid != "" && o.hybrid != config.HybridOff || o.fallback == config.FallbackOff) {
 		return errors.New("--gpu off: the frontier model answers everything, so --fallback can't be off and --hybrid doesn't apply")
@@ -191,7 +197,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		checks = []awsx.Check{cred}
 	} else {
 		_, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
-			InstanceTypes: cat.GPUProfiles[probeModel.GPUProfile].InstanceTypes, GPU: probeModel.GPUProfile != cpuProfile,
+			InstanceTypes: probeModel.InstanceTypes, GPU: len(probeModel.InstanceTypes) > 0,
 		})
 	}
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
@@ -224,27 +230,24 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		def := stack.Model
 		if stack.NoGPU() && o.gpu == "" {
 			def = gpuOffChoice
-		} else if m, ok := modelByID(cat, def); !ok || !m.Enabled() || (gpuNotReady && m.GPUProfile != cpuProfile) {
-			def = firstCPU(deployable).ID
-			if gpuNotReady {
-				u.Linef("")
-				u.Notef("The GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.", def)
-			}
 		}
 		u.Linef("")
-		if len(deployable) == 1 {
+		switch {
+		case gpuNotReady:
+			// The GPU quota isn't ready: no tier can run yet, and the picker
+			// is skipped; the stack keeps its model until the quota is there.
+			model = def
+			u.Notef("The GPU isn't ready (its quota), so there is no tier to choose yet; the stack keeps %s until it is.", model)
+		case len(deployable) == 1:
 			// Nothing to choose between (and so no tier question): --gpu off
 			// still asks for no GPU.
 			model = deployable[0].ID
 			if !u.Pretty() {
 				fmt.Fprintf(out, "Model: %s, the only one that can be deployed yet.\n", model)
 			}
-		} else {
-			options := modelOptions(deployable)
-			if o.gpu == "" {
-				options = append(options, ui.Option{Label: "Frontier only · no GPU, nothing running while you're idle · billed per token", Value: gpuOffChoice})
-			}
-			if model, err = ask.selectOne("Which tier?", options, def); err != nil {
+		default:
+			// Tier → model → context, each able to go back.
+			if model, err = pickGPUModel(ctx, ask, clients, cat, def); err != nil {
 				return err
 			}
 		}
@@ -399,6 +402,13 @@ func (a *asker) selectOne(title string, options []ui.Option, def string) (string
 	return a.p.Select(a.ctx, title, options, def)
 }
 
+func (a *asker) selectWithDescription(title string, options []ui.Option, def string, desc func(value string) string) (string, error) {
+	if !a.interactive {
+		return def, nil
+	}
+	return a.p.SelectWithDescription(a.ctx, title, options, def, desc)
+}
+
 // bedrockProbe makes the one-token call, after asking: it is billed. ran is
 // false when the person said no, or nothing was asked.
 func bedrockProbe(ctx context.Context, u *ui.UI, ask *asker, c *awsx.Clients, profileID string, yes, terminal bool) (check awsx.Check, ran bool, err error) {
@@ -461,12 +471,7 @@ func deployableModels(c *catalog.Catalog) []catalog.Model {
 }
 
 func modelByID(c *catalog.Catalog, id string) (catalog.Model, bool) {
-	for _, m := range c.Models {
-		if m.ID == id {
-			return m, true
-		}
-	}
-	return catalog.Model{}, false
+	return c.Find(id)
 }
 
 func modelIDs(ms []catalog.Model) string {
@@ -479,7 +484,7 @@ func modelIDs(ms []catalog.Model) string {
 
 func firstCPU(ms []catalog.Model) catalog.Model {
 	for _, m := range ms {
-		if m.GPUProfile == cpuProfile {
+		if m.Tier == "trial" {
 			return m
 		}
 	}
@@ -488,34 +493,6 @@ func firstCPU(ms []catalog.Model) catalog.Model {
 
 // gpuOffChoice is the tier question's answer for a stack with no GPU.
 const gpuOffChoice = "gpu-off"
-
-func modelOptions(ms []catalog.Model) []ui.Option {
-	out := make([]ui.Option, len(ms))
-	for i, m := range ms {
-		out[i] = ui.Option{Label: tierLabel(m), Value: m.ID}
-	}
-	return out
-}
-
-// tierLabel is how the model question names a model: its tier, then what it
-// is, on one line.
-func tierLabel(m catalog.Model) string {
-	var facts []string
-	if m.Context > 0 {
-		facts = append(facts, contextLabel(m.Context)+" context")
-	}
-	if m.Quant != "" {
-		facts = append(facts, m.Quant)
-	}
-	facts = append(facts, m.EngineTitle())
-	switch m.GPUProfile {
-	case cpuProfile:
-		return "Trial · " + m.ID + " · small, on a CPU, to try Vramless"
-	case "budget-gpu":
-		return "Budget · " + m.ID + " · " + strings.Join(facts, " · ") + " · a smaller, cheaper GPU"
-	}
-	return "Regular · " + m.ID + " · " + strings.Join(facts, " · ") + " · on a GPU"
-}
 
 func fallbackNames(c *catalog.Catalog) string {
 	names := make([]string, 0, len(c.Fallbacks))

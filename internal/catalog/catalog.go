@@ -25,6 +25,31 @@ const (
 	StatusStable    Status = "stable" // needs a results file in evals/results/
 )
 
+// Tier is the catalog tier a model belongs to: what `vramless models` and
+// the tier question show it under. The model is the tier's concrete
+// variant: its instance types, engine, context and speed.
+type Tier string
+
+// Tiers. A model's tier decides the box it appears in and the `--tier` value
+// that selects it; the model is the variant (its GPU, context and engine).
+const (
+	TierBudget  Tier = "budget"  // the cheapest GPU; one session
+	TierPremium Tier = "premium" // a faster or larger-context GPU for solo use
+	TierTeam    Tier = "team"    // a GPU for several people at once (Phase 12)
+	// TierTrial is the CPU model of local development and the tests. It is
+	// not a tier the CLI offers (not in Tiers), so `init` never presents it.
+	TierTrial Tier = "trial"
+)
+
+// Tiers lists the tiers in the order the CLI shows them.
+var Tiers = []Tier{TierBudget, TierPremium, TierTeam}
+
+// ValidTier reports whether t is a catalog tier.
+func ValidTier(t Tier) bool { return slices.Contains(Tiers, t) }
+
+// String is the tier's name as the CLI shows it.
+func (t Tier) String() string { return string(t) }
+
 // Geo keys a frontier model's inference profiles: the country all of a
 // profile's destination Regions are in (ca, us), or global.
 type Geo string
@@ -102,22 +127,54 @@ const FallbackOff = "off"
 
 // Catalog is the whole file.
 type Catalog struct {
-	Models      []Model               `yaml:"models"`
-	Fallbacks   map[string]Fallback   `yaml:"fallbacks"`
-	GPUProfiles map[string]GPUProfile `yaml:"gpu_profiles"`
+	Models    []Model             `yaml:"models"`
+	Fallbacks map[string]Fallback `yaml:"fallbacks"`
+}
+
+// Find returns the model with the given id, or the variant that lists it in
+// legacy_ids: a stack configured by an older Vramless keeps its model.
+func (c *Catalog) Find(id string) (Model, bool) {
+	for _, m := range c.Models {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	for _, m := range c.Models {
+		if slices.Contains(m.LegacyIDs, id) {
+			return m, true
+		}
+	}
+	return Model{}, false
 }
 
 // Model is one self-hosted model and how its engine serves it.
 type Model struct {
-	ID         string `yaml:"id"`
-	Status     Status `yaml:"status"`
-	HFRepo     string `yaml:"hf_repo,omitempty"`
-	Revision   string `yaml:"revision,omitempty"` // a 40-character commit SHA
-	ServedName string `yaml:"served_name,omitempty"`
+	ID     string `yaml:"id"`
+	Status Status `yaml:"status"`
+	// Tier is the catalog tier the model is shown under (budget, premium,
+	// team, trial). Required: every deployable model belongs to one.
+	Tier Tier `yaml:"tier"`
+	// Family groups the variants of one model, as the picker shows them
+	// (qwen4-35b); Variant names a variant of it (1M, 512K).
+	Family  string `yaml:"family"`
+	Variant string `yaml:"variant"`
+	// LegacyIDs are the model ids this variant answers as, so that a stack
+	// configured by an older Vramless keeps the same model and context.
+	LegacyIDs  []string `yaml:"legacy_ids,omitempty"`
+	HFRepo     string   `yaml:"hf_repo,omitempty"`
+	Revision   string   `yaml:"revision,omitempty"` // a 40-character commit SHA
+	ServedName string   `yaml:"served_name,omitempty"`
 	// Quant says what the weights are quantized to, as people write it
 	// ("FP8", "4-bit IQ4_XS"): shown on `up`'s model card, nothing reads it.
-	Quant      string `yaml:"quant,omitempty"`
-	GPUProfile string `yaml:"gpu_profile"`
+	Quant string `yaml:"quant,omitempty"`
+	// InstanceTypes are the EC2 types this variant runs on. They are the
+	// variant's own: two variants of one family differ by the types and the
+	// context they were measured on.
+	InstanceTypes []string `yaml:"instance_types"`
+	// RootGB is the variant's root volume; SpotAllocation its group's Spot
+	// allocation strategy (empty: the Terraform module chooses).
+	RootGB         int    `yaml:"root_gb"`
+	SpotAllocation string `yaml:"spot_allocation,omitempty"`
 	// Engine is vllm unless set.
 	Engine Engine `yaml:"engine,omitempty"`
 	// Image is the engine's container image, pinned by @sha256: digest.
@@ -151,6 +208,12 @@ type Model struct {
 // are both pinned. Validation guarantees that a set value is pinned.
 func (m Model) Enabled() bool {
 	return m.HFRepo != "" && m.Revision != "" && m.Image != ""
+}
+
+// Profile is the variant's hardware: the instance types it was measured on,
+// its root volume and its Spot allocation strategy.
+func (m Model) Profile() GPUProfile {
+	return GPUProfile{InstanceTypes: m.InstanceTypes, RootGB: m.RootGB, SpotAllocation: m.SpotAllocation}
 }
 
 // EngineName returns the model's engine, vllm when it isn't set.
@@ -436,7 +499,7 @@ func (c *Catalog) HasProfile(g Geo) []string {
 	return names
 }
 
-// GPUProfile is the hardware a model runs on.
+// GPUProfile is the hardware a model runs on: its instance types, root volume and Spot strategy.
 type GPUProfile struct {
 	InstanceTypes []string `yaml:"instance_types"`
 	RootGB        int      `yaml:"root_gb"`

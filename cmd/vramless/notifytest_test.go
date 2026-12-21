@@ -13,6 +13,9 @@ import (
 func runNotifyTest(t *testing.T, goos string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (string, error) {
 	t.Helper()
 	cmd := newNotifyTestCmd(cloudEnv{goos: goos, notifyRun: run})
+	// No arguments of its own: cobra would otherwise parse the test binary's
+	// flags (go test passes -update and the like).
+	cmd.SetArgs([]string{})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)

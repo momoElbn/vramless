@@ -103,6 +103,13 @@ func SpotAt(ctx context.Context, c awsx.EC2, instanceType, zone string, at time.
 	return 0, fmt.Errorf("%w: %s in %s at %s", ErrNoSpotPrice, instanceType, zone, at.UTC().Format(time.RFC3339))
 }
 
+// SpotNow returns the lowest and highest Spot price per hour in effect now
+// over types, without the Price List reads Now makes: what a picker shows
+// beside a model, where only the Spot price matters.
+func SpotNow(ctx context.Context, c awsx.EC2, types []string) (low, high float64, err error) {
+	return spotPrices(ctx, c, types)
+}
+
 // spotPrices returns the lowest and highest Spot price in effect now.
 func spotPrices(ctx context.Context, c awsx.EC2, types []string) (low, high float64, err error) {
 	its := make([]ec2types.InstanceType, len(types))

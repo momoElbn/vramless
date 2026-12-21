@@ -4,7 +4,7 @@
 // fits (PLAN.md, Phase 9B).
 //
 // For each context it brings the budget model up with it (`vramless up
-// --budget` with VRAMLESS_CONTEXT, which starts a new instance), reads the
+// --tier budget` with VRAMLESS_CONTEXT, which starts a new instance), reads the
 // context llama.cpp serves, and times a prefill of a prompt of about 16k
 // tokens and an answer of 512 tokens, three times each. llama.cpp's own
 // timings and the time this machine waited are both kept. The result goes to
@@ -43,7 +43,7 @@ import (
 	"github.com/momoElbn/vramless/internal/version"
 )
 
-// budgetModel is what `up --budget` serves.
+// budgetModel is the budget tier's model, what `up --tier budget` serves.
 const budgetModel = "qwen4-35b-budget"
 
 // Result is what bench/results/ keeps of a sweep.
@@ -122,7 +122,7 @@ func run() error {
 	}
 
 	// The stack is read after each `up`: the first may create it, and `up
-	// --budget` makes the budget model the stack's.
+	// --tier budget` makes the budget model the stack's.
 	var s *live.Stack
 	defer func() { // however it ends, the GPU is off
 		if s == nil {
@@ -162,7 +162,7 @@ func run() error {
 		if r.Model == "" && s != nil && s.Model.ID == budgetModel {
 			m := s.Model
 			r.Region = s.Region
-			r.Model, r.HFRepo, r.Revision, r.Engine, r.Image, r.Args, r.GPUProfile = m.ID, m.HFRepo, m.Revision, string(m.EngineName()), m.Image, m.Args, m.GPUProfile
+			r.Model, r.HFRepo, r.Revision, r.Engine, r.Image, r.Args, r.GPUProfile = m.ID, m.HFRepo, m.Revision, string(m.EngineName()), m.Image, m.Args, string(m.Tier)
 		}
 		r.Points = append(r.Points, p)
 		if err := save(*out, r); err != nil {
@@ -184,12 +184,12 @@ func run() error {
 	return nil
 }
 
-// up runs `vramless up --budget` with the context, and returns once the
+// up runs `vramless up --tier budget` with the context, and returns once the
 // model answers.
 func up(ctx context.Context, bin, stack string, n int) error {
 	ctx, cancel := context.WithTimeout(ctx, upTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "up", "--stack", stack, "--budget", "--no-code", "--yes")
+	cmd := exec.CommandContext(ctx, bin, "up", "--stack", stack, "--tier", "budget", "--no-code", "--yes")
 	cmd.Env = append(os.Environ(), "VRAMLESS_CONTEXT="+strconv.Itoa(n))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -262,7 +262,7 @@ func sourcePrompt(root string, size int) (string, error) {
 }
 
 // ranOn lists the instance types the measured contexts ran on: the budget
-// profile has an L4 and a T4, and the group chooses among them.
+// profile's types differ in GPU and CPU, and the group chooses among them.
 func ranOn(points []Point) []string {
 	var types []string
 	for _, p := range points {
@@ -342,10 +342,15 @@ func writeContext(catalogPath, from string, n int) error {
 	case r.Points[i].Error != "" || r.Points[i].Served != n || r.Points[i].DecodeTokensPerS == nil:
 		return fmt.Errorf("%s: the model didn't serve %d tokens, or wasn't timed there", from, n)
 	}
+	// The catalog's context applies to every type of the profile: a context
+	// measured on one GPU says little about another.
+	if types := ranOn(r.Points); len(types) > 1 {
+		return fmt.Errorf("%s: its contexts ran on %s: run them all on one instance type, or the chosen context would apply to every type", from, strings.Join(types, ", "))
+	}
 	if err := live.SetContext(catalogPath, budgetModel, n, filepath.ToSlash(from)); err != nil {
 		return err
 	}
-	fmt.Printf("%s: %s serves %d tokens of context, with up to %d per answer; rebuild (make build) and run `vramless up --budget`.\n",
+	fmt.Printf("%s: %s serves %d tokens of context, with up to %d per answer; rebuild (make build) and run `vramless up --tier budget`.\n",
 		catalogPath, budgetModel, n, live.MaxOutput(n))
 	return nil
 }

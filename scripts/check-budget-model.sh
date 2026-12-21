@@ -11,10 +11,11 @@
 #
 #   go run ./bench/sweep -write <context> -from bench/results/budget-context-<date>.json
 #
-# Billed: each context starts a new L4 Spot instance, which the sweep turns
-# off when it ends (Ctrl-C included). The stack (VRAMLESS_STACK, default dev)
-# keeps the budget model afterwards: `bin/vramless up --model qwen4-35b`
-# switches back, and `bin/vramless down --remove` deletes the setup.
+# Billed: each context starts a new GPU Spot instance (the budget profile's),
+# which the sweep turns off when it ends (Ctrl-C included). The stack
+# (VRAMLESS_STACK, default dev) keeps the budget model afterwards:
+# `bin/vramless up --model qwen4-35b` switches back, and
+# `bin/vramless down --remove` deletes the setup.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

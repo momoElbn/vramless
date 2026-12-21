@@ -180,6 +180,32 @@ func TestWriteContext(t *testing.T) {
 	}
 }
 
+// -write refuses a result whose contexts ran on more than one instance type:
+// the catalog's context applies to every type of the profile.
+func TestWriteContextRefusesMixedInstanceTypes(t *testing.T) {
+	data, err := os.ReadFile("../../models/catalog.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cat := filepath.Join(dir, "catalog.yaml")
+	if err := os.WriteFile(cat, data, 0o600); err != nil { //nolint:gosec // G703: a file in the test's temporary directory
+		t.Fatal(err)
+	}
+	result := filepath.Join(dir, "budget-context-test.json")
+	speed := 20.0
+	if err := save(result, Result{Model: budgetModel, Points: []Point{
+		{Context: 262144, Served: 262144, InstanceType: "g6.4xlarge", DecodeTokensPerS: &speed},
+		{Context: 524288, Served: 524288, InstanceType: "g7.4xlarge", DecodeTokensPerS: &speed},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	err = writeContext(cat, result, 262144)
+	if err == nil || !strings.Contains(err.Error(), "g6.4xlarge") || !strings.Contains(err.Error(), "g7.4xlarge") {
+		t.Errorf("writeContext = %v, want a refusal naming both types", err)
+	}
+}
+
 func TestRanOn(t *testing.T) {
 	got := ranOn([]Point{{InstanceType: "g6.4xlarge"}, {Error: "no instance"}, {InstanceType: "g4dn.4xlarge"}, {InstanceType: "g6.4xlarge"}})
 	if !slices.Equal(got, []string{"g6.4xlarge", "g4dn.4xlarge"}) {

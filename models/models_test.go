@@ -32,7 +32,7 @@ func TestCatalogContents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	for _, id := range []string{"qwen4-35b", "qwen4-35b-budget", "dev-tiny"} {
+	for _, id := range []string{"qwen4-35b-team-1m", "qwen4-35b-budget-1m", "dev-tiny"} {
 		if !hasModel(c, id) {
 			t.Errorf("model %s is missing", id)
 		}
@@ -87,6 +87,38 @@ func TestCatalogContents(t *testing.T) {
 	for _, m := range c.Models {
 		if f := m.FallbackName(); f != "" && f != "ergo" {
 			t.Errorf("model %s falls back to %s, want the default ergo", m.ID, f)
+		}
+	}
+}
+
+// TestTiers pins the catalog's tiers (D29): the budget tier's two L4 types,
+// the premium tier's RTX PRO 4500, and the team tier's 96 GB GPU.
+func TestTiers(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := map[string][]string{
+		"qwen4-35b-budget-1m":    {"g6.4xlarge", "gr6.4xlarge"},
+		"qwen4-35b-premium-1m":   {"g7.4xlarge"},
+		"qwen4-35b-premium-512k": {"g7.2xlarge"},
+	}
+	for id, types := range want {
+		m, ok := c.Find(id)
+		if !ok {
+			t.Errorf("model %s is missing", id)
+			continue
+		}
+		if !slices.Equal(m.InstanceTypes, types) {
+			t.Errorf("%s instance types = %q, want %q", id, m.InstanceTypes, types)
+		}
+		if m.RootGB != 120 || m.SpotAllocation != "price-capacity-optimized" {
+			t.Errorf("%s: root_gb %d, spot allocation %q", id, m.RootGB, m.SpotAllocation)
+		}
+	}
+	for _, m := range c.Models {
+		if m.Tier == "" {
+			t.Errorf("model %s has no tier", m.ID)
 		}
 	}
 }

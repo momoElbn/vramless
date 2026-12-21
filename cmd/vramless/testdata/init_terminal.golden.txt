@@ -11,7 +11,7 @@
 
   ✓ AWS credentials  account ********9012
   ✓ Instance types in ca-central-1  m7i.xlarge, m6i.xlarge
-  ✓ Spot vCPU quota (Standard instances)  32 vCPUs, 4 needed
+  ✓ Spot vCPU quota (G and VT instances)  32 vCPUs, 4 needed
   ✓ opencode  version 2.3.2
 
   ╭─ Model ─────╮

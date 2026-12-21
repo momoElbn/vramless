@@ -490,8 +490,11 @@ func (f *fakeTF) Destroy(context.Context) error {
 	return f.setState([]string{})
 }
 
-// gpuCatalog is the one-model catalog plus qwen4-35b, pinned to a made-up
-// repo, revision and image.
+// gpuCatalog is the CPU model plus one GPU model (the team tier's Qwen4),
+// pinned to a made-up repo, revision and image; the other GPU variants are
+// dropped, so tests see two deployable models. The CPU model is the trial
+// one, which is not a tier the CLI offers: it is the local CPU backend and
+// the weights-mirror instance.
 func gpuCatalog(t *testing.T) catalogLoader {
 	t.Helper()
 	cpuOnly := cpuOnlyCatalog(t)
@@ -500,13 +503,19 @@ func gpuCatalog(t *testing.T) catalogLoader {
 		if err != nil {
 			return nil, err
 		}
-		for i := range c.Models {
-			if c.Models[i].ID == "qwen4-35b" {
-				c.Models[i].HFRepo = "Qwen/Test-35B-FP8"
-				c.Models[i].Revision = strings.Repeat("c", 40)
-				c.Models[i].Image = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
+		var kept []catalog.Model
+		for _, m := range c.Models {
+			switch m.Tier {
+			case catalog.TierTeam:
+				m.HFRepo = "Qwen/Test-35B-FP8"
+				m.Revision = strings.Repeat("c", 40)
+				m.Image = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)
+				kept = append(kept, m)
+			case catalog.TierTrial:
+				kept = append(kept, m)
 			}
 		}
+		c.Models = kept
 		return c, nil
 	}
 }
@@ -521,7 +530,7 @@ func cpuOnlyCatalog(t *testing.T) catalogLoader {
 			return nil, err
 		}
 		for i := range c.Models {
-			if c.Models[i].GPUProfile != "cpu" {
+			if c.Models[i].Tier != catalog.TierTrial {
 				c.Models[i].Revision, c.Models[i].Image = "", ""
 			}
 		}

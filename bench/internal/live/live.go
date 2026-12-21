@@ -385,17 +385,18 @@ func setContext(file, model string, context int, result string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(before.Models, func(m catalog.Model) bool { return m.ID == model })
+	i := slices.IndexFunc(before.Models, func(m catalog.Model) bool { return m.ID == model || slices.Contains(m.LegacyIDs, model) })
 	if i < 0 {
 		return "", fmt.Errorf("no model %s", model)
 	}
+	id := before.Models[i].ID
 	arg := before.Models[i].ContextArg()
 	strata := before.Models[i].EngineName() == catalog.EngineStrata
 	lines := strings.Split(file, "\n")
-	start := slices.Index(lines, "  - id: "+model)
+	start := slices.Index(lines, "  - id: "+id)
 	if start < 0 {
 		// The id line may carry a comment.
-		start = slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "  - id: "+model+" ") })
+		start = slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "  - id: "+id+" ") })
 	}
 	if start < 0 {
 		return "", fmt.Errorf("no model %s", model)

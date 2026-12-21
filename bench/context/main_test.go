@@ -45,7 +45,7 @@ func TestMeasure(t *testing.T) {
 	cloud := awsfake.New("ca-central-1")
 	cloud.Deploy("dev", []string{"g7e.2xlarge"}, "1")
 	cloud.Update(func() { cloud.Params[awsx.CertParam("dev")] = hex.EncodeToString(sum[:]) })
-	model := catalog.Model{ID: "qwen4-35b", Revision: strings.Repeat("a", 40), GPUProfile: "rtxpro6000-96g"}
+	model := catalog.Model{ID: "qwen4-35b", Revision: strings.Repeat("a", 40), InstanceTypes: []string{"g7e.2xlarge"}}
 	s, err := live.New("dev", "ca-central-1", model, cloud.Clients(), port, "test-key")
 	if err != nil {
 		t.Fatal(err)

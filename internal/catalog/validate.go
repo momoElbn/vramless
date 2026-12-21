@@ -21,7 +21,7 @@ import (
 //     MODEL and leave out the ones the instance sets (StrataReserved);
 //   - a model's context and max_output are set together, with max_output
 //     below context;
-//   - every gpu_profile exists;
+//   - every model has instance_types and a family/variant;
 //   - every fallback exists, has a profile for ca, us or global, and
 //     exactly one is the default;
 //   - status stable needs a pinned revision and a results file
@@ -33,27 +33,6 @@ import (
 func (c *Catalog) Validate(evalResults fs.FS) error {
 	var errs []error
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-
-	for _, name := range slices.Sorted(maps.Keys(c.GPUProfiles)) {
-		p := c.GPUProfiles[name]
-		if !nameRE.MatchString(name) {
-			add("gpu profile %q: use lowercase letters, digits, dots and hyphens", name)
-		}
-		if len(p.InstanceTypes) == 0 {
-			add("gpu profile %q: instance_types is empty", name)
-		}
-		for _, t := range p.InstanceTypes {
-			if !instanceTypeRE.MatchString(t) {
-				add("gpu profile %q: %q is not an EC2 instance type", name, t)
-			}
-		}
-		if p.RootGB <= 0 {
-			add("gpu profile %q: root_gb must be positive", name)
-		}
-		if p.SpotAllocation != "" && !slices.Contains(SpotAllocations, p.SpotAllocation) {
-			add("gpu profile %q: spot_allocation %q: want one of %s", name, p.SpotAllocation, strings.Join(SpotAllocations, ", "))
-		}
-	}
 
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
 		f := c.Fallbacks[name]
@@ -107,6 +86,11 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	if !nameRE.MatchString(m.ID) {
 		add("id: use lowercase letters, digits, dots and hyphens")
 	}
+	if m.Tier == "" {
+		add("tier is missing: one of %s", strings.Join(tierNames(), ", "))
+	} else if !ValidTier(m.Tier) && m.Tier != TierTrial {
+		add("tier %q: want one of %s", m.Tier, strings.Join(tierNames(), ", "))
+	}
 	if m.HFRepo != "" && !hfRepoRE.MatchString(m.HFRepo) {
 		add("hf_repo %q: want owner/name", m.HFRepo)
 	}
@@ -141,10 +125,30 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 		add("context %d and max_output %d: set both, with max_output positive and below context", m.Context, m.MaxOutput)
 	}
 
-	if m.GPUProfile == "" {
-		add("gpu_profile is missing")
-	} else if _, ok := c.GPUProfiles[m.GPUProfile]; !ok {
-		add("gpu_profile %q is not in gpu_profiles", m.GPUProfile)
+	if m.Family == "" {
+		add("family is missing")
+	}
+	if m.Variant == "" {
+		add("variant is missing")
+	}
+	if len(m.InstanceTypes) == 0 {
+		add("instance_types is empty")
+	}
+	for _, t := range m.InstanceTypes {
+		if !instanceTypeRE.MatchString(t) {
+			add("instance_types: %q is not an EC2 instance type", t)
+		}
+	}
+	for _, id := range m.LegacyIDs {
+		if !nameRE.MatchString(id) {
+			add("legacy_ids: %q is not a model id", id)
+		}
+	}
+	if m.RootGB <= 0 {
+		add("root_gb must be positive")
+	}
+	if m.SpotAllocation != "" && !slices.Contains(SpotAllocations, m.SpotAllocation) {
+		add("spot_allocation %q: want one of %s", m.SpotAllocation, strings.Join(SpotAllocations, ", "))
 	}
 
 	if f := m.FallbackName(); f != "" {
@@ -175,6 +179,14 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 
 // validateLlamaCpp checks what llama.cpp needs: the files to copy to the
 // instance, and --model naming one of them under /models.
+func tierNames() []string {
+	out := make([]string, len(Tiers))
+	for i, t := range Tiers {
+		out[i] = string(t)
+	}
+	return out
+}
+
 func (m Model) validateLlamaCpp() []error {
 	var errs []error
 	add := func(format string, args ...any) {

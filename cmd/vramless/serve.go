@@ -345,16 +345,16 @@ func frontierProviderLabel(name string) string {
 	return ""
 }
 
-// findModel returns the catalog model with the given ID.
+// findModel returns the catalog model with the given ID, or the variant that
+// lists it in legacy_ids: a stack configured by an older Vramless keeps its
+// model.
 func findModel(load catalogLoader, id string) (catalog.Model, error) {
 	c, err := load()
 	if err != nil {
 		return catalog.Model{}, err
 	}
-	for _, m := range c.Models {
-		if m.ID == id {
-			return m, nil
-		}
+	if m, ok := c.Find(id); ok {
+		return m, nil
 	}
 	return catalog.Model{}, fmt.Errorf("model %q is not in the catalog (vramless models list)", id)
 }

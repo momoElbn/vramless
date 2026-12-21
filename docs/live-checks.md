@@ -306,3 +306,22 @@ Run by the person on the MacBook (macOS, Homebrew) and the Windows PC (Scoop), b
 Findings:
 - The "Instance starting" line printed `%!(EXTRA string=Bedrock)` on a terminal, on both computers. It dates from Phase 10; the fix is in pull request #39.
 - The fallback and the plan agent are per computer: the PC showed Ergo 1.0 and the Mac Kimi K3.1 for the same stack, as `docs/multiple-computers.md` says for the config.
+
+## Budget tier on G7 and the CUDA 13 image (2026-12-20)
+
+- Result: **g7.4xlarge passes, the gr6.4xlarge regression passes, g7.2xlarge fails at 1M** and is dropped from the budget profile; the budget image moved to Strata's CUDA 13 flavor (D28). A follow-up check passed the g7.2xlarge at 524,288 (below), which is the Premium tier's compact variant (D29).
+- Run by: Claude Code, on throwaway stacks (`g7x2`, `g7x4`, `gr6check`) beside the running `dev` stack, each on one instance type via `VRAMLESS_INSTANCE_TYPE` with a unique build version; the test stacks were removed with `down --remove` (never `--purge`) and the dev stack was not touched by the tests.
+- Files: [budget-strata-g7-4xlarge-cuda13-2026-12-20.json](../bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json), [budget-strata-gr6-4xlarge-cuda13-2026-12-20.json](../bench/results/budget-strata-gr6-4xlarge-cuda13-2026-12-20.json), [budget-strata-g7-2xlarge-failed-2026-12-20.json](../bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| g7.4xlarge loads the budget model (`0.2.33-cuda13`) | pass | ready 4m55s after launch; 1,048,576 served; prefill 7,179.7 and decode 242.9 tokens/s (three runs each, ~16k-token prompt and 512 tokens) |
+| gr6.4xlarge regression on `0.2.33-cuda13` | pass | ready 6m09s; 1,048,576 served; prefill 3,138.1 and decode 103.7 tokens/s — D24's CUDA 12 speeds on the same type were 3,168.5 / 102.6 |
+| g7.2xlarge loads on `0.2.33-cuda12` | fail | the engine hung at "Loading the model… 30 s" and stayed silent 33m+; stopped by the operator |
+| g7.2xlarge loads on `0.2.33-cuda13` | fail | the same hang, silent 35m+; the engine (0.1.84) is downloaded from Strata's signed update feed at boot, so the image flavor changed nothing |
+
+Findings:
+- **The g7.2xlarge hangs loading at 1M context on both image flavors**: the g7.4xlarge has the same GPU and loads at 1M in about two minutes; why 1M fails on the g7.2xlarge isn't established (32 GiB of RAM against the g7.4xlarge's 64 GiB and the gr6.4xlarge's 128 GiB is a hypothesis only). The g7.2xlarge **passes at 524,288** (below), so the Premium tier serves it at that context.
+- **The Premium tier's live checks (D29), 2026-12-20:** the g7.2xlarge on a throwaway `g7x2` stack beside the running dev stack, `VRAMLESS_INSTANCE_TYPE=g7.2xlarge`, `VRAMLESS_CONTEXT=524288`: model ready 6m6s after launch, 524,288 served, prefill 6,977.2 and decode 245.7 tokens/s (`bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json`); the stack was removed with `down --remove` and the dev stack untouched. The g7.4xlarge's 1M result is in the check above.
+- **The image flavor does not pin the engine**: the container downloads engine 0.1.84 from Strata's feed at boot. Pinning the image pins the base layer, not the engine that runs.
+- The dev stack's instance was replaced during the session by its own idle timer (20:37 UTC) and a normal wake (20:52) — not by the tests, which only touched the throwaway stacks' groups.

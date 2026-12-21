@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-20",
+  "stack": "g7x2",
+  "region": "ca-central-1",
+  "model": "qwen4-35b-budget",
+  "engine": "strata",
+  "instance_type": "g7.2xlarge",
+  "instance_ram_gib": 32,
+  "result": "fail",
+  "images_tried": [
+    "ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e",
+    "ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5"
+  ],
+  "engine_version": "0.1.84 — downloaded from Strata's signed update feed at boot; the image flavor did not change it, which is why both runs failed identically",
+  "error": "the engine hung loading the model: the last log line was 'Loading the model… 30 s', then nothing for over 30 minutes in both runs — no crash, no systemd restart, no engine exit recorded, /health never ready. A healthy boot reaches ready in ~5–6 minutes (bench/results/budget-strata-iq4-gemini-2026-12-17.json).",
+  "runs": [
+    {
+      "image": "cuda12",
+      "instance": "i-0a6d162ac0c2aed65",
+      "az": "ca-central-1d",
+      "weights_copied": true,
+      "strata_image_pulled": true,
+      "hung_at": "19:38:40Z",
+      "silent_for": "33m+, stopped by the operator"
+    },
+    {
+      "image": "cuda13",
+      "instance": "i-0d84dba734ed5a1fa",
+      "az": "ca-central-1a",
+      "weights_copied": true,
+      "strata_image_pulled": true,
+      "hung_at": "20:28:23Z",
+      "silent_for": "35m+, stopped by the operator"
+    }
+  ],
+  "contrast": {
+    "instance_type": "g7.4xlarge",
+    "instance_ram_gib": 64,
+    "same_gpu": "1x NVIDIA RTX PRO 4500, 32 GB",
+    "result": "pass",
+    "file": "budget-strata-g7-4xlarge-cuda13-2026-12-20.json"
+  },
+  "finding": "the hang tracks the instance's 32 GiB of system RAM, not the GPU or the CUDA flavor: g7.4xlarge has the same GPU and twice the RAM and loads in ~2 minutes. Strata's docs warn it 'plans from the whole computer's RAM and loads tens of GB into RAM', and its issue #6994 shows the expert arena registering ~59.5 GB of host memory on a big machine. g6.2xlarge also has 32 GiB and has never been tested; it may share this failure."
+}

@@ -58,7 +58,7 @@ func measure(ctx context.Context, s *live.Stack, wait time.Duration) (Result, er
 	r := Result{
 		Date: time.Now().UTC().Format(time.DateOnly), Stack: s.Name, Region: s.Region,
 		Model: s.Model.ID, HFRepo: s.Model.HFRepo, Revision: s.Model.Revision, Engine: string(s.Model.EngineName()), Image: s.Model.Image,
-		Args: s.Model.Args, GPUProfile: s.Model.GPUProfile,
+		Args: s.Model.Args, GPUProfile: string(s.Model.Tier),
 		MaxModelLen: n, MaxOutput: live.MaxOutput(n), VramlessVersion: version.Get().Version,
 	}
 	for _, in := range st.Instances {

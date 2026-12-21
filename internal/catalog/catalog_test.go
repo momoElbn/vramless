@@ -78,8 +78,8 @@ func TestValidCatalogLoads(t *testing.T) {
 	if f.PriceDate != "2026-12-13" {
 		t.Errorf("price_date = %q, want the date as written", f.PriceDate)
 	}
-	if p := c.GPUProfiles["cpu"]; !reflect.DeepEqual(p.InstanceTypes, []string{"c7i.xlarge", "c6i.xlarge"}) || p.RootGB != 40 {
-		t.Errorf("gpu profile cpu = %+v", p)
+	if p := c.Models[1].Profile(); !reflect.DeepEqual(p.InstanceTypes, []string{"c7i.xlarge", "c6i.xlarge"}) || p.RootGB != 40 {
+		t.Errorf("small profile = %+v", p)
 	}
 }
 
@@ -105,7 +105,6 @@ func TestInvalidFixtures(t *testing.T) {
 		// The four rules from the contract.
 		"unpinned-revision":       `model "big": revision "main" is not pinned`,
 		"unpinned-image":          `model "big": image "vllm/vllm-openai:latest" is not pinned`,
-		"unknown-gpu-profile":     `model "small": gpu_profile "tpu" is not in gpu_profiles`,
 		"unknown-fallback":        `model "big": fallback "opus" is not in fallbacks`,
 		"stable-without-revision": `model "big": status stable needs a pinned revision`,
 		// The shape of entries.
@@ -116,7 +115,7 @@ func TestInvalidFixtures(t *testing.T) {
 		"two-defaults":          `fallbacks: exactly one entry is default: true, not 2 (other, sonnet)`,
 		"price-without-date":    `fallback "sonnet": price_date ""`,
 		"bad-status":            `model "big": status "beta"`,
-		"bad-instance-type":     `gpu profile "gpu-96g": "g7e" is not an EC2 instance type`,
+		"bad-instance-type":     `instance_types: "g7e" is not an EC2 instance type`,
 		"fallback-named-off":    `fallback "off": use lowercase`,
 		// A model called in another Region.
 		"call-in-wrong-country": `fallback "sonnet": call_in.ca "us-east-1": want an AWS Region in ca`,

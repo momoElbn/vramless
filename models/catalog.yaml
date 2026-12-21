@@ -6,15 +6,22 @@
 # set. Values that a later phase pins or measures are left out until then.
 
 models:
-  - id: qwen4-35b
+  - id: qwen4-35b-team-1m
     status: candidate
+    tier: team   # the 96 GB GPU for several people at once (Phase 12);
+                 # a solo stack serves it until team mode exists
+    family: qwen4-35b
+    variant: 1M
+    legacy_ids: [qwen4-35b]
+    instance_types: [g7e.2xlarge, g7e.4xlarge]
+    root_gb: 150
+    spot_allocation: price-capacity-optimized
     hf_repo: Qwen/Qwen4-35B-A3B-FP8
     revision: 96ea0a8503cae69ab63ba4710bce595e50d2998e
     # The image vLLM's Qwen4 recipe names; Qwen4 isn't in a vLLM release yet.
     image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
     served_name: vramless/qwen4-35b
     quant: FP8
-    gpu_profile: rtxpro6000-96g
     # vLLM's recipe for one RTX PRO 6000, text only (recipes.vllm.ai/Qwen/Qwen4-35B-A3B,
     # 2026-12-15), reading the weights from S3. The n-gram table stays in host
     # RAM, vLLM's default. --max-model-len auto becomes the measured context
@@ -31,8 +38,15 @@ models:
     max_concurrency: 16
     fallback: ergo
 
-  - id: qwen4-35b-budget # selected by --budget
+  - id: qwen4-35b-budget-1m # selected by --tier budget
     status: candidate
+    tier: budget
+    family: qwen4-35b
+    variant: 1M
+    legacy_ids: [qwen4-35b-budget]
+    instance_types: [g6.4xlarge, gr6.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
     # Unsloth's UD-IQ4_XS GGUF with the Q8_0 n-gram table, served by Strata
     # (Phase 9B, D18, D24): every expert fits the L4, the n-gram table is
     # read from disk, and DFlash2 drafts. Measured with exactly these
@@ -44,11 +58,12 @@ models:
     revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
     served_name: vramless/qwen4-35b-budget
     quant: 4-bit IQ4_XS
-    gpu_profile: budget-gpu
     engine: strata
-    # Strata 0.2.33 (engine 0.1.83, 2026-12-16), its CUDA 12 image: the GPU
-    # AMI's driver is newer than the 575 it needs.
-    image: ghcr.io/niko1221/strata:0.2.33-cuda12@sha256:d434acb6f4f828c14dc199e1a24f201342d8465b6a9987304d68e437cbd9ea6e
+    # Strata 0.2.33, its CUDA 13 image: Strata's cuda12 flavor is for driver
+    # 575-579 and its engine hangs loading the model on the RTX PRO 4500
+    # (Blackwell), observed 2026-12-20 on a g7.2xlarge; cuda13 is the flavor
+    # for Blackwell and driver 580 or newer, which the GPU AMI's driver is.
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
     # Byte for byte the files Strata pins for UD-IQ4_XS: the model
     # (19.1 GiB), the IQ4_NL n-gram table (10.7 GiB; Strata checks it's there,
     # named after UD-Q4_K_XL's) and the MTP layer (1.9 GiB). Then the Q8_0
@@ -80,12 +95,77 @@ models:
     max_output: 32768
     max_concurrency: 1
 
+  - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context
+    status: candidate
+    tier: premium
+    family: qwen4-35b
+    variant: 1M
+    legacy_ids: [qwen4-35b-premium]
+    instance_types: [g7.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The same files and engine settings as the budget model, on the RTX PRO
+    # 4500 (32 GB): more room than an L4 and more Spot capacity. The
+    # g7.4xlarge serves it at 1,048,576 tokens
+    # (bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json).
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+    served_name: vramless/qwen4-35b-premium
+    quant: 4-bit IQ4_XS
+    engine: strata
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
+    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
+            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
+    args: [CONTEXT=1048576, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
+    context: 1048576   # measured on the g7.4xlarge: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json
+    max_output: 32768
+    max_concurrency: 1
+
+  - id: qwen4-35b-premium-512k # selected by --tier premium, 512K context
+    status: candidate
+    tier: premium
+    family: qwen4-35b
+    variant: 512K
+    instance_types: [g7.2xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The g7.2xlarge's 32 GiB of RAM hangs at 1M but serves 524,288
+    # (bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json;
+    # the 1M failure: bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json).
+    hf_repo: unsloth/Qwen4-35B-A3B-GGUF
+    revision: 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+    served_name: vramless/qwen4-35b-premium-512k
+    quant: 4-bit IQ4_XS
+    engine: strata
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13@sha256:1b6c3a92b298cbb8a5dc1fcbb60c0b949262795d7f2b6ef622c7d2d7e7c582a5
+    files: [UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf,
+            UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf,
+            MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+            UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf]
+    args: [CONTEXT=524288, FAMILY=qwen4-35b-a3b, MODEL=UD-IQ4_XS, PARALLEL=1, KV=int8,
+           VISION=off, TUNE=skip, DRAFT_VOCAB=en, DRAFTING=dflash2,
+           'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
+    context: 524288   # measured: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json
+    max_output: 32768
+    max_concurrency: 1
+
+  # Local development only: the CPU backend of deploy/dev and the tests.
+  # Not a tier the CLI offers (trial is not in the catalog's tiers), so
+  # `init` never presents it.
   - id: dev-tiny
     status: candidate
+    tier: trial
+    family: dev-tiny
+    variant: 32K
+    instance_types: [m7i.xlarge, m6i.xlarge]
+    root_gb: 40
     hf_repo: Qwen/Qwen2.5-Coder-1.5B-Instruct
     revision: 2e1fd397ee46e1388853d2af2c993145b0f1098a
     image: vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710
-    gpu_profile: cpu
     # The weights are read from S3: vLLM only picks the S3 streamer when told to.
     args: [--max-model-len, "32768", --enable-auto-tool-choice, --tool-call-parser, hermes, --load-format, runai_streamer]
     context: 32768   # the model's own maximum; opencode's first prompt doesn't fit in 8192
@@ -215,15 +295,9 @@ fallbacks:
       us: { in: 0.62, out: 1.85 }
     price_date: 2026-12-17
 
-gpu_profiles:
-  rtxpro6000-96g: { instance_types: [g7e.2xlarge, g7e.4xlarge], root_gb: 150 }   # the same GPU; the 4xlarge needs 16 vCPUs of G Spot quota
-  # One L4 (24 GB) with more or less CPU and RAM: g6.2xlarge (8 vCPUs, 32 GiB),
-  # g6.4xlarge (16, 64 GiB), gr6.4xlarge (16, 128 GiB), g6.8xlarge (32, 128
-  # GiB). One GPU for every type, so speeds measured on one hold for the
-  # others while the model fits the GPU. Each has an NVMe instance store for
-  # the model's files. The order isn't a priority: price-capacity-optimized
-  # launches the cheapest type with Spot capacity in each zone (gr6 isn't in
-  # ca-central-1d). The T4 (g4dn, 16 GB) is left out: the model doesn't fit
-  # it (llama.cpp's speed on it: bench/results/budget-context-2026-12-17.json).
-  budget-gpu:     { instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge, g6.8xlarge], root_gb: 120, spot_allocation: price-capacity-optimized }
-  cpu:            { instance_types: [m7i.xlarge, m6i.xlarge], root_gb: 40 }
+# Each model's instance_types are its own: a tier is a family's variant, and
+# the variant's types are what it was measured on. Root volumes: the GPU
+# profiles are 120 GiB, the CPU one 40 GiB. Every GPU type has an NVMe
+# instance store for the model's files; the group picks the cheapest type
+# with Spot capacity (price-capacity-optimized) and never a type this
+# variant wasn't measured on.

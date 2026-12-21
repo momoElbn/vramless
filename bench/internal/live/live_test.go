@@ -57,14 +57,12 @@ func TestSetContextStrata(t *testing.T) {
   - id: packed
     hf_repo: Example/Big-GGUF
     revision: 89abcdef0123456789abcdef0123456789abcdef
-    gpu_profile: gpu
+    instance_types: [g7e.2xlarge]
+    root_gb: 40
     engine: strata
     image: ghcr.io/example/strata@sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef
     files: ["Q4/*"]
     args: [MODEL=UD-IQ4_XS, KV=int8]
-
-gpu_profiles:
-  gpu: { instance_types: [g6.4xlarge], root_gb: 120 }
 `
 	out, err := setContext(file, "packed", 524288, "bench/results/a.json")
 	if err != nil {
@@ -139,9 +137,13 @@ func TestSetContextOnTheCatalog(t *testing.T) {
 		if err := cat.Validate(nil); err != nil {
 			t.Fatalf("%s: %v", model, err)
 		}
+		wantID := model
+		if found, ok := cat.Find(model); ok {
+			wantID = found.ID
+		}
 		for i, m := range cat.Models {
 			args := strings.Join(m.Args, " ")
-			if m.ID != model {
+			if m.ID != wantID {
 				if was := orig.Models[i]; m.Context != was.Context || args != strings.Join(was.Args, " ") {
 					t.Errorf("%s changed %s", model, m.ID)
 				}

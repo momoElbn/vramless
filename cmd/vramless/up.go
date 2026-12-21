@@ -39,15 +39,26 @@ import (
 )
 
 const (
-	// budgetModel is what --budget selects.
-	budgetModel = "qwen4-35b-budget"
-	// cpuProfile is the GPU profile without a GPU. A GPU model's weights are
-	// mirrored on one of its instance types.
-	cpuProfile = "cpu"
 	// envOpencodeConfig is opencode's inline config, merged over its files for
 	// that one process.
 	envOpencodeConfig = "OPENCODE_CONFIG_CONTENT"
 )
+
+// tierModel returns the catalog model a --tier name selects: the tier's
+// variant with the largest context, the one a tier means by default.
+func tierModel(c *catalog.Catalog, tier string) (catalog.Model, bool) {
+	var best catalog.Model
+	found := false
+	for _, m := range c.Models {
+		if m.Tier != catalog.Tier(tier) || !m.Enabled() {
+			continue
+		}
+		if !found || m.Context > best.Context {
+			best, found = m, true
+		}
+	}
+	return best, found
+}
 
 // timing is how often and how long the commands poll; zero means the default.
 type timing struct {
@@ -78,11 +89,14 @@ func (t timing) withDefaults() timing {
 type upOptions struct {
 	stack, model, fallback string
 	hybrid                 string
-	budget, chaos          bool
-	yes, noCode, dryRun    bool
-	verbose                bool
+	// tier selects a catalog tier's model (budget, premium, team);
+	// empty keeps the stack's model.
+	tier                string
+	chaos               bool
+	yes, noCode, dryRun bool
+	verbose             bool
 	// onCapacity says what to do when AWS has no Spot capacity for the GPU:
-	// wait, regular (the regular tier) or stop. Empty asks on a terminal and
+	// wait, premium (the premium tier) or stop. Empty asks on a terminal and
 	// waits otherwise.
 	onCapacity string
 	// gpu is "off" for a stack with no GPU (Phase 10D), "on" to give it one
@@ -126,9 +140,9 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
-	f.BoolVar(&o.budget, "budget", false, "serve the budget model on a smaller GPU")
+	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team (see vramless models)")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU (the fallback's name picks the model)")
-	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, regular (switch to the regular tier) or stop (default: ask on a terminal, else wait)")
+	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, premium (switch to the premium tier) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
@@ -151,6 +165,9 @@ type deployment struct {
 	configChanged bool
 	// contextOverride is set when VRAMLESS_CONTEXT chose the context.
 	contextOverride bool
+	// instanceTypeOverride is set when VRAMLESS_INSTANCE_TYPE narrowed the
+	// profile to one instance type.
+	instanceTypeOverride bool
 	// frontier is the stack's frontier model; route is the inference profile
 	// its routing picks on Bedrock; via names where it runs (Bedrock,
 	// OpenRouter or your API <name>). Unset with the fallback off.
@@ -172,22 +189,19 @@ type deployment struct {
 	// no price.
 	spot string
 	// onCapacity is asked once, when AWS fails to start the GPU: "wait",
-	// "regular" or "stop".
+	// "premium" or "stop".
 	onCapacity func() (string, error)
 }
 
-func (d deployment) gpu() bool { return !d.frontierOnly && d.model.GPUProfile != cpuProfile }
+func (d deployment) gpu() bool { return !d.frontierOnly && d.model.Tier != catalog.TierTrial }
 
 // prepare reads the config and applies the flags to the stack, creating it
 // when it is new.
 func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (deployment, error) {
 	d := deployment{chaos: o.chaos}
 	var err error
-	if o.budget {
-		if o.model != "" && o.model != budgetModel {
-			return d, errors.New("--budget selects its own model: give --budget or --model, not both")
-		}
-		o.model = budgetModel
+	if o.tier != "" && o.model != "" {
+		return d, errors.New("--tier selects a tier's model: give --tier or --model, not both")
 	}
 	if d.path, err = config.DefaultPath(); err != nil {
 		return d, err
@@ -201,6 +215,22 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if !known {
 		s = config.Defaults()
 		fmt.Fprintf(out, "New stack %q, with the default settings.\n", d.name)
+	}
+	// The frontier-only conflict is a flag question, answered before the tier
+	// is resolved: --gpu off takes no GPU model, whichever it names.
+	if o.gpu == string(config.GPUOff) && (o.model != "" || o.tier != "") {
+		return d, errors.New("--model and --tier choose a GPU model; with --gpu off the frontier model is named by --fallback")
+	}
+	if o.tier != "" {
+		cat, err := load()
+		if err != nil {
+			return d, err
+		}
+		m, ok := tierModel(cat, o.tier)
+		if !ok {
+			return d, fmt.Errorf("--tier %q: use budget, premium or team", o.tier)
+		}
+		o.model = m.ID
 	}
 	if o.model != "" {
 		s.Model = o.model
@@ -220,8 +250,8 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	case string(config.GPUOn):
 		s.GPU = ""
 	case string(config.GPUOff):
-		if o.model != "" || o.budget {
-			return d, errors.New("--model and --budget choose a GPU model; with --gpu off the frontier model is named by --fallback")
+		if o.model != "" || o.tier != "" {
+			return d, errors.New("--model and --tier choose a GPU model; with --gpu off the frontier model is named by --fallback")
 		}
 		if o.hybrid != "" && o.hybrid != config.HybridOff {
 			return d, errors.New("--gpu off and --hybrid split the work between a GPU and a frontier model: they don't go together")
@@ -255,6 +285,9 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if d.catalog, err = load(); err != nil {
 		return d, err
 	}
+	if v := env.getenv(envInstanceType); v != "" && d.stack.NoGPU() {
+		return d, fmt.Errorf("%s=%q: stack %q has no GPU, no instance type to choose", envInstanceType, v, d.name)
+	}
 	if d.stack.NoGPU() {
 		// No GPU model, profile or hybrid: the fallback's model answers all.
 		d.frontierOnly = true
@@ -265,7 +298,7 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		return d, fmt.Errorf("stack %q: %w", d.name, err)
 	}
 	if !d.model.Enabled() {
-		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
+		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --tier budget` meanwhile", d.model.ID)
 	}
 	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack); err != nil {
 		return d, err
@@ -285,7 +318,16 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		d.model = d.model.WithContext(n)
 		d.contextOverride = true
 	}
-	d.profile = d.catalog.GPUProfiles[d.model.GPUProfile]
+	d.profile = d.model.Profile()
+	if v := env.getenv(envInstanceType); v != "" {
+		if !slices.Contains(d.profile.InstanceTypes, v) {
+			return d, fmt.Errorf("%s=%q: model %s runs on %s, not %s", envInstanceType, v, d.model.ID, strings.Join(d.profile.InstanceTypes, ", "), v)
+		}
+		// Only this run's copy: the profile in the catalog and the stack's
+		// config keep all their types.
+		d.profile.InstanceTypes = []string{v}
+		d.instanceTypeOverride = true
+	}
 	return d, nil
 }
 
@@ -363,7 +405,7 @@ func findFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stack) 
 // needsSetup reports whether this up is the first of its stack and no flag
 // says what to serve: the person has not chosen anything yet.
 func needsSetup(env cloudEnv, o upOptions) bool {
-	if o.model != "" || o.budget || o.fallback != "" || o.hybrid != "" || o.gpu != "" {
+	if o.model != "" || o.tier != "" || o.fallback != "" || o.hybrid != "" || o.gpu != "" {
 		return false
 	}
 	path, err := config.DefaultPath()
@@ -376,6 +418,11 @@ func needsSetup(env cloudEnv, o upOptions) bool {
 // envContext overrides the model's context for one run, as the budget
 // model's context sweep does. It is never saved.
 const envContext = "VRAMLESS_CONTEXT"
+
+// envInstanceType narrows the stack's GPU profile to one of its instance
+// types for one run, as the budget tier's live checks do. It is never saved,
+// and it must name one of the profile's types.
+const envInstanceType = "VRAMLESS_INSTANCE_TYPE"
 
 // vars are the Terraform inputs of the deployment. The /32 rule is not one of
 // them: the CLI and the gateway own it.
@@ -397,11 +444,17 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 	default:
 		args = append([]string{"--model", "s3://" + bucket + "/models/" + m.HFRepo + "/" + m.Revision + "/", "--served-model-name"}, names...)
 	}
+	// The Terraform module reads gpu_profile only to tell a CPU stack from a
+	// GPU one ("cpu" has no GPU); dev-tiny, the CPU model, is the CPU one.
+	gpuProfile := "gpu"
+	if m.Tier == catalog.TierTrial {
+		gpuProfile = "cpu"
+	}
 	return tf.Vars{
 		Stack:           d.name,
 		Region:          d.stack.Region,
 		VramlessVersion: releaseVersion(),
-		GPUProfile:      m.GPUProfile,
+		GPUProfile:      gpuProfile,
 		InstanceTypes:   d.profile.InstanceTypes,
 		RootGB:          d.profile.RootGB,
 		SpotAllocation:  d.profile.SpotAllocation,
@@ -530,9 +583,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	switch o.onCapacity {
-	case "", "wait", "regular", "stop":
+	case "", "wait", "premium", "stop":
 	default:
-		return fmt.Errorf("--on-capacity %q: use wait, regular or stop", o.onCapacity)
+		return fmt.Errorf("--on-capacity %q: use wait, premium or stop", o.onCapacity)
 	}
 	// The first up of a stack, with no flag saying what to serve, runs the
 	// same guided setup as init: tier, frontier help and provider, with the
@@ -562,6 +615,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		u.Linef("")
 	}
 	u.Detailf("Stack %s in %s, model %s\n", d.name, d.stack.Region, d.model.ID)
+	if d.instanceTypeOverride {
+		u.Detailf("Instance type %s for this run only (%s).\n", d.profile.InstanceTypes[0], envInstanceType)
+	}
 
 	// What can be checked on this machine comes before anything in AWS.
 	services := env.services(d.home)
@@ -628,7 +684,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		hybridStatement(ctx, u, clients, d.name, *d.hybrid)
 	}
 	switch {
-	case d.model.ID == budgetModel:
+	case d.model.Tier == catalog.TierBudget:
 		budgetContext(u, d)
 	case d.contextOverride:
 		u.Notef("%s: %s tokens of context for this run (%s), and up to %s per answer.", envContext, thousands(d.model.Context), d.model.ContextArg(), thousands(d.model.MaxOutput))
@@ -872,9 +928,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 				return err
 			}
 			u.Linef("")
-			u.Notef("Switching to the regular tier (%s).", sw.model)
+			u.Notef("Switching to the premium tier (%s).", sw.model)
 			next := o
-			next.model, next.budget, next.onCapacity = sw.model, false, "wait" // once
+			next.model, next.tier, next.onCapacity = sw.model, "", "wait" // once
 			return runUp(ctx, cmd, load, env, next)
 		case errors.Is(err, errStopWaiting):
 			if err := turnOff(ctx, env, clients, d.name); err != nil {
@@ -928,7 +984,7 @@ func budgetContext(u *ui.UI, d deployment) {
 	if b, ok := d.model.Setting("MODEL"); ok {
 		build = b
 	}
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one L4 GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Detailf("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return
@@ -1170,9 +1226,14 @@ func sleep(ctx context.Context, d time.Duration) error {
 // its own instance types back, and is at 0, however this ends.
 func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, bucket awsx.Bucket, d deployment) (err error) {
 	name := awsx.GroupName(d.name)
-	cpu, ok := d.catalog.GPUProfiles[cpuProfile]
-	if !ok {
-		return errors.New("the catalog has no cpu profile to mirror the weights on")
+	cpu := catalog.GPUProfile{}
+	for _, m := range d.catalog.Models {
+		if m.Tier == catalog.TierTrial {
+			cpu = m.Profile()
+		}
+	}
+	if len(cpu.InstanceTypes) == 0 {
+		return errors.New("the catalog has no CPU model to mirror the weights on")
 	}
 	say := sayer(u)
 	step := u.Step(say("Copying the model weights", fmt.Sprintf("Copying %s into the bucket on a CPU instance (%s)...", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))))
@@ -1530,11 +1591,11 @@ func lostCause(ctx context.Context, clients *awsx.Clients, stack, id string) str
 	return ""
 }
 
-// errSwitchTier asks up to start the regular tier's model instead;
+// errSwitchTier asks up to start the premium tier's model instead;
 // errStopWaiting asks it to turn the GPU off and stop.
 type errSwitchTier struct{ model string }
 
-func (e errSwitchTier) Error() string { return "switch to the regular tier " + e.model }
+func (e errSwitchTier) Error() string { return "switch to the premium tier " + e.model }
 
 var errStopWaiting = errors.New("stopped waiting for Spot capacity")
 
@@ -1549,8 +1610,8 @@ func askOnCapacity(u *ui.UI, d deployment) error {
 		return err
 	}
 	switch choice {
-	case "regular":
-		return errSwitchTier{model: config.Defaults().Model}
+	case "premium":
+		return errSwitchTier{model: premiumModelID(d)}
 	case "stop":
 		return errStopWaiting
 	}
@@ -1559,13 +1620,13 @@ func askOnCapacity(u *ui.UI, d deployment) error {
 }
 
 // capacityChoice is how up decides what to do when Spot capacity is short:
-// --on-capacity, else a question on a terminal, else wait. The regular tier
+// --on-capacity, else a question on a terminal, else wait. The premium tier
 // is offered only to the budget model, which has one to go to.
 func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, in io.Reader, out io.Writer, o upOptions, d deployment) func() (string, error) {
-	budget := d.model.ID == budgetModel
+	budget := d.model.Tier == catalog.TierBudget
 	return func() (string, error) {
 		switch {
-		case o.onCapacity == "regular" && !budget:
+		case o.onCapacity == "premium" && !budget:
 			return "wait", nil // nothing to switch to
 		case o.onCapacity != "":
 			return o.onCapacity, nil
@@ -1574,12 +1635,25 @@ func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, in io.Reader, o
 		}
 		options := []ui.Option{{Label: "Keep waiting · Spot capacity often comes back within minutes (recommended)", Value: "wait"}}
 		if budget {
-			options = append(options, ui.Option{Label: "Try the regular tier · " + config.Defaults().Model + " on a bigger GPU, which costs more, starts more reliably", Value: "regular"})
+			options = append(options, ui.Option{Label: "Try the premium tier · " + premiumModelID(d) + " on a bigger GPU, which costs more, starts more reliably", Value: "premium"})
 		}
 		options = append(options, ui.Option{Label: "Stop · turn it off, nothing is billed", Value: "stop"})
 		u.Linef("")
 		return (&asker{ctx: ctx, p: env.ask(in, out), interactive: true}).selectOne("What now?", options, "wait")
 	}
+}
+
+// premiumModelID is the premium tier's model, for the capacity switch.
+func premiumModelID(d deployment) string {
+	if d.catalog == nil {
+		return ""
+	}
+	for _, m := range d.catalog.Models {
+		if m.Tier == catalog.TierPremium {
+			return m.ID
+		}
+	}
+	return d.model.ID
 }
 
 // lastFailure is why the group last failed to launch an instance, since then.

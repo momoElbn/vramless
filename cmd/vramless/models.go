@@ -50,7 +50,7 @@ func newModelsCmd(load catalogLoader, scores scoreLoaders, env cloudEnv) *cobra.
 
 Regular   the models that run on the stack's GPU, with the GPU's instance types,
           their context and the Spot price an hour now
-Budget    the budget model (vramless up --budget), the same way
+Budget    the budget tier's model (vramless up --tier budget), the same way
 Frontier  the frontier models through the stack's provider (OpenRouter or
           Bedrock; --provider shows the other), one of which answers while the
           GPU is off or busy (--fallback): whether a new AWS account can call
@@ -102,8 +102,9 @@ type modelsView struct {
 	// AWS is false when AWS couldn't be read: Spot prices, Regions and
 	// quotas are then left out.
 	AWS      bool          `json:"aws"`
-	Regular  []gpuRow      `json:"regular"`
 	Budget   []gpuRow      `json:"budget"`
+	Premium  []gpuRow      `json:"premium"`
+	Team     []gpuRow      `json:"team"`
 	Frontier []frontierRow `json:"frontier"`
 	// Scores says where the AA scores come from; nil when this release has
 	// none.
@@ -215,16 +216,19 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 	v.AWS = err == nil
 
 	for _, m := range cat.Models {
-		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: cat.GPUProfiles[m.GPUProfile].InstanceTypes, Context: m.Context}
+		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: m.InstanceTypes, Context: m.Context}
 		if v.AWS && m.Enabled() {
 			if p, err := pricing.Now(ctx, clients, row.InstanceTypes); err == nil && p.SpotHigh > 0 {
 				row.SpotLow, row.SpotHigh = &p.SpotLow, &p.SpotHigh
 			}
 		}
-		if m.ID == budgetModel {
+		switch m.Tier {
+		case catalog.TierBudget:
 			v.Budget = append(v.Budget, row)
-		} else {
-			v.Regular = append(v.Regular, row)
+		case catalog.TierPremium:
+			v.Premium = append(v.Premium, row)
+		case catalog.TierTeam:
+			v.Team = append(v.Team, row)
 		}
 	}
 
@@ -370,10 +374,15 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		return lines
 	}
-	u.Box("Regular", gpuLines(v.Regular)...)
-	fmt.Fprintln(out)
-	u.Box("Budget", gpuLines(v.Budget)...)
-	fmt.Fprintln(out)
+	for _, box := range []struct {
+		name string
+		rows []gpuRow
+	}{{"Budget", v.Budget}, {"Premium", v.Premium}, {"Team", v.Team}} {
+		if len(box.rows) > 0 {
+			u.Box(box.name, gpuLines(box.rows)...)
+			fmt.Fprintln(out)
+		}
+	}
 
 	utf8 := u.Env().UTF8
 	row := func(r frontierRow) (model, weights, price string) {
@@ -588,7 +597,7 @@ for none.`,
 
 func writeModels(w io.Writer, c *catalog.Catalog) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSTATUS\tPROFILE\tENABLED\tFALLBACK")
+	fmt.Fprintln(tw, "ID\tSTATUS\tTIER\tENABLED\tFALLBACK")
 	for _, m := range c.Models {
 		enabled := "no"
 		if m.Enabled() {
@@ -598,7 +607,7 @@ func writeModels(w io.Writer, c *catalog.Catalog) error {
 		if fallback == "" {
 			fallback = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Status, m.GPUProfile, enabled, fallback)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Status, m.Tier, enabled, fallback)
 	}
 	return tw.Flush()
 }
