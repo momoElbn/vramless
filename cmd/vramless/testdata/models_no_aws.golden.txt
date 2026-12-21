@@ -19,12 +19,6 @@ Team:
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
-Trial:
-  MODEL     GPU                     CONTEXT  SPOT NOW
-  dev-tiny  m7i.xlarge, m6i.xlarge  32,768   -
-  
-  No Spot prices: AWS couldn't be read (check AWS_PROFILE).
-
 Frontier (on Bedrock):
      MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  VIA        PROCESSED IN
   ok Amazon Ergo 1.0 (ergo, default)  open     ########.. 155.0  -       10    low   1.1 / 3.3          us         -

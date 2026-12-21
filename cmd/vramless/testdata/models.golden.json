@@ -53,19 +53,6 @@
       "spot_high": null
     }
   ],
-  "trial": [
-    {
-      "id": "dev-tiny",
-      "enabled": true,
-      "instance_types": [
-        "m7i.xlarge",
-        "m6i.xlarge"
-      ],
-      "context": 32768,
-      "spot_low": 0.1,
-      "spot_high": 0.2
-    }
-  ],
   "frontier": [
     {
       "name": "ergo",

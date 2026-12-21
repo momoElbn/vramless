@@ -101,7 +101,6 @@ vramless status [--stack dev]
    - **Budget:** the budget tier's model (`qwen4-35b-budget-1m`, Phase 9B), with its GPU, context and Spot $ per hour now.
    - **Premium:** the premium tier's models (`qwen4-35b-premium-1m` and `qwen4-35b-premium-512k`, D29), the same way: a faster GPU, more Spot capacity, each on the context its GPU's RAM allows.
   - **Team:** the team tier's model (`qwen4-35b-team-1m`), the same way; a GPU for several people at once (Phase 12).
-  - **Trial:** `dev-tiny`, the small CPU model, the same way.
   - **Frontier:** the catalog's frontier models, the default marked: name, open weights or not, one independent score (the Artificial Analysis Intelligence Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date, marked as general and not a coding score; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
   - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
     - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
@@ -248,7 +247,7 @@ models:
     variant: 512K
     instance_types: [g7.2xlarge]
     ...
-  - id: dev-tiny
+  - id: dev-tiny                          # local development only, not a tier the CLI offers
     tier: trial
     family: dev-tiny
     variant: 32K
@@ -850,7 +849,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - It reads `GET https://artificialanalysis.ai/api/v2/language/models/free` (paginated, `x-api-key`; a free key, 100 requests a day). A model is matched by its slug (the catalog name made into one, or the `slugs` table); one it doesn't list, or lists without the index, gets `null`.
   - Why not a coding score (2026-12-15): the Coding Agent Index (`/language/agents/coding`) and the per-benchmark scores need the paid API tier, Artificial Analysis no longer publishes its Coding Index, and its Terms of Use forbid copying figures from the website or scraping it. A coding score comes back when one can be read under its terms.
   - The key is read from `AA_API_KEY` and written nowhere. The CLI embeds `bench/results/*.json` (package `bench/results`), so `vramless models` shows the newest file of its release.
-- `vramless models`: the Budget, Premium, Team, Trial and Frontier boxes (CLI contract).
+- `vramless models`: the Budget, Premium, Team and Frontier boxes (CLI contract).
 - Config: `routing: auto | country | global`, and `kimi-k3.1` as the default fallback (config contract). The CLI checks that the chosen model's TPM quota for its routing isn't 0, naming the quota when it is (Sonnet's output tokens count 10x against it).
 - `init` and `up` name the regions the frontier model's requests may be processed in, say that Bedrock doesn't train on them or share them with the model's maker (VRAMLESS.md §6), and that `--fallback off` keeps every request on the GPU. `init` shows the region's Bedrock data retention mode and offers zero retention where the model allows it.
 - Send Bedrock prompt-caching hints for the long, repeated opencode system prompt where the model supports them, and record cache reads and writes in the usage rows.
@@ -984,7 +983,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `up` opens with the headline on every run, then a card for the model (name, context, quantization, engine: the catalog's new `quant` field) and one for the plan agent and one for the fallback when they are on (name, catalog price per 1M tokens in and out, where it runs: Bedrock's profile geography, OpenRouter or the person's API). The Spot price range of the profile's instance types sits next to the instance step, in grey. The notes about the frontier model, its backups, retention and the budget model's context are plain-output and `--verbose` text only; a retention mode that makes the model's requests fail is still an alert.
 
 **Changes (slice 2, built)**
-- **One guided setup** for `init` and for the first plain `up` of a stack on a terminal (no `--model`, `--tier`, `--fallback`, `--hybrid`, `--yes` or `--dry-run`): "Which tier?" with a line per model (Budget, Premium, Team or Trial; context, quantization, engine), then frontier help, then the provider, then the same cards `up` draws. The idle timeout isn't asked any more (15 minutes, `--idle-timeout` changes it). `init --tier <tier>` picks that tier's model, like `up --tier`.
+- **One guided setup** for `init` and for the first plain `up` of a stack on a terminal (no `--model`, `--tier`, `--fallback`, `--hybrid`, `--yes` or `--dry-run`): "Which tier?" with a line per tier (Budget, Premium or Team; context, quantization, engine), then frontier help, then the provider, then the same cards `up` draws. The idle timeout isn't asked any more (15 minutes, `--idle-timeout` changes it). `init --tier <tier>` picks that tier's model, like `up --tier`.
 - **`cost`** has a compact view: a header with the span, a card for the GPU (hours, cost, unpriced hours), the fallback and the plan agent (requests, cost, price per 1M tokens), a table with thousands separators, and a total that says what it lacks ("at least $2.50 · token costs can't be priced") instead of "unknown". The plain output and `--json` don't change.
 - **`status`** has shorter rows (no instance ID, the fallback and plan agent in one line with where they run, today in one line) and a `--verbose` flag that prints the plain statement with every detail.
 - **Spot capacity**: when AWS can't start the GPU and `up` is waiting for it (`--no-code`, or no fallback), `up` asks what to do: keep waiting (the default), try the regular tier, or stop and turn everything off. `--on-capacity wait|regular|stop` answers it without a terminal; without a terminal and without the flag it waits, as before. With a fallback on, opencode opens at once and the question isn't asked.
@@ -1263,7 +1262,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Catalog:** every model carries a `tier`, a `family` (the model it is a variant of), a `variant` (its context, as shown), `instance_types` (the types it was measured on), `root_gb`, an optional `spot_allocation`, and `legacy_ids` (the ids it answers as, so a stack configured by an older Vramless keeps its model). The `gpu_profiles` section is gone: the hardware is per model. `qwen4-35b` becomes `qwen4-35b-team-1m` (legacy id `qwen4-35b`), `qwen4-35b-budget` becomes `qwen4-35b-budget-1m`, and the Premium tier gains `qwen4-35b-premium-1m` (g7.4xlarge) and `qwen4-35b-premium-512k` (g7.2xlarge).
 - **CLI:** `--tier budget|premium|team|trial` on `init` and `up` selects a tier's model (the largest-context variant unless `--model` names one). The tier question offers Budget, Premium, Team and Frontier only — trial is the CPU fallback when the GPU quota isn't ready, not a choice. After the tier, the picker asks the model family, then the context variant, each step able to go back to the one before it. Spot prices and placement scores are read once before the questions (`pricing.SpotNow`, `awsx.SpotPlacement`); the highlighted variant's price and placement score show in grey beneath it (`ui.Prompter.SelectWithDescription`).
 - **Availability:** when the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations with more availability, grouped by tier with their Spot prices, or to keep the selection. The score is a recommendation read at run time, never stored.
-- **`vramless models`:** a box per tier (Budget, Premium, Team, Trial) plus the Frontier box; `models list` shows each model's tier.
+- **`vramless models`:** a box per tier (Budget, Premium, Team) plus the Frontier box; `models list` shows each model's tier. The trial model (`dev-tiny`) is not a tier the CLI offers: it is the CPU backend of local development and the tests.
 
 **Done when**
 - [x] Catalog tests: every model has a tier, family, variant, instance types and root volume; legacy ids resolve; the Premium tier's two variants are pinned to their GPUs.

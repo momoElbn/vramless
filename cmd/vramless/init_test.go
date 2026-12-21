@@ -264,12 +264,12 @@ func TestInitTierFlagPicksTheTiersModel(t *testing.T) {
 	if _, err := h.init("", "--tier", "budget", "--model", "dev-tiny", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Errorf("--tier with --model: err = %v", err)
 	}
-	if _, err := h.init("", "--tier", "nonsense", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "use budget, premium, team or trial") {
+	if _, err := h.init("", "--tier", "nonsense", "--fallback", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "use budget, premium or team") {
 		t.Errorf("--tier nonsense: err = %v", err)
 	}
 }
 
-func TestInitOffersTheCPUModelWhileTheGPUQuotaIsPending(t *testing.T) {
+func TestInitKeepsTheStacksModelWhileTheGPUQuotaIsPending(t *testing.T) {
 	h := newHarness(t)
 	h.load = gpuCatalog(t)
 	h.cloud.Quotas["L-3819A6DF"] = 0
@@ -281,9 +281,9 @@ func TestInitOffersTheCPUModelWhileTheGPUQuotaIsPending(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "your request for 8 vCPUs is still open (CASE_OPENED since 2026-12-13)", "--model dev-tiny",
-		"so dev-tiny, which runs on a CPU, is the default meanwhile")
-	contains(t, h.configFile(), "model: dev-tiny")
+	contains(t, out, "your request for 8 vCPUs is still open (CASE_OPENED since 2026-12-13)",
+		"there is no tier to choose yet")
+	contains(t, h.configFile(), "model: qwen4-35b")
 
 	// The quota is fine: the default stays the real model.
 	h = newHarness(t)

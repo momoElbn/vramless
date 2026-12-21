@@ -272,7 +272,7 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 	}
 	if have < float64(need) {
 		check.Problem = fmt.Sprintf("it is %.0f vCPUs in %s and the instance needs %d", have, c.Region, need)
-		check.Fix = "request an increase at " + quotaURL(c.Region, code) + " (it can take days), or use `--model dev-tiny` on a CPU meanwhile"
+		check.Fix = "request an increase at " + quotaURL(c.Region, code) + " (it can take days), or run `vramless init` again once it is"
 		// An open request means the person already asked: say so, and don't
 		// tell them to ask again.
 		if open, ok := openRequest(ctx, c.Quotas, code); ok {
@@ -282,7 +282,7 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 				since = " since " + open.Created.Format("2006-01-02")
 			}
 			check.Problem += fmt.Sprintf("; your request for %.0f vCPUs is still open (%s%s)", aws.ToFloat64(open.DesiredValue), open.Status, since)
-			check.Fix = "wait for AWS's answer (it can take days), or use `--model dev-tiny` on a CPU meanwhile; the request is at " + quotaURL(c.Region, code)
+			check.Fix = "wait for AWS's answer (it can take days), or run `vramless init` again once it is; the request is at " + quotaURL(c.Region, code)
 		}
 		return check
 	}

@@ -96,8 +96,8 @@ func TestQuotaSaysWhenARequestIsStillOpen(t *testing.T) {
 			t.Errorf("problem = %q, want %q", c.Problem, want)
 		}
 	}
-	if !strings.Contains(c.Fix, "--model dev-tiny") || strings.Contains(c.Fix, "request an increase") {
-		t.Errorf("fix = %q: it should offer dev-tiny and not tell the person to ask again", c.Fix)
+	if !strings.Contains(c.Fix, "run `vramless init` again") || strings.Contains(c.Fix, "request an increase") {
+		t.Errorf("fix = %q: it should say to run init again and not tell the person to ask again", c.Fix)
 	}
 
 	// No open request: the person is told to make one.

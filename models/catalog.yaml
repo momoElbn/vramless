@@ -153,6 +153,9 @@ models:
     max_output: 32768
     max_concurrency: 1
 
+  # Local development only: the CPU backend of deploy/dev and the tests.
+  # Not a tier the CLI offers (trial is not in the catalog's tiers), so
+  # `init` never presents it.
   - id: dev-tiny
     status: candidate
     tier: trial

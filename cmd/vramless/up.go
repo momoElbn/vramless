@@ -298,7 +298,7 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 		return d, fmt.Errorf("stack %q: %w", d.name, err)
 	}
 	if !d.model.Enabled() {
-		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --model dev-tiny` meanwhile", d.model.ID)
+		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --tier budget` meanwhile", d.model.ID)
 	}
 	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack); err != nil {
 		return d, err
@@ -446,8 +446,8 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 	}
 	// The Terraform module reads gpu_profile only to tell a CPU stack from a
 	// GPU one ("cpu" has no GPU); the trial tier is the CPU one.
-	gpuProfile := m.Tier.String()
-	if m.Tier == catalog.TierTrial {
+	gpuProfile := "gpu"
+	if len(m.InstanceTypes) == 0 {
 		gpuProfile = "cpu"
 	}
 	return tf.Vars{
@@ -1233,7 +1233,7 @@ func mirrorWeights(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Cl
 		}
 	}
 	if len(cpu.InstanceTypes) == 0 {
-		return errors.New("the catalog has no trial model to mirror the weights on")
+		return errors.New("the catalog has no CPU model to mirror the weights on")
 	}
 	say := sayer(u)
 	step := u.Step(say("Copying the model weights", fmt.Sprintf("Copying %s into the bucket on a CPU instance (%s)...", d.model.HFRepo, strings.Join(cpu.InstanceTypes, " or "))))

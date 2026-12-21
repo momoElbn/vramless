@@ -23,6 +23,10 @@ const backChoice = "← back"
 // keepChoice is the alternatives list's "keep what I chose" option.
 const keepChoice = "← keep my selection"
 
+// availableScore is the Spot placement score (1–10) below which the picker
+// offers the combinations with more availability.
+const availableScore = 5
+
 // variantInfo is what the picker shows beside a model: its Spot price range
 // and its best Spot placement score, read once before the questions.
 type variantInfo struct {
@@ -105,13 +109,10 @@ func defTier(cat *catalog.Catalog, def string, defModel catalog.Model) string {
 	if def == gpuOffChoice {
 		return gpuOffChoice
 	}
-	if defModel.Enabled() && defModel.Tier != catalog.TierTrial {
+	if defModel.Enabled() {
 		return string(defModel.Tier)
 	}
 	for _, t := range catalog.Tiers {
-		if t == catalog.TierTrial {
-			continue
-		}
 		if tierHasModel(cat, t) {
 			return string(t)
 		}
@@ -169,7 +170,7 @@ func tierModels(cat *catalog.Catalog, tier catalog.Tier) []catalog.Model {
 func chooseTier(ask *asker, cat *catalog.Catalog, def string) (string, error) {
 	var options []ui.Option
 	for _, t := range catalog.Tiers {
-		if t == catalog.TierTrial || !tierHasModel(cat, t) {
+		if !tierHasModel(cat, t) {
 			continue
 		}
 		options = append(options, ui.Option{Label: tierTitle(t), Value: string(t)})
@@ -195,7 +196,7 @@ func tierTitle(t catalog.Tier) string {
 }
 
 // chooseFamily asks which model family within the tier. With one family there
-// is nothing to choose, and the question is skipped.
+// is nothing to choose, and the question is skipped. The back option is last.
 func chooseFamily(ask *asker, cat *catalog.Catalog, tier catalog.Tier, def string, info map[string]variantInfo) (string, error) {
 	var families []string
 	for _, m := range tierModels(cat, tier) {
@@ -209,19 +210,21 @@ func chooseFamily(ask *asker, cat *catalog.Catalog, tier catalog.Tier, def strin
 		}
 		return "", fmt.Errorf("no deployable model in the %s tier", tier)
 	}
-	options := []ui.Option{{Label: backChoice, Value: backChoice}}
+	var options []ui.Option
 	for _, f := range families {
-		options = append(options, ui.Option{Label: familyLabel(cat, tier, f, info), Value: f})
+		options = append(options, ui.Option{Label: familyLabel(cat, tier, f), Value: f})
 	}
+	options = append(options, ui.Option{Label: backChoice, Value: backChoice})
 	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
 		def = families[0]
 	}
 	return ask.selectOne("Which model?", options, def)
 }
 
-// familyLabel names a family and what it runs on.
-func familyLabel(cat *catalog.Catalog, tier catalog.Tier, family string, info map[string]variantInfo) string {
-	var quants, contexts []string
+// familyLabel names a family and what it runs on, without listing every
+// context: the context question asks that.
+func familyLabel(cat *catalog.Catalog, tier catalog.Tier, family string) string {
+	var quants []string
 	for _, m := range tierModels(cat, tier) {
 		if m.Family != family {
 			continue
@@ -229,26 +232,17 @@ func familyLabel(cat *catalog.Catalog, tier catalog.Tier, family string, info ma
 		if m.Quant != "" && !slices.Contains(quants, m.Quant) {
 			quants = append(quants, m.Quant)
 		}
-		if m.Context > 0 {
-			c := contextLabel(m.Context)
-			if !slices.Contains(contexts, c) {
-				contexts = append(contexts, c)
-			}
-		}
 	}
 	parts := []string{family}
 	if len(quants) > 0 {
 		parts = append(parts, strings.Join(quants, ", "))
-	}
-	if len(contexts) > 0 {
-		parts = append(parts, strings.Join(contexts, ", ")+" context")
 	}
 	return strings.Join(parts, " · ")
 }
 
 // chooseVariant asks which context variant of the family. The highlighted
 // option's Spot price and placement score show in grey beneath it; the arrows
-// move between the variants.
+// move between the variants. The back option is last.
 func chooseVariant(ask *asker, cat *catalog.Catalog, tier catalog.Tier, family, def string, info map[string]variantInfo) (string, error) {
 	variants := familyVariants(cat, tier, family)
 	if len(variants) == 0 {
@@ -257,26 +251,16 @@ func chooseVariant(ask *asker, cat *catalog.Catalog, tier catalog.Tier, family, 
 	if len(variants) == 1 {
 		return variants[0].ID, nil
 	}
-	options := []ui.Option{{Label: backChoice, Value: backChoice}}
+	var options []ui.Option
 	for _, m := range variants {
 		options = append(options, ui.Option{Label: variantLabel(m), Value: m.ID})
 	}
+	options = append(options, ui.Option{Label: backChoice, Value: backChoice})
 	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
 		def = variants[0].ID
 	}
 	return ask.selectWithDescription("Which context?", options, def, func(value string) string {
-		i, ok := info[value]
-		if !ok {
-			return ""
-		}
-		var parts []string
-		if i.price != "" {
-			parts = append(parts, "Spot now: "+i.price)
-		}
-		if i.score > 0 {
-			parts = append(parts, fmt.Sprintf("Spot placement score %d out of 10", i.score))
-		}
-		return strings.Join(parts, " · ")
+		return variantInfoLine(info[value])
 	})
 }
 
@@ -293,10 +277,27 @@ func familyVariants(cat *catalog.Catalog, tier catalog.Tier, family string) []ca
 	return out
 }
 
-// variantLabel names a variant: its context, then what it runs on.
+// variantLabel names a variant: its context and its engine, without the
+// instance types, which say little next to the tier.
 func variantLabel(m catalog.Model) string {
-	parts := []string{m.Variant, contextLabel(m.Context) + " context"}
-	parts = append(parts, strings.Join(m.InstanceTypes, " or "))
+	parts := []string{m.Variant + " context"}
+	parts = append(parts, m.EngineTitle())
+	if m.Quant != "" {
+		parts = append(parts, m.Quant)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// variantInfoLine is the grey line under a highlighted variant: its Spot
+// price and placement score, as read from AWS.
+func variantInfoLine(i variantInfo) string {
+	var parts []string
+	if i.price != "" {
+		parts = append(parts, "Spot now: "+i.price)
+	}
+	if i.score > 0 {
+		parts = append(parts, fmt.Sprintf("placement score %d out of 10", i.score))
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -305,7 +306,7 @@ func variantLabel(m catalog.Model) string {
 // whether the choice stands, and the model to serve when it does not.
 func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, model string, info map[string]variantInfo) (keep bool, chosen string, err error) {
 	i, ok := info[model]
-	if !ok || i.score == 0 || i.score > 5 {
+	if !ok || i.score == 0 || i.score > availableScore {
 		return true, model, nil
 	}
 	see, err := ask.p.Confirm(ctx, fmt.Sprintf("Spot availability for this choice looks low (placement score %d out of 10). See the combinations with more availability?", i.score), true)
@@ -315,7 +316,7 @@ func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, 
 	if !see {
 		return true, model, nil
 	}
-	chosen, err = chooseAlternative(ask, cat, info)
+	chosen, err = chooseAlternative(ask, cat, model, info)
 	if err != nil {
 		return false, "", err
 	}
@@ -325,21 +326,47 @@ func confirmAvailability(ctx context.Context, ask *asker, cat *catalog.Catalog, 
 	return false, chosen, nil
 }
 
-// chooseAlternative lists every deployable model, grouped by tier with its
-// Spot price, so the person can move to one with more availability.
-func chooseAlternative(ask *asker, cat *catalog.Catalog, info map[string]variantInfo) (string, error) {
-	options := []ui.Option{{Label: keepChoice, Value: keepChoice}}
+// chooseAlternative lists the deployable models whose Spot placement score is
+// at least availableScore, best first, so the person can move to one with
+// more availability. It leaves out the current choice and the trial tier.
+func chooseAlternative(ask *asker, cat *catalog.Catalog, current string, info map[string]variantInfo) (string, error) {
+	type alt struct {
+		model catalog.Model
+		info  variantInfo
+	}
+	var alts []alt
 	for _, t := range catalog.Tiers {
-		if t == catalog.TierTrial {
-			continue
-		}
 		for _, m := range tierModels(cat, t) {
-			label := string(t) + " · " + familyLabel(cat, t, m.Family, info) + " · " + m.Variant
-			if i, ok := info[m.ID]; ok && i.price != "" {
-				label += " — " + i.price
+			if m.ID == current {
+				continue
 			}
-			options = append(options, ui.Option{Label: label, Value: m.ID})
+			i := info[m.ID]
+			if i.score >= availableScore {
+				alts = append(alts, alt{model: m, info: i})
+			}
 		}
 	}
-	return ask.selectOne("Which combination has more availability?", options, keepChoice)
+	if len(alts) == 0 {
+		return "", fmt.Errorf("no combination has a Spot placement score of %d or more right now", availableScore)
+	}
+	slices.SortStableFunc(alts, func(a, b alt) int {
+		if a.info.score != b.info.score {
+			return b.info.score - a.info.score
+		}
+		if a.info.price != b.info.price {
+			return strings.Compare(a.info.price, b.info.price)
+		}
+		return strings.Compare(a.model.ID, b.model.ID)
+	})
+	options := make([]ui.Option, 0, len(alts)+1)
+	for _, a := range alts {
+		options = append(options, ui.Option{
+			Label: fmt.Sprintf("%s · %s · %s", a.model.Tier, familyLabel(cat, a.model.Tier, a.model.Family), a.model.Variant),
+			Value: a.model.ID,
+		})
+	}
+	options = append(options, ui.Option{Label: keepChoice, Value: keepChoice})
+	return ask.selectWithDescription("Which combination has more availability?", options, keepChoice, func(value string) string {
+		return variantInfoLine(info[value])
+	})
 }

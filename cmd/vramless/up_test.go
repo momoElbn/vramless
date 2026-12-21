@@ -359,7 +359,7 @@ func TestUpFailures(t *testing.T) {
 		// wantOutput is looked for in what was printed.
 		wantOutput string
 	}{
-		{name: "a model that isn't pinned", args: []string{}, want: "--model dev-tiny"},
+		{name: "a model that isn't pinned", args: []string{}, want: "use `vramless up --tier budget` meanwhile"},
 		{name: "two models", args: []string{"--tier", "budget", "--model", "dev-tiny"}, want: "not both"},
 		{name: "unknown model", args: []string{"--model", "nope"}, want: "not in the catalog"},
 		{name: "unknown fallback", args: []string{"--model", "dev-tiny", "--fallback", "gpt"}, want: "use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},

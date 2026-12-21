@@ -492,7 +492,9 @@ func (f *fakeTF) Destroy(context.Context) error {
 
 // gpuCatalog is the CPU model plus one GPU model (the team tier's Qwen4),
 // pinned to a made-up repo, revision and image; the other GPU variants are
-// dropped, so tests see two deployable models.
+// dropped, so tests see two deployable models. The CPU model is the trial
+// one, which is not a tier the CLI offers: it is the local CPU backend and
+// the weights-mirror instance.
 func gpuCatalog(t *testing.T) catalogLoader {
 	t.Helper()
 	cpuOnly := cpuOnlyCatalog(t)

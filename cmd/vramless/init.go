@@ -126,7 +126,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 		m, ok := tierModel(cat, o.tier)
 		if !ok {
-			return fmt.Errorf("--tier %q: use budget, premium, team or trial", o.tier)
+			return fmt.Errorf("--tier %q: use budget, premium or team", o.tier)
 		}
 		o.model = m.ID
 	}
@@ -197,7 +197,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		checks = []awsx.Check{cred}
 	} else {
 		_, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
-			InstanceTypes: probeModel.InstanceTypes, GPU: probeModel.Tier != catalog.TierTrial,
+			InstanceTypes: probeModel.InstanceTypes, GPU: len(probeModel.InstanceTypes) > 0,
 		})
 	}
 	checks = append(checks, opencodeCheck(ctx, env.opencodeEnv))
@@ -234,10 +234,10 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		u.Linef("")
 		switch {
 		case gpuNotReady:
-			// The GPU quota isn't ready: the CPU model is the default, and
-			// there is no tier to choose between.
-			model = firstCPU(deployable).ID
-			u.Notef("The GPU isn't ready for the real model, so %s, which runs on a CPU, is the default meanwhile.", model)
+			// The GPU quota isn't ready: no tier can run yet, and the picker
+			// is skipped; the stack keeps its model until the quota is there.
+			model = def
+			u.Notef("The GPU isn't ready (its quota), so there is no tier to choose yet; the stack keeps %s until it is.", model)
 		case len(deployable) == 1:
 			// Nothing to choose between (and so no tier question): --gpu off
 			// still asks for no GPU.
@@ -484,7 +484,7 @@ func modelIDs(ms []catalog.Model) string {
 
 func firstCPU(ms []catalog.Model) catalog.Model {
 	for _, m := range ms {
-		if m.Tier == catalog.TierTrial {
+		if m.Tier == "trial" {
 			return m
 		}
 	}

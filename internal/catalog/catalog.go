@@ -36,11 +36,13 @@ const (
 	TierBudget  Tier = "budget"  // the cheapest GPU; one session
 	TierPremium Tier = "premium" // a faster or larger-context GPU for solo use
 	TierTeam    Tier = "team"    // a GPU for several people at once (Phase 12)
-	TierTrial   Tier = "trial"   // a small model on a CPU
+	// TierTrial is the CPU model of local development and the tests. It is
+	// not a tier the CLI offers (not in Tiers), so `init` never presents it.
+	TierTrial Tier = "trial"
 )
 
 // Tiers lists the tiers in the order the CLI shows them.
-var Tiers = []Tier{TierBudget, TierPremium, TierTeam, TierTrial}
+var Tiers = []Tier{TierBudget, TierPremium, TierTeam}
 
 // ValidTier reports whether t is a catalog tier.
 func ValidTier(t Tier) bool { return slices.Contains(Tiers, t) }

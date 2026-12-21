@@ -88,7 +88,7 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 	}
 	if m.Tier == "" {
 		add("tier is missing: one of %s", strings.Join(tierNames(), ", "))
-	} else if !ValidTier(m.Tier) {
+	} else if !ValidTier(m.Tier) && m.Tier != TierTrial {
 		add("tier %q: want one of %s", m.Tier, strings.Join(tierNames(), ", "))
 	}
 	if m.HFRepo != "" && !hfRepoRE.MatchString(m.HFRepo) {

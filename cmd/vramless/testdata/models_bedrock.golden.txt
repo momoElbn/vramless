@@ -13,10 +13,6 @@ Team:
   MODEL              GPU                       CONTEXT    SPOT NOW
   qwen4-35b-team-1m  g7e.2xlarge, g7e.4xlarge  1,048,576  -
 
-Trial:
-  MODEL     GPU                     CONTEXT  SPOT NOW
-  dev-tiny  m7i.xlarge, m6i.xlarge  32,768   $0.10–$0.20 an hour
-
 Frontier (on Bedrock):
      MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  VIA        PROCESSED IN
   ok Amazon Ergo 1.0 (ergo, default)  open     ########.. 155.0  -       10    low   1.1 / 3.3          us         US

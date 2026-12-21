@@ -105,7 +105,6 @@ type modelsView struct {
 	Budget   []gpuRow      `json:"budget"`
 	Premium  []gpuRow      `json:"premium"`
 	Team     []gpuRow      `json:"team"`
-	Trial    []gpuRow      `json:"trial"`
 	Frontier []frontierRow `json:"frontier"`
 	// Scores says where the AA scores come from; nil when this release has
 	// none.
@@ -230,8 +229,6 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 			v.Premium = append(v.Premium, row)
 		case catalog.TierTeam:
 			v.Team = append(v.Team, row)
-		case catalog.TierTrial:
-			v.Trial = append(v.Trial, row)
 		}
 	}
 
@@ -380,7 +377,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	for _, box := range []struct {
 		name string
 		rows []gpuRow
-	}{{"Budget", v.Budget}, {"Premium", v.Premium}, {"Team", v.Team}, {"Trial", v.Trial}} {
+	}{{"Budget", v.Budget}, {"Premium", v.Premium}, {"Team", v.Team}} {
 		if len(box.rows) > 0 {
 			u.Box(box.name, gpuLines(box.rows)...)
 			fmt.Fprintln(out)
