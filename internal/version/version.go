@@ -18,8 +18,8 @@ import (
 // Version is the release version, set at link time. Empty means "not set".
 var Version = ""
 
-// readBuildInfo is replaced in tests.
-var readBuildInfo = debug.ReadBuildInfo
+// ReadBuildInfo is replaced in tests.
+var ReadBuildInfo = debug.ReadBuildInfo
 
 // Info describes the running binary.
 type Info struct {
@@ -37,7 +37,7 @@ func Get() Info {
 		GoVersion: runtime.Version(),
 		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
 	}
-	bi, ok := readBuildInfo()
+	bi, ok := ReadBuildInfo()
 	if ok {
 		if info.Version == "" && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
 			info.Version = bi.Main.Version
@@ -61,7 +61,7 @@ func Get() Info {
 // Any other build says what it was built from, such as
 // "dev (commit 1a2b3c4d5e6f, go1.27.5, linux/amd64)", for a bug report.
 func (i Info) String() string {
-	if i.isRelease() {
+	if i.IsRelease() {
 		return i.Version
 	}
 	commit := i.Commit
@@ -81,8 +81,9 @@ func (i Info) String() string {
 // such as v0.0.0-20261215161337-28921b9613f6+dirty.
 var pseudoVersion = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}`)
 
-// isRelease reports whether this is a tagged release, not a build between tags.
-func (i Info) isRelease() bool {
+// IsRelease reports whether this is a tagged release, not a development build
+// or one made between tags.
+func (i Info) IsRelease() bool {
 	return i.Version != "dev" && !pseudoVersion.MatchString(i.Version)
 }
 
@@ -90,7 +91,7 @@ func (i Info) isRelease() bool {
 // "dev" and the first seven characters of its commit, "+dirty" if the tree had
 // uncommitted changes.
 func (i Info) Short() string {
-	if i.isRelease() {
+	if i.IsRelease() {
 		return i.Version
 	}
 	out := "dev"

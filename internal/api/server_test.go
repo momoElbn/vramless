@@ -75,7 +75,7 @@ func TestModels(t *testing.T) {
 	}
 }
 
-// /healthz says the gateway is up and which stack it serves, to anyone.
+// /healthz says the gateway is up, which stack and build it serves, to anyone.
 func TestHealthz(t *testing.T) {
 	gw := newGateway(t, mock.New(mock.Config{}), func(c *Config) { c.Stack = "dev" })
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gw.URL+"/healthz", nil)
@@ -91,8 +91,17 @@ func TestHealthz(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without a version: a gateway older than the field leaves it out.
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"stack":"dev","status":"ok"}` {
 		t.Errorf("HTTP %d %s", resp.StatusCode, body)
+	}
+
+	// With one: `vramless status` reads it to notice an old service.
+	v := newGateway(t, mock.New(mock.Config{}), func(c *Config) {
+		c.Stack, c.Version = "dev", "v0.3.2"
+	})
+	if got := send(t, http.MethodGet, v.URL+"/healthz", "").body; !strings.Contains(got, `"stack":"dev"`) || !strings.Contains(got, `"version":"v0.3.2"`) || !strings.Contains(got, `"status":"ok"`) {
+		t.Errorf("healthz = %s", got)
 	}
 }
 

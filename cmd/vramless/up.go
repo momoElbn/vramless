@@ -1705,6 +1705,28 @@ func gatewayStack(ctx context.Context, baseURL string) (string, error) {
 	return body.Stack, nil
 }
 
+// gatewayVersion asks the gateway at baseURL which build it runs, for
+// `status`: a service left running across an upgrade still reports the old
+// version. A gateway older than the version field reports "", not an error.
+func gatewayVersion(ctx context.Context, baseURL string) (string, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	u.Path = "/healthz"
+	host, _, err := net.SplitHostPort(u.Host)
+	if err != nil || host == "" {
+		return "", fmt.Errorf("gateway address %q", u.Host)
+	}
+	var body struct {
+		Version string `json:"version"`
+	}
+	if err := getJSON(ctx, u.String(), &body); err != nil {
+		return "", err
+	}
+	return body.Version, nil
+}
+
 // frontierCheck says where the frontier model's requests go, and warns when
 // they would fail: a Bedrock quota of 0, or a provider key that isn't in
 // SSM. The GPU works either way.

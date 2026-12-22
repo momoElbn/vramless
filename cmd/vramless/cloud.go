@@ -51,6 +51,9 @@ type cloudEnv struct {
 	publicIP   func(ctx context.Context) (netip.Addr, error)
 	// gatewayStack asks the gateway at baseURL which stack it serves.
 	gatewayStack func(ctx context.Context, baseURL string) (string, error)
+	// gatewayVersion asks the running gateway which build it is. It is
+	// separate from gatewayStack because up only needs the stack's name.
+	gatewayVersion func(ctx context.Context, baseURL string) (string, error)
 	// launch runs a program attached to the terminal, with env as its whole
 	// environment.
 	launch func(ctx context.Context, path string, args, env []string, in io.Reader, out, errOut io.Writer) error
@@ -88,8 +91,9 @@ func realCloudEnv() cloudEnv {
 		publicIP: func(ctx context.Context) (netip.Addr, error) {
 			return awsx.PublicIP(ctx, http.DefaultClient, awsx.CheckIPURL)
 		},
-		gatewayStack: gatewayStack,
-		launch:       launchAttached,
+		gatewayStack:   gatewayStack,
+		gatewayVersion: gatewayVersion,
+		launch:         launchAttached,
 		terminal: func(r io.Reader) bool {
 			f, ok := r.(*os.File)
 			return ok && term.IsTerminal(int(f.Fd()))

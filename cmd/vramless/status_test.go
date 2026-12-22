@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
+	"github.com/momoElbn/vramless/internal/version"
 )
 
 func (h *harness) status() string {
@@ -64,6 +66,59 @@ func TestStatusWithoutCredentials(t *testing.T) {
 	h := newHarness(t)
 	h.cloud.Errors["GetCallerIdentity"] = errors.New("the SSO session has expired")
 	contains(t, h.status(), "GPU:      unknown", "the SSO session has expired", "aws sso login")
+}
+
+// A gateway left running across an upgrade still runs the old binary: brew
+// replaces the CLI, but launchd keeps the process until `vramless up`
+// restarts it. Status warns with both versions and the command that fixes it.
+func TestStatusWarnsWhenTheGatewayIsOlder(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
+
+	// A release CLI against a gateway that doesn't report a version: the
+	// gateway is older than the version field. The gateway's answer is
+	// stubbed, not asked over HTTP: nothing listens on the stack's address
+	// in a test, and a real gateway there would make this test lie.
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "", nil }
+	oldVersion, oldRead := version.Version, version.ReadBuildInfo
+	t.Cleanup(func() { version.Version, version.ReadBuildInfo = oldVersion, oldRead })
+	version.Version = "v9.9.9"
+	version.ReadBuildInfo = func() (*debug.BuildInfo, bool) { return nil, false }
+
+	out := h.status()
+	contains(t, out,
+		"the gateway is running, but doesn't report its version",
+		"it is older than this vramless (v9.9.9)",
+		"vramless up restarts it")
+
+	// A gateway that reports an older version, and one that reports the
+	// same: the second is healthy, and says nothing.
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "v0.1.0", nil }
+	out = h.status()
+	contains(t, out, "the gateway is running v0.1.0, but this vramless is v9.9.9", "vramless up restarts it on the new version")
+
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "v9.9.9", nil }
+	out = h.status()
+	if strings.Contains(out, "Problems:") || strings.Contains(out, "doesn't report") {
+		t.Errorf("a gateway on the CLI's version has a problem:\n%s", out)
+	}
+
+	// A development build says nothing: only a release knows the user
+	// upgraded.
+	version.Version = "dev"
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "", nil }
+	out = h.status()
+	if strings.Contains(out, "Problems:") || strings.Contains(out, "report its version") {
+		t.Errorf("a dev build warned about the gateway:\n%s", out)
+	}
+
+	// A gateway that can't be reached: status's other lines say so; don't
+	// report the version check twice.
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "", errors.New("connection refused") }
+	out = h.status()
+	if strings.Contains(out, "report its version") || strings.Contains(out, "older than this vramless") {
+		t.Errorf("an unreachable gateway's version was reported:\n%s", out)
+	}
 }
 
 func activity(message string) awsx.Activity {

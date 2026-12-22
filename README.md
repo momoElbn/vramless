@@ -165,7 +165,7 @@ Always know where you stand:
   Today       0 requests · 0 tokens in, 0 out · $0.00
 ```
 
-`vramless status` shows what is running and what to fix, and `vramless cost` shows what each session, day and model cost. `vramless up --dry-run` shows the plan and what AWS would bill before it creates anything.
+`vramless status` shows what is running and what to fix, and `vramless cost` shows what each session, day and model cost. `vramless up --dry-run` shows the plan and what AWS would bill before it creates anything. After an upgrade it also says when the gateway is still running an older version; `vramless up` restarts it.
 
 <br>
 
@@ -226,6 +226,11 @@ The agent on the GPU hears the interruption notice and tells the gateway, which 
 <details>
 <summary><b>How do I remove everything?</b></summary>
 <code>vramless down --remove</code> deletes the stack and the keys it created and keeps the weights bucket; add <code>--purge</code> to delete the bucket too. <code>make cloud-leaks</code> in the repository lists anything still tagged <code>vramless:managed=true</code>.
+</details>
+
+<details>
+<summary><b>How do I upgrade?</b></summary>
+<code>brew upgrade vramless</code> (or the Scoop / WinGet / archive equivalent) replaces the command, but a gateway that is already running keeps the old version. Run <code>vramless up</code> afterwards to restart it; <code>vramless status</code> warns when it hasn't.
 </details>
 
 <details>

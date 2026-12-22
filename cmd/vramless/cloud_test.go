@@ -169,7 +169,8 @@ func newHarnessOn(t *testing.T, first *harness) *harness {
 			defer h.mu.Unlock()
 			return netip.ParseAddr(h.ip)
 		},
-		gatewayStack: func(context.Context, string) (string, error) { return "dev", nil },
+		gatewayStack:   func(context.Context, string) (string, error) { return "dev", nil },
+		gatewayVersion: gatewayVersion,
 		launch: func(_ context.Context, path string, args, env []string, _ io.Reader, _, _ io.Writer) error {
 			h.mu.Lock()
 			defer h.mu.Unlock()

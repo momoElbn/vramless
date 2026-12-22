@@ -22,6 +22,7 @@ import (
 	"github.com/momoElbn/vramless/internal/stackstate"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
+	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
 	"github.com/momoElbn/vramless/internal/wake/asg"
 )
@@ -46,6 +47,36 @@ prices.`,
 	cmd.Flags().StringVar(&stack, "stack", "", "stack to show (default VRAMLESS_STACK, else dev)")
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "say every detail: instance IDs, the frontier models' inference profiles, fallback reasons")
 	return cmd
+}
+
+// checkGatewayVersion warns when the gateway service still runs an older
+// binary: `brew upgrade` replaces the CLI, but launchd keeps the old process
+// until `vramless up` restarts it. A gateway that doesn't report a version is
+// older than the field; a development build and a gateway that can't be
+// reached are left alone, since `status` already says if it isn't running.
+func checkGatewayVersion(ctx context.Context, env cloudEnv, r stackRef, baseURL string, found *problems) {
+	if env.gatewayVersion == nil {
+		return
+	}
+	// Only a release binary knows whether the user upgraded.
+	if !version.Get().IsRelease() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	running, err := env.gatewayVersion(ctx, baseURL)
+	if err != nil {
+		return // the row above already says it is running; don't double-report
+	}
+	cli := version.Get().Version
+	switch {
+	case running == "":
+		found.add(fmt.Sprintf("the gateway is running, but doesn't report its version: it is older than this vramless (%s)", cli),
+			"vramless up restarts it")
+	case running != cli:
+		found.add(fmt.Sprintf("the gateway is running %s, but this vramless is %s", running, cli),
+			"vramless up restarts it on the new version")
+	}
 }
 
 // problem is something wrong and the command that fixes it.
@@ -133,6 +164,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	switch {
 	case gatewayUp:
 		row("Gateway", "running on %s", gatewayBaseURL(r.stack.Gateway.Listen))
+		checkGatewayVersion(ctx, env, r, gatewayBaseURL(r.stack.Gateway.Listen), &found)
 	case services.Installed(r.name):
 		row("Gateway", "stopped")
 		if isDeployed {
