@@ -86,6 +86,26 @@ func TestRealBuildInfo(t *testing.T) {
 	}
 }
 
+// TestIsRelease is what `status` uses to tell a release from a development
+// build: only a release knows whether the user upgraded.
+func TestIsRelease(t *testing.T) {
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{"v0.3.2", true},
+		{"v1.0", true},
+		{"v0.1.0-rc.1", true},
+		{"v0.0.0-20261215161337-28921b9613f6", false},
+		{"dev", false},
+	}
+	for _, tt := range tests {
+		if got := (Info{Version: tt.version}).IsRelease(); got != tt.want {
+			t.Errorf("IsRelease(%q) = %v, want %v", tt.version, got, tt.want)
+		}
+	}
+}
+
 func buildInfo(mainVersion, revision, modified string) *debug.BuildInfo {
 	bi := &debug.BuildInfo{Main: debug.Module{Path: "github.com/momoElbn/vramless", Version: mainVersion}}
 	if revision != "" {
@@ -99,10 +119,10 @@ func buildInfo(mainVersion, revision, modified string) *debug.BuildInfo {
 
 func stub(t *testing.T, ldflag string, bi *debug.BuildInfo) {
 	t.Helper()
-	oldVersion, oldRead := Version, readBuildInfo
-	t.Cleanup(func() { Version, readBuildInfo = oldVersion, oldRead })
+	oldVersion, oldRead := Version, ReadBuildInfo
+	t.Cleanup(func() { Version, ReadBuildInfo = oldVersion, oldRead })
 	Version = ldflag
-	readBuildInfo = func() (*debug.BuildInfo, bool) { return bi, bi != nil }
+	ReadBuildInfo = func() (*debug.BuildInfo, bool) { return bi, bi != nil }
 }
 
 func TestInfoShort(t *testing.T) {

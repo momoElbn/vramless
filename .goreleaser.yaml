@@ -84,6 +84,8 @@ release:
   draft: false
   prerelease: auto
   name_template: "{{ .Tag }}"
+  footer: |
+    **Upgrading from Homebrew, Scoop or WinGet?** The gateway runs as a user service, so an upgrade of the CLI doesn't replace a gateway that is already running. Run `vramless up` after upgrading; `vramless status` warns when it hasn't.
 
 # brew install momoelbn/tap/vramless
 #

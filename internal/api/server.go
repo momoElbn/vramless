@@ -66,6 +66,10 @@ type Config struct {
 	SessionGap time.Duration
 	// Stack is the stack's name, recorded with each request.
 	Stack string
+	// Version is the gateway's build version, reported by GET /healthz so
+	// that `vramless status` can notice a service that still runs an older
+	// binary after an upgrade. Empty leaves the field out.
+	Version string
 	// Meter keeps a usage row for each completion request. Nil means none
 	// are kept.
 	Meter Recorder
@@ -91,6 +95,7 @@ type Server struct {
 	mux      *http.ServeMux
 
 	stack   string
+	version string
 	meter   Recorder
 	metrics *telemetry.Metrics
 	tracer  trace.Tracer
@@ -114,6 +119,7 @@ func New(cfg Config) (*Server, error) {
 		maxBytes: cfg.MaxRequestBytes,
 		mux:      http.NewServeMux(),
 		stack:    cfg.Stack,
+		version:  cfg.Version,
 		meter:    cfg.Meter,
 		metrics:  cfg.Metrics,
 		tracer:   cfg.Tracer,
@@ -289,13 +295,18 @@ func (s *Server) listModels(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(list) // the client may have gone; nothing else to do
 }
 
-// healthz handles GET /healthz: the gateway is up, and this is its stack. It
-// needs no key, and says nothing about the GPU.
+// healthz handles GET /healthz: the gateway is up, which stack it serves and
+// which build runs it. It needs no key, and says nothing about the GPU. A
+// gateway older than the version field simply leaves it out.
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	body := map[string]string{"status": "ok", "stack": s.stack}
+	if s.version != "" {
+		body["version"] = s.version
+	}
 	// The client may have gone; nothing else to do.
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "stack": s.stack})
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 // allow answers 405 to any method but method (and HEAD for GET).
