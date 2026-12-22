@@ -76,7 +76,10 @@ func TestStatusWarnsWhenTheGatewayIsOlder(t *testing.T) {
 	h.mustUp("--model", "dev-tiny", "--yes", "--no-code")
 
 	// A release CLI against a gateway that doesn't report a version: the
-	// gateway is older than the version field.
+	// gateway is older than the version field. The gateway's answer is
+	// stubbed, not asked over HTTP: nothing listens on the stack's address
+	// in a test, and a real gateway there would make this test lie.
+	h.env.gatewayVersion = func(context.Context, string) (string, error) { return "", nil }
 	oldVersion, oldRead := version.Version, version.ReadBuildInfo
 	t.Cleanup(func() { version.Version, version.ReadBuildInfo = oldVersion, oldRead })
 	version.Version = "v9.9.9"
