@@ -78,6 +78,9 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		if o.purge {
 			question = fmt.Sprintf("Delete the AWS setup of stack %s in %s AND the weights bucket with every model in it?", r.name, r.stack.Region)
 		}
+		if r.stack.IsTeam() {
+			question += " It is a team stack: this deletes the team — every member's place, context reservation and usage history — for everyone."
+		}
 		if err := env.confirm(cmd.InOrStdin(), out, o.yes, question); err != nil {
 			return err
 		}
@@ -89,6 +92,16 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 			return fmt.Errorf("stop the gateway: %w", err)
 		}
 		u.Donef("%s", say("Gateway stopped", "The gateway is stopped."))
+	}
+
+	// A team stack's plain down disconnects this member only: the shared GPU
+	// stays for teammates and turns itself off when idle, and the membership
+	// and usage history stay. Only --remove deletes the stack (Phase 12).
+	if r.stack.IsTeam() && !o.remove {
+		u.Linef("")
+		u.Notef("%s", say("The team's GPU stays for your teammates · `vramless up` reconnects",
+			"Your gateway is stopped. The team's GPU stays for teammates and turns itself off when idle; your membership and usage history stay. `vramless down --remove` deletes the whole team."))
+		return nil
 	}
 
 	clients, err := env.awsClients(ctx, r.stack.Region)

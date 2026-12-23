@@ -231,6 +231,11 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 			return d, fmt.Errorf("--tier %q: use budget, premium or team", o.tier)
 		}
 		o.model = m.ID
+		if m.Tier == catalog.TierTeam {
+			// The team tier is a shared stack: mode: team, so the gateway and
+			// the team commands treat it as one (Phase 12).
+			s.Mode = config.ModeTeam
+		}
 	}
 	if o.model != "" {
 		s.Model = o.model
@@ -274,9 +279,9 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if d.stack, err = env.current(d.cfg, d.name); err != nil {
 		return d, err
 	}
-	if d.stack.Mode != config.ModeSolo {
-		return d, fmt.Errorf("stack %q has mode %s: only solo stacks can be brought up so far", d.name, d.stack.Mode)
-	}
+	// Solo and team stacks are both brought up here; a team stack is the same
+	// shared GPU plus the team table and a membership (Phase 12). Validate
+	// above has already refused any other mode.
 	if d.home, err = env.home(); err != nil {
 		return d, fmt.Errorf("find home directory: %w", err)
 	}
@@ -299,6 +304,16 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	}
 	if !d.model.Enabled() {
 		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --tier budget` meanwhile", d.model.ID)
+	}
+	// The team tier is a shared stack whatever path chose the model: --tier
+	// team, the config, or init. Sync the stack's mode with the model so the
+	// team commands and the gateway see a team stack (Phase 12).
+	if d.model.Tier == catalog.TierTeam && d.stack.Mode != config.ModeTeam {
+		s := d.cfg.Stacks[d.name]
+		s.Mode = config.ModeTeam
+		d.cfg.Stacks[d.name] = s
+		d.stack.Mode = config.ModeTeam
+		d.configChanged = true
 	}
 	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack); err != nil {
 		return d, err
@@ -471,6 +486,8 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		MaxUptime:       d.stack.MaxUptime.String(),
 		CreateBucket:    createBucket,
 		EnableChaos:     d.chaos,
+		// The team tier adds the stack's DynamoDB team table (Phase 12).
+		Team: d.model.Tier == catalog.TierTeam,
 	}
 }
 
@@ -650,6 +667,12 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	}
 	// Before the state is looked for: it is in this region's bucket.
 	if err := checkSameTarget(d, account); err != nil {
+		return err
+	}
+	// A team tier joins the account's team, or creates it when there is none
+	// (Phase 12). A team under another name is refused, naming the command
+	// that joins it.
+	if err := checkTeamDiscovery(ctx, u, clients, account, &d); err != nil {
 		return err
 	}
 	// The state is in the account's state bucket, where every computer finds
@@ -849,6 +872,13 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		chaosNote(u, d.name, d.stack.Region)
 	}
 
+	// The team table exists now (this up made it, or it was already there):
+	// join or resume on it, and reserve the member's context (Phase 12).
+	teamCtx, err := joinTeam(ctx, u, env, clients, &d, o, in, out)
+	if err != nil {
+		return err
+	}
+
 	tags := awsx.Tags(d.name, releaseVersion())
 	tagging := url.Values{}
 	for k, v := range tags {
@@ -893,8 +923,17 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if d.hybrid != nil {
 		hybrid = hybridModel(*d.hybrid)
 	}
+	// The team tier tells opencode the context the member reserved, not the
+	// server's measured maximum: the server keeps running at the maximum, and
+	// the member's limit is what opencode plans around and the slot they hold
+	// (Phase 12).
+	opencodeModel := d.model
+	if d.model.Tier == catalog.TierTeam && teamCtx > 0 {
+		opencodeModel.Context = int(teamCtx)
+		opencodeModel.MaxOutput = catalog.MaxOutputFor(int(teamCtx))
+	}
 	planModel := ""
-	if note, err := configureOpencode(ctx, env.opencodeEnv, d.stack, d.model, hybrid, false, u.Details(), errOut); err != nil {
+	if note, err := configureOpencode(ctx, env.opencodeEnv, d.stack, opencodeModel, hybrid, false, u.Details(), errOut); err != nil {
 		if !o.noCode {
 			return err
 		}

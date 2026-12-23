@@ -244,7 +244,7 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, out, "Which tier?", "Team · preview · one GPU for several people (solo until Phase 12)",
+	contains(t, out, "Which tier?", "Team · one GPU shared by several people, each with their own context",
 		"Should a frontier model help your GPU model?", "1. Fallback: a frontier model answers while your GPU starts or is busy (recommended)",
 		"4. Neither: every request waits for your GPU")
 	if strings.Contains(out, "How long may the GPU idle") {

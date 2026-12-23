@@ -9,11 +9,13 @@ require (
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.31
 	github.com/aws/aws-sdk-go-v2/config v1.34.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.0
+	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.20.0
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.14
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.84.0
 	github.com/aws/aws-sdk-go-v2/service/bedrock v1.77.1
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.0
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.94.0
+	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.45.0
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.355.0
 	github.com/aws/aws-sdk-go-v2/service/pricing v1.53.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
@@ -46,8 +48,10 @@ require (
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.17 // indirect
+	github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.27.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.29 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.18 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/endpoint-discovery v1.11.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.17 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.17 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.0 // indirect

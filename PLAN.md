@@ -112,8 +112,8 @@ vramless status [--stack dev]
     `--sort score|coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. `--help` says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
 
   `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask, and from Phase 10A Epoch AI ("Epoch AI, Capabilities & benchmarking, epoch.ai", CC BY 4.0). `vramless models list` keeps Phase 1's table.
-- **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`).
-- **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10B, in hybrid mode, a `Hybrid` row names the model that answers the plan agent and where (a Bedrock quota of 0 for it is a problem), the `Today` row counts only the fallback's requests ("answered by the fallback"), and a `Planning` row has today's hybrid requests, tokens and $. From Phase 10A it names the frontier provider (row `Frontier`), the saved hybrid model, and, for OpenRouter (row `Spend`), the month's spend on the Vramless key, its cap and what is left; today's refusals by cause go on the `Today` row and each cause is a problem with its fix (credits used up, the key's cap, a new account's limit, throttling).
+- **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`). On a **team** stack a plain `down` disconnects this member only: the shared GPU stays for teammates and turns itself off when idle, and the membership and usage history stay; `--remove` deletes the whole team (every member's place and usage), and says so before it asks.
+- **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10B, in hybrid mode, a `Hybrid` row names the model that answers the plan agent and where (a Bedrock quota of 0 for it is a problem), the `Today` row counts only the fallback's requests ("answered by the fallback"), and a `Planning` row has today's hybrid requests, tokens and $. From Phase 10A it names the frontier provider (row `Frontier`), the saved hybrid model, and, for OpenRouter (row `Spend`), the month's spend on the Vramless key, its cap and what is left; today's refusals by cause go on the `Today` row and each cause is a problem with its fix (credits used up, the key's cap, a new account's limit, throttling). On a **team** stack (Phase 12) it also lists every member — active and offline — with the context each reserves and what each has used today (requests, input and output tokens).
 
 Everything else is hidden from `--help` and listed by `vramless help --all`:
 
@@ -127,7 +127,7 @@ vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stac
 vramless models list
 vramless bench <scenario>
 vramless image build                # pre-baked AMI
-vramless team create|join|leave|key create|key revoke|usage   # team mode: shared GPU on an ASG, no Kubernetes
+vramless team context <512k|1m>|leave|usage [--since <dur>] [--json]   # team mode: change the reserved context, leave, see each member's usage (join is `up --tier team`)
 ```
 
 ### CLI output
@@ -178,6 +178,7 @@ Rules:
 - Stack names are 1–20 lowercase letters, digits or hyphens, starting with a letter. They go into AWS resource names, including names capped at 32 characters.
 - `cold_policy: fallback` needs a `fallback` other than `off`.
 - Phase 10D adds `gpu: on|off` after `model` (D25); it is left out of the example above because omitting it means `on`, and the example is what the defaults are tested against. With `off`, the stack has no GPU, Terraform state or bucket; `fallback` is the frontier model that answers every request (it can't be `off`), `hybrid` must be `off`, and `model`, `idle_timeout`, `max_uptime`, `cold_policy` and `wait_timeout` are kept but unused. The gateway serves the model as `vramless/<fallback>`.
+- Phase 12 adds `team` for a `mode: team` stack: this machine's identity on the team — `user` (the generated, immutable user id), `username` (the display name chosen at join) and `context` (the reserved context in tokens, `524288` or `1048576`). `vramless up --tier team` sets it and `vramless team` changes it; it is never hand-edited to change membership. The shared truth — every member, the context each reserves and what each has used — lives in the stack's DynamoDB team table; this is cached so the gateway, opencode and the team commands start with no AWS call. A `mode: team` stack without a `team` block has not joined: the next `up --tier team` joins it. `team.user` must not be empty and `team.context` must be one of the two sizes.
 - `fallback` names an entry of the catalog's `fallbacks`; a stack without one takes the entry marked `default: true` (`ergo`, D23). `routing`: `auto` takes the model's profile for the stack's country when it has one, else its `us` profile, else `global`; `country` only the stack country's profile (a model without one is refused, naming those that have one); `global` the Global profile.
 - Phase 10A adds `provider: bedrock` after `fallback`: `bedrock` (the default) or `openrouter`, where the catalog's frontier models are reached; `routing` applies to Bedrock only. It also adds `apis.<name>` at the top level, the person's own OpenAI-compatible endpoints: `base_url` (HTTPS), `model`, `location` (where the provider processes requests, as the person states it), `context` and `max_output`, and optional prices with a date. An API's name can't be a catalog name or `off`; `fallback` and `hybrid` may name it, whatever `provider` says.
 - Phase 10A also adds `backups` after `provider`: a list of the catalog's frontier models that answer, through Bedrock, when the fallback is busy (D22). It needs `provider: bedrock` and a catalog fallback; a backup can't be the fallback, `off`, or listed twice, and the stack's `routing` must reach it (`up` and `serve` refuse it otherwise). No key, or an empty list, means none: the fallback alone, retried for a short while. `init` writes the catalog's backups that the routing reaches (`backup: <rank>`, in that order; today `kimi-k2.5`, `glm-5` and `deepseek-v3.2`) into a new Bedrock stack; `--backups` names others or `off`. They are not in the example above, which is what a stack without `init` gets.
@@ -1254,45 +1255,37 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 12 — Team mode on one shared GPU (Auto Scaling group, no Kubernetes)
 
-**Goal:** a team shares one scale-to-zero GPU with per-person keys, quotas and cost split. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level. A group too big for one GPU is Scale mode (Phase 13A).
+**Goal:** a team shares one scale-to-zero GPU, seamlessly: `vramless up --tier team` creates, joins or resumes the team, and joining or leaving is one command. There are **no admins, no IAM roles or groups and no approvals** — the AWS account is the trust boundary, and every member uses their own existing credentials. There's no EKS control plane and no load balancer, so the idle cost stays at the solo level. A group too big for one GPU is Scale mode (Phase 13A).
 
 **How it works:** the solo stack, shared by several people.
-- Every member runs the normal local gateway on their laptop.
-- Each member's gateway can wake the GPU, and it adds that member's own /32 to the security group.
-- The agent on the GPU checks each member's key, enforces that member's quota, and writes usage rows to DynamoDB.
-- The agent's idle timer counts everyone's requests, so the GPU turns off only when the whole team is idle.
-- One GPU per stack (ASG max 1). The 96 GB GPU is meant to hold several people coding at once, each with a long context (the target is 5–10 people at 512k to 1M tokens each, with the weights at FP8 and the KV cache at the lowest precision the engine supports). **That number is not measured yet:** Phase 13B finds it, and until its result is committed no document gives one. A team that needs more than one GPU holds uses Scale mode (Phase 13A); hybrid mode, which moves planning to a frontier model, also takes load off the GPU.
+- Every member runs the normal local gateway on their laptop, and the agent on the GPU is **unchanged**: it keeps checking the one shared stack API key and forwarding to vLLM. Per-member usage is attributed at each member's own gateway, not by the agent.
+- The team's shared state — who has joined, the context each reserves and what each has used — lives in a DynamoDB table the stack's Terraform makes (`team = true`), so every computer signed in to the account sees the same team. There is no per-member IAM: a member's access is their own account access.
+- **One server, reserved contexts.** The vLLM server runs at the Team model's measured maximum context. A member's 512K or 1M is *not* a separate server: it is the limit opencode is told and the admission slot the member holds. A 512K session takes one context unit, a 1M session two; admission counts units against the GPU's budget. `WithContext` is never used for a member (it would rewrite `--max-model-len`); `up` sets only the model's `Context` and `MaxOutput` so opencode plans around the member's limit while the server keeps running at the maximum.
+- **Capacity is measured, not guessed.** How many units the GPU holds comes from the newest committed `bench/results/team-capacity-*.json` (Phase 13B). Until one is committed nothing is enforced and no number is claimed: every join is admitted. The repo's rule is that a number appears only with a committed result behind it.
+- A member's gateway sends a heartbeat (~every 30 s) so `status` and admission count it active; a member whose gateway stops reads as offline after the window and releases its reservation. Usage rows survive a `leave`, so the reports keep history.
+- One GPU per stack (ASG max 1). The 96 GB GPU is meant to hold several people coding at once, each with a long context. **That number is not measured yet:** Phase 13B finds it, and until its result is committed no document gives one. A team that needs more than one GPU uses Scale mode (Phase 13A); hybrid mode, which moves planning to a frontier model, also takes load off the GPU.
 
 **Changes**
-- `deploy/terraform/solo` gains a `team = true` variable that adds:
-  - a DynamoDB table (on-demand) with keys (SHA-256 hashes), per-key daily token counters, and usage rows with a TTL;
-  - an IAM role `vramless-<stack>-member` that only allows: SetDesiredCapacity and Describe on this ASG; Authorize/RevokeSecurityGroupIngress on this SG, for rules whose description matches the caller; GetParameter on the cert parameter; Query on the member's own usage rows; and, when the fallback or hybrid mode is on, InvokeModel and its streaming form on the frontier model's profile and the models it routes to (provider Bedrock), or GetParameter on the stack's OpenRouter key (provider OpenRouter: the team shares the account and its cap);
-  - an optional `team_cidr` (office or VPN range) instead of per-member /32 rules.
-- `internal/agent`:
-  - multi-key auth from DynamoDB, with a 60 s cache;
-  - per-key daily token quota and a per-key concurrency limit (default 2), so one person can't take the whole GPU;
-  - usage rows written per request with `user`;
-  - 429 responses with a clear message.
-- `internal/awsx`: SG rules carry `vramless-user=<name>` in their description; a member's gateway refreshes only its own rule; the agent removes rules that haven't been refreshed for 24 h; the CLI warns if the SG approaches the AWS rule limit.
+- `deploy/terraform/solo` gains a `team = true` variable that adds one on-demand DynamoDB table (`vramless-<stack>-team`, hash key `pk`, tagged, destroyed with the stack). **No per-member IAM is made:** the account is the trust boundary. The API keys stay in SSM, so no secret enters Terraform state.
+- `internal/team`: the `Store` — `Join`, `ChangeContext`, `Leave`, `GetMember`, `ListMembers`, `Heartbeat`, `RecordUsage`, `Usage`, `Close` — with admission in context units, an in-memory reference (`Memory`) and the shared `Dynamo` store. A join or context change checks the capacity and reserves it in one step; a refused change keeps the old context and reports which sizes fit; admission excludes the changing member's own reservation.
+- `internal/awsx`: a `DynamoDB` client and the team-table helpers (`TeamTableName`, `TeamTableKey`); the fake gains an in-memory DynamoDB.
+- `internal/config`: the `team:` block (Contracts: Config) — this machine's `user`, `username` and reserved `context`.
+- `internal/tf`: `Vars.Team`, so a stack's recorded variables say it is a team and another computer can find it.
 - **Commands:**
-  - `vramless team create`: the admin turns a stack into a team stack;
-  - `team key create --user <name> [--quota <tokens/day>]`: prints a one-time invite (stack, region, key, member role ARN);
-  - `team join <invite>`: a member configures their gateway and opencode, then assumes the member role through their own AWS identity (IAM Identity Center or a cross-account role);
-  - `team leave`, `team key revoke`;
-  - `team usage [--by user]`: tokens per member and their share of GPU hours and $.
-- **Cost split:** each GPU interval is split by each member's share of the tokens generated in it; the idle tail is shared equally.
+  - `up --tier team`: makes the table, then joins or resumes — a new member chooses a username and reserves a 512K or 1M context, and a returning member keeps theirs. It first looks for a team already in the account: one under another name is refused, naming the exact `--stack` command that joins it, rather than making a second team. opencode is told the member's context.
+  - `team context <512k|1m>`, `team leave`, `team usage [--since <dur>] [--json]` (hidden, like the rest): change the reservation, give up the place, and see each member's usage. `leave` revokes the membership, drains the member and keeps the usage history; the team and its GPU are untouched.
+  - `status` lists every member, active and offline, with the context each reserves and today's usage.
+  - The gateway, on a team stack, sends the heartbeat, records this member's tokens to the team table, and — on a stack that is not itself the team — notifies once, on the desktop, when a team GPU appears in the account; the person joins with the next `up`.
+  - `down` on a team stack disconnects the caller only (the shared GPU stays for teammates); `down --remove` deletes the whole team and says so first.
 
 **Done when**
-- [ ] Tests (DynamoDB Local + fake ASG/SG):
-  - two members wake the same stack at once and the result is exactly one scale-up;
-  - quota and concurrency limits per key work;
-  - revoked keys are refused within 60 s;
-  - only rules whose description matches the caller can be touched;
-  - stale rules are pruned;
-  - golden-file test for the cost split.
-- [ ] Terraform validates with `team = true`; the member policy has an IAM Access Analyzer policy-validation check in CI.
+- [x] Team store tests: admission counts context units and refuses when the budget is full; a context change excludes the member's own reservation and keeps the old one when refused; `leave` removes the member but keeps usage rows; an offline member releases its reservation; the memory and Dynamo stores agree.
+- [x] `up --tier team` tests: the stack's mode becomes team, the member joins with a username and context, the config records the `team:` block, and an existing team under another name is refused naming the join command.
+- [x] `status` and `team usage` tests show every member and their usage; `team context` and `team leave` change the reservation and the config.
+- [x] Gateway tests: the usage recorder writes to the team table without failing a request, the heartbeat keeps a member active, and the invitation notifies once per team.
+- [x] Terraform validates and plans with `team = true` (the table, no per-member IAM); `make lint test` green.
 
-**🟠 Live check:** two laptops on different networks join the same stack and code at the same time. `team usage` shows both. The GPU turns off only after both are idle. Revoking one key blocks that member.
+**🟠 Live check:** two laptops on different networks join the same stack with `up --tier team` and code at the same time. `vramless status` and `team usage` show both. The GPU turns off only after both are idle. `team leave` on one frees its context for the next member.
 
 **Cost cap:** $10.
 

@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -123,6 +124,8 @@ type Clients struct {
 	BedrockControl BedrockControl
 	// Pricing reads the AWS Price List, in PricingRegion.
 	Pricing Pricing
+	// DynamoDB is the team table of a Team-tier stack (Phase 12).
+	DynamoDB DynamoDB
 	// Credentials are what the clients sign with. CredentialSource says where
 	// they came from.
 	Credentials aws.CredentialsProvider
@@ -169,6 +172,7 @@ func fromConfig(cfg aws.Config) *Clients {
 		Bedrock:        bedrockruntime.NewFromConfig(cfg),
 		BedrockControl: bedrock.NewFromConfig(cfg),
 		Pricing:        pricing.NewFromConfig(cfg, func(o *pricing.Options) { o.Region = PricingRegion }),
+		DynamoDB:       dynamodb.NewFromConfig(cfg),
 		Credentials:    cfg.Credentials,
 	}
 }

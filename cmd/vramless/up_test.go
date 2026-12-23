@@ -17,6 +17,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -267,6 +268,60 @@ func TestUpMirrorsGPUWeightsOnACPUInstance(t *testing.T) {
 	out = h.mustUp("--yes")
 	if !slices.Equal(launched, []string{"g7e.2xlarge"}) || strings.Contains(out, "CPU instance") {
 		t.Errorf("launched %v\n%s", launched, out)
+	}
+}
+
+// `up --tier team` makes the team table, joins this machine and reserves its
+// context: the stack's mode is team, and the config and the team table record
+// the membership (Phase 12).
+func TestUpTeamJoinsAndReserves(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	marker := "models/Qwen/Test-35B-FP8/" + strings.Repeat("c", 40) + ".complete"
+	h.cloud.OnDesired = func(name string, n int) {
+		g, _ := h.cloud.Group(name)
+		if n != 1 || len(g.Instances) == 0 {
+			return
+		}
+		if g.Instances[0].Type == "m7i.xlarge" { // the agent mirrors the weights
+			h.cloud.Update(func() { h.cloud.Buckets[testBucket][marker] = awsfake.Object{} })
+		}
+	}
+	out := h.mustUp("--tier", "team", "--yes")
+	contains(t, out, "Joined team dev as member", "1M context")
+
+	// The stack is a team stack now, and the config records the membership.
+	cfg := h.configFile()
+	contains(t, cfg, "mode: team", "team:", "username: member", "context: 1048576")
+
+	// The team table holds the member with the reserved context.
+	store := team.NewDynamo(h.cloud.Clients().DynamoDB, awsx.TeamTableName("dev"))
+	members, err := store.ListMembers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 1 {
+		t.Fatalf("the team has %d members, want 1: %+v", len(members), members)
+	}
+	if members[0].Username != "member" || members[0].Context != team.Context1M {
+		t.Errorf("member = %+v, want username member and a 1M context", members[0])
+	}
+}
+
+// When the account already has a team under another name, `up --tier team`
+// refuses and names the command that joins it, instead of making a second team.
+func TestUpTeamRefusesWhenAnotherTeamExists(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	stateBucket := awsx.StateBucketName(awsfake.Account, testRegion)
+	h.cloud.Update(func() {
+		h.cloud.Buckets[stateBucket] = map[string]awsfake.Object{
+			"teamstack/stack.tfvars.json": {Data: []byte(`{"stack":"teamstack","team":true}`)},
+		}
+	})
+	out, err := h.up("--tier", "team", "--stack", "newstack", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "vramless up --tier team --stack teamstack") {
+		t.Errorf("the up did not refuse and name the team stack: %v\n%s", err, out)
 	}
 }
 

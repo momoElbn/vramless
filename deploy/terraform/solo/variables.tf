@@ -255,3 +255,11 @@ variable "enable_chaos" {
   type        = bool
   default     = false
 }
+
+# --- team ---------------------------------------------------------------------
+
+variable "team" {
+  description = "The stack is a Team-tier stack (Phase 12): add the DynamoDB table holding the shared state — members, their context reservations and their usage. No per-member IAM is created: the account is the trust boundary, and every member uses their own existing credentials."
+  type        = bool
+  default     = false
+}

@@ -74,6 +74,11 @@ type Vars struct {
 	MaxUptime       string            `json:"max_uptime"`
 	CreateBucket    bool              `json:"create_bucket"`
 	EnableChaos     bool              `json:"enable_chaos"`
+	// Team makes the module add the stack's DynamoDB team table (Phase 12):
+	// the shared state of a Team-tier stack — members, their context
+	// reservations and their usage. No per-member IAM: the account is the
+	// trust boundary.
+	Team bool `json:"team,omitempty"`
 }
 
 // Plan is what an apply would do, by resource address.
