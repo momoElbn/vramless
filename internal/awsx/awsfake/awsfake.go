@@ -1296,33 +1296,51 @@ func (c *Cloud) DeleteItem(ctx context.Context, in *dynamodb.DeleteItemInput, _ 
 	return &dynamodb.DeleteItemOutput{}, nil
 }
 
-// Query implements awsx.DynamoDB for the begins_with(pk, :prefix) the team
-// store uses.
-func (c *Cloud) Query(ctx context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+// Scan implements awsx.DynamoDB for the begins_with(pk, :prefix) filter the
+// team store uses. It answers one item a page, as DynamoDB may answer any
+// number, so a caller that reads only the first page is caught.
+func (c *Cloud) Scan(ctx context.Context, in *dynamodb.ScanInput, _ ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error) {
 	table := aws.ToString(in.TableName)
-	done, err := c.begin(ctx, "Query", table)
+	done, err := c.begin(ctx, "Scan", table)
 	defer done()
 	if err != nil {
 		return nil, err
 	}
-	prefix := ""
-	// begins_with(pk, :name): take the placeholder the expression names.
-	if _, placeholder, ok := strings.Cut(aws.ToString(in.KeyConditionExpression), ","); ok {
-		placeholder = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(placeholder), ")"))
-		placeholder = strings.TrimPrefix(placeholder, "(")
-		if v, ok := in.ExpressionAttributeValues[placeholder]; ok {
-			if s, ok := v.(*dynamodbtypes.AttributeValueMemberS); ok {
-				prefix = s.Value
-			}
-		}
+	if f := aws.ToString(in.FilterExpression); f != "begins_with(pk, :prefix)" {
+		return nil, fmt.Errorf("awsfake: filter %q isn't faked", f)
 	}
-	out := &dynamodb.QueryOutput{}
-	for pk, item := range c.teamTable(table) {
-		if strings.HasPrefix(pk, prefix) {
-			out.Items = append(out.Items, ddCopy(item))
-		}
+	prefix, _ := in.ExpressionAttributeValues[":prefix"].(*dynamodbtypes.AttributeValueMemberS)
+	t := c.teamTable(table)
+	keys := slices.Sorted(maps.Keys(t))
+	from := ddPart(in.ExclusiveStartKey)
+	i := slices.IndexFunc(keys, func(k string) bool { return k > from })
+	if i < 0 {
+		return &dynamodb.ScanOutput{}, nil
+	}
+	out := &dynamodb.ScanOutput{}
+	if strings.HasPrefix(keys[i], prefix.Value) {
+		out.Items = append(out.Items, ddCopy(t[keys[i]]))
+	}
+	if i < len(keys)-1 {
+		out.LastEvaluatedKey = map[string]dynamodbtypes.AttributeValue{"pk": t[keys[i]]["pk"]}
 	}
 	return out, nil
+}
+
+// ddReserved are the DynamoDB reserved words the team table's attributes could
+// use: an expression must name them through an alias.
+var ddReserved = []string{"context", "day", "state", "user", "name"}
+
+// ddCheckNames refuses an expression that names a reserved word, as DynamoDB
+// does.
+func ddCheckNames(expr string) error {
+	words := strings.FieldsFunc(expr, func(r rune) bool { return strings.ContainsRune(" ,=()", r) })
+	for _, w := range words {
+		if slices.Contains(ddReserved, strings.ToLower(w)) {
+			return fmt.Errorf("ValidationException: Invalid UpdateExpression: Attribute name is a reserved keyword; reserved keyword: %s", w)
+		}
+	}
+	return nil
 }
 
 // UpdateItem implements awsx.DynamoDB for the SET and ADD clauses the team
@@ -1333,6 +1351,9 @@ func (c *Cloud) UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, _ 
 	done, err := c.begin(ctx, "UpdateItem", table, pk)
 	defer done()
 	if err != nil {
+		return nil, err
+	}
+	if err := ddCheckNames(aws.ToString(in.UpdateExpression)); err != nil {
 		return nil, err
 	}
 	t := c.teamTable(table)

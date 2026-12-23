@@ -170,3 +170,22 @@ func TestDynamoUsage(t *testing.T) {
 		t.Errorf("u2 = %+v", usage[1])
 	}
 }
+
+// The last heartbeat of a gateway whose member left must not make the member
+// again.
+func TestDynamoHeartbeatAfterLeave(t *testing.T) {
+	ctx := context.Background()
+	d, _ := newTestDynamo(t)
+	if _, err := d.Join(ctx, Member{UserID: "u1", Context: Context1M}, Capacity{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Leave(ctx, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Heartbeat(ctx, "u1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("heartbeat after leave: %v, want ErrNotFound", err)
+	}
+	if members, err := d.ListMembers(ctx); err != nil || len(members) != 0 {
+		t.Errorf("members = %+v, %v, want none", members, err)
+	}
+}

@@ -181,11 +181,17 @@ func (d *Dynamo) Heartbeat(ctx context.Context, userID string) error {
 		TableName:        aws.String(d.table),
 		Key:              map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: awsx.TeamTableKey("member", userID)}},
 		UpdateExpression: aws.String("SET heartbeat = :hb"),
+		// Without it, the last beat of a gateway whose member left would make
+		// the member again, with no name and no context.
+		ConditionExpression: aws.String("attribute_exists(pk)"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":hb": &types.AttributeValueMemberN{Value: fmt.Sprint(d.now().UTC().UnixMilli())},
 		},
 	})
 	if err != nil {
+		if isConditional(err) {
+			return fmt.Errorf("%w: %s", ErrNotFound, userID)
+		}
 		return fmt.Errorf("team: heartbeat %s: %w", userID, err)
 	}
 	return nil
@@ -198,7 +204,8 @@ func (d *Dynamo) RecordUsage(ctx context.Context, userID string, prompt, complet
 		Key: map[string]types.AttributeValue{
 			"pk": &types.AttributeValueMemberS{Value: awsx.TeamTableKey("usage", day+":"+userID)},
 		},
-		UpdateExpression: aws.String("SET userID = :u, day = :d ADD requests :r, promptTokens :p, completionTokens :c"),
+		UpdateExpression:         aws.String("SET userID = :u, #day = :d ADD requests :r, promptTokens :p, completionTokens :c"),
+		ExpressionAttributeNames: map[string]string{"#day": "day"}, // a reserved word
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":u": &types.AttributeValueMemberS{Value: userID},
 			":d": &types.AttributeValueMemberS{Value: day},
@@ -214,18 +221,12 @@ func (d *Dynamo) RecordUsage(ctx context.Context, userID string, prompt, complet
 }
 
 func (d *Dynamo) Usage(ctx context.Context, day string) ([]Usage, error) {
-	out, err := d.db.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(d.table),
-		KeyConditionExpression: aws.String("begins_with(pk, :prefix)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":prefix": &types.AttributeValueMemberS{Value: "usage:" + day + ":"},
-		},
-	})
+	rows, err := d.scan(ctx, "usage:"+day+":")
 	if err != nil {
 		return nil, fmt.Errorf("team: usage %s: %w", day, err)
 	}
 	var items []usageItem
-	if err := attributevalue.UnmarshalListOfMaps(out.Items, &items); err != nil {
+	if err := attributevalue.UnmarshalListOfMaps(rows, &items); err != nil {
 		return nil, fmt.Errorf("team: read usage %s: %w", day, err)
 	}
 	res := make([]Usage, 0, len(items))
@@ -252,20 +253,41 @@ func (d *Dynamo) Usage(ctx context.Context, day string) ([]Usage, error) {
 
 func (d *Dynamo) Close() error { return nil }
 
+// scan reads every item whose key starts with prefix. A query can't: DynamoDB
+// takes only an exact partition key there. The table is a few rows a member a
+// day, so reading it whole is cheap.
+func (d *Dynamo) scan(ctx context.Context, prefix string) ([]map[string]types.AttributeValue, error) {
+	var rows []map[string]types.AttributeValue
+	var from map[string]types.AttributeValue
+	for {
+		out, err := d.db.Scan(ctx, &dynamodb.ScanInput{
+			TableName:        aws.String(d.table),
+			ConsistentRead:   aws.Bool(true),
+			FilterExpression: aws.String("begins_with(pk, :prefix)"),
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":prefix": &types.AttributeValueMemberS{Value: prefix},
+			},
+			ExclusiveStartKey: from,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, out.Items...)
+		if len(out.LastEvaluatedKey) == 0 {
+			return rows, nil
+		}
+		from = out.LastEvaluatedKey
+	}
+}
+
 // list reads every member with its state computed.
 func (d *Dynamo) list(ctx context.Context) ([]Member, error) {
-	out, err := d.db.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(d.table),
-		KeyConditionExpression: aws.String("begins_with(pk, :prefix)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":prefix": &types.AttributeValueMemberS{Value: "member:"},
-		},
-	})
+	rows, err := d.scan(ctx, "member:")
 	if err != nil {
 		return nil, fmt.Errorf("team: list members: %w", err)
 	}
 	var items []memberItem
-	if err := attributevalue.UnmarshalListOfMaps(out.Items, &items); err != nil {
+	if err := attributevalue.UnmarshalListOfMaps(rows, &items); err != nil {
 		return nil, fmt.Errorf("team: read members: %w", err)
 	}
 	res := make([]Member, 0, len(items))

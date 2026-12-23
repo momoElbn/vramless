@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -493,7 +494,7 @@ func teamStatus(ctx context.Context, u *ui.UI, env cloudEnv, out io.Writer, clie
 		}
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintf(out, "%s\n", u.Bold(fmt.Sprintf("Team · %s, %s active · today (UTC):", plural(len(members), "member"), plural(active, "active"))))
+	fmt.Fprintf(out, "%s\n", u.Bold(fmt.Sprintf("Team · %s, %s active · today (UTC):", plural(len(members), "member"), strconv.Itoa(active))))
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "USER\tUSERNAME\tCONTEXT\tSTATE\tREQUESTS\tINPUT\tOUTPUT")
 	for _, m := range members {
