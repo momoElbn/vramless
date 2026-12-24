@@ -490,14 +490,16 @@ func (c *Cloud) DescribeInstances(ctx context.Context, in *ec2.DescribeInstances
 	var found []ec2types.Instance
 	for _, g := range c.Groups {
 		for _, i := range g.Instances {
-			if slices.Contains(in.InstanceIds, i.ID) {
+			if slices.Contains(in.InstanceIds, i.ID) || len(in.InstanceIds) == 0 {
 				found = append(found, ec2types.Instance{
-					InstanceId: aws.String(i.ID), PublicIpAddress: aws.String(i.IP), LaunchTime: aws.Time(i.Launch),
+					InstanceType: ec2types.InstanceType(i.Type),
+					CpuOptions:   &ec2types.CpuOptions{CoreCount: aws.Int32(c.VCPUs[i.Type]), ThreadsPerCore: aws.Int32(1)},
+					InstanceId:   aws.String(i.ID), PublicIpAddress: aws.String(i.IP), LaunchTime: aws.Time(i.Launch),
 				})
 			}
 		}
 	}
-	if len(found) == 0 {
+	if len(found) == 0 && len(in.InstanceIds) > 0 {
 		return nil, apiError("InvalidInstanceID.NotFound", "no instance %v", in.InstanceIds)
 	}
 	return &ec2.DescribeInstancesOutput{Reservations: []ec2types.Reservation{{Instances: found}}}, nil

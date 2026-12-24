@@ -150,7 +150,7 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team (see vramless models)")
 	f.BoolVar(&o.teamUpdate, "team-update", false, "change the team's shared GPU to this computer's settings and Vramless version, for every member; refused while a teammate is connected")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU (the fallback's name picks the model)")
-	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, premium (switch to the premium tier) or stop (default: ask on a terminal, else wait)")
+	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, premium (switch to the premium tier; from a team, your own GPU), budget (from a team, your own GPU) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
 	f.StringVar(&o.hybrid, "hybrid", "", "frontier model that answers opencode's plan agent (see `vramless models`), your API's name, or off")
 	f.BoolVarP(&o.yes, "yes", "y", false, "don't ask before creating or starting anything billed")
@@ -203,8 +203,11 @@ type deployment struct {
 	// no price.
 	spot string
 	// onCapacity is asked once, when AWS fails to start the GPU: "wait",
-	// "premium" or "stop".
+	// "budget", "premium" or "stop".
 	onCapacity func() (string, error)
+	// watchLaunch has an up that doesn't wait for the model look whether AWS
+	// has a GPU at all, so that onCapacity is asked then too.
+	watchLaunch bool
 }
 
 // setSolo makes a team's stack one person's in the config. The membership
@@ -693,9 +696,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		return err
 	}
 	switch o.onCapacity {
-	case "", "wait", "premium", "stop":
+	case "", "wait", "budget", "premium", "stop":
 	default:
-		return fmt.Errorf("--on-capacity %q: use wait, premium or stop", o.onCapacity)
+		return fmt.Errorf("--on-capacity %q: use wait, budget, premium or stop", o.onCapacity)
 	}
 	// The first up of a stack, with no flag saying what to serve, runs the
 	// same guided setup as init: tier, frontier help and provider, with the
@@ -730,7 +733,6 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if d.frontierOnly {
 		return runUpFrontierOnly(ctx, cmd, env, o, d, u, guided)
 	}
-	d.onCapacity = capacityChoice(ctx, u, env, in, out, o, d)
 	// Every up opens with the headline, then small boxes for what it serves:
 	// the model and the frontier models that help it. The sentences that
 	// explain them are in the plain output and --verbose.
@@ -766,6 +768,8 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err != nil {
 		return err
 	}
+	d.onCapacity = capacityChoice(ctx, u, env, clients, in, out, o, d)
+	d.watchLaunch = d.stack.IsTeam() && (env.terminal(in) && !o.yes || o.onCapacity != "")
 	check := u.Step(say("Checking your account", "Checking the account:"))
 	account, checks := awsx.Preflight(ctx, clients, awsx.Requirements{
 		InstanceTypes: d.profile.InstanceTypes, GPU: d.gpu(), Service: !o.dryRun,
@@ -777,8 +781,24 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
+	// A stack the account has and this computer doesn't may be someone else's.
+	ask := &asker{ctx: ctx, p: env.ask(in, out), interactive: env.terminal(in) && !o.yes && !o.dryRun}
+	if o.base == nil {
+		name, err := askWhose(ctx, ask, env, clients, account, d.stack.Region, d.cfg, d.path, d.name, d.stack.IsTeam())
+		if err != nil {
+			return err
+		}
+		if name != d.name {
+			base := stackIn(d.cfg, d.path, name, d.stack)
+			lostFrontier(u, d.stack, base, name)
+			u.Notef("Yours is stack %s · `%s` from now on", name, nextAfterInit(name))
+			o.stack, o.base = name, &base
+			u.Linef("")
+			return runUp(ctx, cmd, load, env, o)
+		}
+	}
 	// Joining a team asks which context, before anything is made.
-	again, err := askTeam(ctx, u, &asker{ctx: ctx, p: env.ask(in, out), interactive: env.terminal(in) && !o.yes}, env, clients, account, &d, &o)
+	again, err := askTeam(ctx, u, ask, env, clients, account, &d, &o)
 	if err != nil {
 		return err
 	}
@@ -1096,9 +1116,11 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := wait(ctx, u, env, clients, d); err != nil {
 		var sw errSwitchTier
 		switch {
+		case errors.As(err, &sw) && d.stack.IsTeam():
+			return moveOffTeam(ctx, cmd, load, env, u, clients, services, account, d, o, sw.tier)
 		case errors.As(err, &sw):
 			// Turned off first, so that the other tier starts from nothing.
-			if err := turnOff(ctx, env, clients, d.name); err != nil {
+			if err := turnOff(ctx, env, clients, awsx.GroupName(d.name)); err != nil {
 				return err
 			}
 			u.Linef("")
@@ -1111,7 +1133,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			u.Donef("Stopped waiting. The team's GPU still starts when AWS has capacity, for %s, and turns itself off when idle.", strings.Join(others, ", "))
 			return nil
 		case errors.Is(err, errStopWaiting):
-			if err := turnOff(ctx, env, clients, d.name); err != nil {
+			if err := turnOff(ctx, env, clients, awsx.GroupName(d.name)); err != nil {
 				return err
 			}
 			u.Linef("")
@@ -1572,8 +1594,39 @@ func wakeOnly(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 	if err := src.Wake(ctx); err != nil {
 		return err
 	}
+	if d.watchLaunch {
+		if msg := launchRefused(ctx, u, env, clients, d, src); msg != "" {
+			u.Alertf("AWS can't start an instance yet, and keeps trying: %s", msg)
+			if err := askOnCapacity(u, d); err != nil {
+				return err
+			}
+		}
+	}
 	u.Donef("%s", instanceStarting(u.Pretty(), d.frontier.Name, d.via))
 	return nil
+}
+
+// launchWatch is how long an up that doesn't wait for the model looks for the
+// instance, or for AWS's refusal to start one.
+const launchWatch = 45 * time.Second
+
+// launchRefused follows the first moments of a launch: it returns why AWS
+// can't start an instance, or "" once one is starting or nothing is known.
+func launchRefused(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d deployment, src *asg.Source) string {
+	looking := u.Step(sayer(u)("Looking for a Spot GPU", "Looking for a Spot GPU..."))
+	defer looking.Hide()
+	start := env.now()
+	for {
+		if st, err := src.Poll(ctx); err == nil && len(st.Instances) > 0 {
+			return ""
+		}
+		if msg := lastFailure(ctx, clients, d.name, start); msg != "" {
+			return msg
+		}
+		if env.now().Sub(start) > launchWatch || sleep(ctx, env.timing.fast) != nil {
+			return ""
+		}
+	}
 }
 
 // instanceStarting is the line that says the instance is starting and which
@@ -1773,11 +1826,11 @@ func lostCause(ctx context.Context, clients *awsx.Clients, stack, id string) str
 	return ""
 }
 
-// errSwitchTier asks up to start the premium tier's model instead;
+// errSwitchTier asks up to start another tier's model instead;
 // errStopWaiting asks it to turn the GPU off and stop.
-type errSwitchTier struct{ model string }
+type errSwitchTier struct{ tier, model string }
 
-func (e errSwitchTier) Error() string { return "switch to the premium tier " + e.model }
+func (e errSwitchTier) Error() string { return "switch to the " + e.tier + " tier" }
 
 var errStopWaiting = errors.New("stopped waiting for Spot capacity")
 
@@ -1792,8 +1845,10 @@ func askOnCapacity(u *ui.UI, d deployment) error {
 		return err
 	}
 	switch choice {
+	case "budget":
+		return errSwitchTier{tier: choice}
 	case "premium":
-		return errSwitchTier{model: premiumModelID(d)}
+		return errSwitchTier{tier: choice, model: premiumModelID(d)}
 	case "stop":
 		return errStopWaiting
 	}
@@ -1802,18 +1857,27 @@ func askOnCapacity(u *ui.UI, d deployment) error {
 }
 
 // capacityChoice is how up decides what to do when Spot capacity is short:
-// --on-capacity, else a question on a terminal, else wait. The premium tier
-// is offered only to the budget model, which has one to go to.
-func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, in io.Reader, out io.Writer, o upOptions, d deployment) func() (string, error) {
-	budget := d.model.Tier == catalog.TierBudget
+// --on-capacity, else a question on a terminal, else wait. The budget model can
+// move to the premium tier, and a member of a team to a GPU of their own.
+func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, in io.Reader, out io.Writer, o upOptions, d deployment) func() (string, error) {
+	budget, shared := d.model.Tier == catalog.TierBudget, d.stack.IsTeam()
 	return func() (string, error) {
 		switch {
-		case o.onCapacity == "premium" && !budget:
+		case o.onCapacity == "premium" && !budget && !shared, o.onCapacity == "budget" && !shared:
 			return "wait", nil // nothing to switch to
 		case o.onCapacity != "":
 			return o.onCapacity, nil
 		case !env.terminal(in) || o.yes:
 			return "wait", nil
+		}
+		ask := &asker{ctx: ctx, p: env.ask(in, out), interactive: true}
+		if shared {
+			options := []ui.Option{{Label: "Keep waiting for the team's GPU · Spot capacity often comes back within minutes", Value: "wait"}}
+			options = append(options, ownTierOptions(d.catalog, "Your own GPU meanwhile: ")...)
+			options = append(options, ui.Option{Label: "Stop", Value: "stop"})
+			room := quotaNotes(ctx, clients, d.catalog)
+			u.Linef("")
+			return ask.selectWithDescription("What now?", options, "wait", room)
 		}
 		options := []ui.Option{{Label: "Keep waiting · Spot capacity often comes back within minutes (recommended)", Value: "wait"}}
 		if budget {
@@ -1821,7 +1885,7 @@ func capacityChoice(ctx context.Context, u *ui.UI, env cloudEnv, in io.Reader, o
 		}
 		options = append(options, ui.Option{Label: "Stop · turn it off, nothing is billed", Value: "stop"})
 		u.Linef("")
-		return (&asker{ctx: ctx, p: env.ask(in, out), interactive: true}).selectOne("What now?", options, "wait")
+		return ask.selectOne("What now?", options, "wait")
 	}
 }
 

@@ -110,7 +110,7 @@ func pickGPUModel(ctx context.Context, u *ui.UI, ask *asker, q picker) (gpuPick,
 				return gpuPick{}, err
 			}
 			if g != nil {
-				member, to, err := joinQuestions(ask, q.env, cat, g, q.cfg.Stacks[g.stack].Team, g.stack == q.name, backChoice)
+				member, to, err := joinQuestions(ask, q.env, q.clients, cat, g, q.cfg.Stacks[g.stack].Team, g.stack == q.name, backChoice)
 				if err != nil {
 					return gpuPick{}, err
 				}

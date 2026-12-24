@@ -21,9 +21,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/spf13/cobra"
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/service"
 	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
@@ -387,4 +389,37 @@ func newUserID() (string, error) {
 		return "", fmt.Errorf("make a user id: %w", err)
 	}
 	return "u_" + hex.EncodeToString(b), nil
+}
+
+// moveOffTeam starts a member's own GPU, on another tier and stack, when AWS
+// has none for the team. Their place on the team is released, as `down` does,
+// and the team's GPU is asked for no longer unless a teammate waits for it.
+func moveOffTeam(ctx context.Context, cmd *cobra.Command, load catalogLoader, env cloudEnv, u *ui.UI, clients *awsx.Clients, services service.Manager, account string, d deployment, o upOptions, tier string) error {
+	if err := services.Remove(ctx, d.name); err != nil {
+		return err
+	}
+	others, err := activeTeammates(ctx, clients, d)
+	if err != nil {
+		return err
+	}
+	if len(others) == 0 {
+		if err := turnOff(ctx, env, clients, awsx.GroupName(d.name)); err != nil {
+			return err
+		}
+	}
+	name, err := ownStack(ctx, env, clients, account, d.stack.Region, d.cfg, d.name)
+	if err != nil {
+		return err
+	}
+	base := stackIn(d.cfg, d.path, name, d.stack)
+	u.Linef("")
+	u.Notef("Your own GPU is stack %s · `%s` starts it · `vramless up --tier team --stack %s` goes back to the team", name, nextAfterInit(name), d.name)
+	lostFrontier(u, d.stack, base, name)
+	next := o
+	next.stack, next.base, next.member = name, &base, nil
+	next.tier, next.model = tier, ""
+	if o.onCapacity != "" {
+		next.onCapacity = "wait" // the flag's answer was for the team's GPU
+	}
+	return runUp(ctx, cmd, load, env, next)
 }

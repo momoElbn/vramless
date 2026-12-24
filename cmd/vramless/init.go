@@ -279,7 +279,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	if picked {
 		to := pick.team
 		if chosen, _ := cat.Find(model); noGPU || chosen.Tier != catalog.TierTeam {
-			if to, err = ownStack(ctx, clients, account, stack.Region, cfg, name); err != nil {
+			if to, err = ownStack(ctx, env, clients, account, stack.Region, cfg, name); err != nil {
 				return err
 			}
 			if to != name {
@@ -288,8 +288,14 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		} else if to != "" && to != name {
 			u.Notef("The team is stack %s · `%s` from now on", to, nextAfterInit(to))
 		}
-		if to != "" && to != name {
-			name, stack = to, stackIn(cfg, path, to, stack.Region)
+		if to == "" || to == name {
+			// Not a team's: it may still be another person's.
+			if to, err = askWhose(ctx, ask, env, clients, account, stack.Region, cfg, path, name, pick.member != nil); err != nil {
+				return err
+			}
+		}
+		if to != name {
+			name, stack = to, stackIn(cfg, path, to, stack)
 			dropDefault(cfg, path)
 		}
 		if pick.gpu != nil {
