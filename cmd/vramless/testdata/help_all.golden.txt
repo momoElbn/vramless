@@ -10,6 +10,7 @@ The rest, for scripts and for looking under the hood:
   models      Show the GPU, budget and frontier models a stack can use
   notify-test Show the gateway's two desktop notifications
   opencode    Connect opencode to the gateway
+  scores      Compare the regions: each tier's GPUs, their Spot score and price, and your quota
   serve       Run the OpenAI-compatible gateway in the foreground
   team        Team-tier membership: change the context, leave, see the usage
   version     Print the version

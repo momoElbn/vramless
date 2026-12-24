@@ -160,7 +160,7 @@ func TestFirstUpOnATerminalIsGuided(t *testing.T) {
 	h.env.terminal = func(io.Reader) bool { return true }
 	// No frontier model (4), then the usage questions (3 days, 2 hours) and
 	// the confirmation.
-	out, err := h.run(newUpCmd(h.load, h.env), "4\n3\n2\ny\n", "--no-code")
+	out, err := h.run(newUpCmd(h.load, h.env), "\n4\n3\n2\ny\n", "--no-code")
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}

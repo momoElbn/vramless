@@ -2,7 +2,7 @@
 # Elastic IP, so nothing bills while the instance is off (VRAMLESS.md, D4).
 
 data "aws_availability_zones" "available" {
-  #checkov:skip=CKV_AWS_394:The stack takes whichever zones the account has, up to three.
+  #checkov:skip=CKV_AWS_394:The stack takes whichever zones the account has.
   state = "available"
 
   # No Local or Wavelength Zones.
@@ -14,7 +14,10 @@ data "aws_availability_zones" "available" {
 
 locals {
   vpc_cidr = "10.42.0.0/16"
-  azs      = slice(sort(data.aws_availability_zones.available.names), 0, min(3, length(data.aws_availability_zones.available.names)))
+  # Every zone of the region, up to six (us-east-1): Spot capacity for a GPU is
+  # often in one zone only, and a subnet costs nothing. In name order, so that
+  # a stack made when only the first three were taken keeps its subnets.
+  azs = slice(sort(data.aws_availability_zones.available.names), 0, min(6, length(data.aws_availability_zones.available.names)))
 
   # The zones of the stack's subnets that offer each type of the profile.
   # g7e, for one, is in ca-central-1a only, and g4dn and gr6 are not in 1d.

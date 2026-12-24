@@ -144,6 +144,9 @@ type Cloud struct {
 	// SpotPlacementScores are the placement scores by instance type, as AWS
 	// reports them; zero means the fake has none and reports no score.
 	SpotPlacementScores map[string]int32
+	// RegionScores are those of other Regions than the fake's, by Region and
+	// instance type.
+	RegionScores map[string]map[string]int32
 	// PriceList is what the Price List returns, by service code: JSON
 	// documents as AWS sends them.
 	PriceList map[string][]string
@@ -589,14 +592,20 @@ func (c *Cloud) GetSpotPlacementScores(ctx context.Context, in *ec2.GetSpotPlace
 		return nil, err
 	}
 	var out ec2.GetSpotPlacementScoresOutput
-	for _, t := range in.InstanceTypes {
-		score, ok := c.SpotPlacementScores[t]
-		if !ok {
-			continue
+	for _, region := range in.RegionNames {
+		scores := c.RegionScores[region]
+		if region == c.Region {
+			scores = c.SpotPlacementScores
 		}
-		out.SpotPlacementScores = append(out.SpotPlacementScores, ec2types.SpotPlacementScore{
-			AvailabilityZoneId: aws.String(c.Region + "a"), Region: aws.String(c.Region), Score: aws.Int32(score),
-		})
+		for _, t := range in.InstanceTypes {
+			score, ok := scores[t]
+			if !ok {
+				continue
+			}
+			out.SpotPlacementScores = append(out.SpotPlacementScores, ec2types.SpotPlacementScore{
+				AvailabilityZoneId: aws.String(region + "a"), Region: aws.String(region), Score: aws.Int32(score),
+			})
+		}
 	}
 	return &out, nil
 }

@@ -80,7 +80,7 @@ func TestInitOffersTheTeamThatExists(t *testing.T) {
 	asks(t, on(bob))
 
 	// Team; join; 512K; the username; no frontier model.
-	out, err := bob.init("3\ny\n2\n\n4\n")
+	out, err := bob.init("\n3\ny\n2\n\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -111,7 +111,7 @@ func TestInitGoesBackFromTheTeam(t *testing.T) {
 	asks(t, on(bob))
 	// Team; not joining; Team; join; back; Budget, its first model; no
 	// frontier model.
-	out, err := bob.init("3\nn\n3\ny\n3\n1\n1\n4\n")
+	out, err := bob.init("\n3\nn\n3\ny\n3\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -134,7 +134,7 @@ func TestOnly512KIsOfferedWhenNothingElseFits(t *testing.T) {
 	alice, bob := aliceAndBob(t)
 	fill(t, alice, 1)
 	asks(t, on(bob))
-	out, err := bob.init("3\ny\n1\n\n4\n")
+	out, err := bob.init("\n3\ny\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -152,7 +152,7 @@ func TestAFullTeamOffersTheOtherTiers(t *testing.T) {
 	fill(t, alice, 0)
 	asks(t, on(bob))
 	// Team; full: Premium; its first model and context; no frontier model.
-	out, err := bob.init("3\n2\n1\n1\n4\n")
+	out, err := bob.init("\n3\n2\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -322,7 +322,7 @@ func TestTheOfferSaysWhenTheQuotaIsFull(t *testing.T) {
 	bob.cloud.Update(func() {
 		bob.cloud.VCPUs["g6.4xlarge"], bob.cloud.VCPUs["gr6.4xlarge"] = 16, 16
 	})
-	out, err := bob.init("3\n1\n1\n4\n")
+	out, err := bob.init("\n3\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -342,7 +342,7 @@ func TestAStackOfSomeoneElse(t *testing.T) {
 	bob.env.login, bob.ip = "Bob Smith", bobIP
 	asks(t, on(bob))
 	// Budget, its context; dev isn't his; no frontier model.
-	out, err := bob.init("1\n1\n2\n4\n")
+	out, err := bob.init("\n1\n1\n2\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -364,7 +364,7 @@ func TestAStackOfSomeoneElse(t *testing.T) {
 	wantRules(t, alice, testIP)
 
 	// It is his, from another computer: the same stack, as before.
-	out, err = bob.init("1\n1\n1\n4\n")
+	out, err = bob.init("\n1\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

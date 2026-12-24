@@ -1,0 +1,242 @@
+{
+  "tiers": [
+    {
+      "tier": "budget",
+      "vcpus": 16,
+      "gpus": [
+        {
+          "instance_type": "g6.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 3,
+              "zone": "ca-central-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "us-east-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        },
+        {
+          "instance_type": "gr6.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tier": "premium",
+      "vcpus": 8,
+      "gpus": [
+        {
+          "instance_type": "g7.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 7,
+              "zone": "ca-central-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 8,
+              "zone": "us-east-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        },
+        {
+          "instance_type": "g7.2xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tier": "team",
+      "vcpus": 8,
+      "gpus": [
+        {
+          "instance_type": "g7e.2xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 1,
+              "zone": "ca-central-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "us-east-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 4,
+              "zone": "us-west-2a",
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        },
+        {
+          "instance_type": "g7e.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 2,
+              "zone": "us-east-1a",
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quotas": [
+    {
+      "region": "ca-central-1",
+      "place": "Canada (Montreal)",
+      "spot_quota_vcpus": 32,
+      "enough_for": [
+        "budget",
+        "premium",
+        "team"
+      ],
+      "quota_url": "https://ca-central-1.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=ca-central-1"
+    },
+    {
+      "region": "us-east-1",
+      "place": "US (Virginia)",
+      "spot_quota_vcpus": 0,
+      "requested_vcpus": 16,
+      "enough_for": [],
+      "quota_url": "https://us-east-1.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-east-1"
+    },
+    {
+      "region": "us-east-2",
+      "place": "US (Ohio)",
+      "spot_quota_vcpus": 8,
+      "enough_for": [
+        "premium",
+        "team"
+      ],
+      "quota_url": "https://us-east-2.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-east-2"
+    },
+    {
+      "region": "us-west-2",
+      "place": "US (Oregon)",
+      "spot_quota_vcpus": 0,
+      "enough_for": [],
+      "quota_url": "https://us-west-2.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-west-2"
+    }
+  ]
+}

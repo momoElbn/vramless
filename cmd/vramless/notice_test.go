@@ -49,7 +49,7 @@ func noticeHarness(t *testing.T, terminal bool) *harness {
 func TestInitNotice(t *testing.T) {
 	// Team, Mistral, yes, the context, the username; no frontier model.
 	h := noticeHarness(t, true)
-	out, err := h.init("1\n2\ny\n1\n\n4\n")
+	out, err := h.init("\n1\n2\ny\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -58,7 +58,7 @@ func TestInitNotice(t *testing.T) {
 
 	// Enter is no: back to the tier question, then Qwen4, which has no notice.
 	h = noticeHarness(t, true)
-	out, err = h.init("1\n2\n\n1\n1\n1\n\n4\n")
+	out, err = h.init("\n1\n2\n\n1\n1\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -69,7 +69,7 @@ func TestInitNotice(t *testing.T) {
 
 	// Named by --model, and refused: the questions start from the first.
 	h = noticeHarness(t, true)
-	out, err = h.init("n\n1\n1\n1\n\n4\n", "--model", noticeModel)
+	out, err = h.init("\nn\n1\n1\n1\n\n4\n", "--model", noticeModel)
 	if err != nil {
 		t.Fatalf("init --model: %v\n%s", err, out)
 	}
@@ -95,7 +95,7 @@ func TestUpNotice(t *testing.T) {
 	// The first up of a stack, refused: from the first question. The input
 	// then ends, which cancels the setup before anything is made.
 	h := noticeHarness(t, true)
-	out, err := h.run(newUpCmd(h.load, h.env), "n\n", "--model", noticeModel)
+	out, err := h.run(newUpCmd(h.load, h.env), "n\n\n", "--model", noticeModel)
 	if err == nil || strings.Contains(out, "Creating the AWS setup") {
 		t.Fatalf("up went on without answers: %v\n%s", err, out)
 	}

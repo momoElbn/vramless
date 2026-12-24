@@ -1,0 +1,31 @@
+Reading the scores from AWS...
+Will AWS have a Spot GPU for you? From 1 (unlikely) to 10 (very likely), and the price an hour now
+
+Budget:
+  GPU          ca-central-1  us-east-1  us-east-2  us-west-2
+  g6.4xlarge   3             9          -          -
+  gr6.4xlarge  -             -          -          -
+
+Premium:
+  GPU         ca-central-1  us-east-1  us-east-2  us-west-2
+  g7.4xlarge  7             8          -          -
+  g7.2xlarge  -             -          -          -
+
+Team:
+  GPU          ca-central-1  us-east-1  us-east-2  us-west-2
+  g7e.2xlarge  1             9          -          4
+  g7e.4xlarge  -             2          -          -
+
+Your Spot quota for these GPUs:
+  REGION        WHERE              QUOTA              ENOUGH FOR
+  ca-central-1  Canada (Montreal)  32 vCPUs           budget, premium, team
+  us-east-1     US (Virginia)      0 vCPUs, 16 asked  no tier yet
+  us-east-2     US (Ohio)          8 vCPUs            premium, team
+  us-west-2     US (Oregon)        0 vCPUs            no tier yet
+  
+  To ask AWS for more:
+    https://us-east-2.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-east-2
+    https://us-west-2.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-west-2
+
+Scores change during the day. Choose a region: `vramless init --region <region>`
+In ca-central-1 your GPU and what you send it stay in Canada. Frontier models may run elsewhere: `--fallback off` turns them off.

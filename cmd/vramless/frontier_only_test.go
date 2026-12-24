@@ -134,7 +134,7 @@ func TestInitTierQuestionOffersNoGPU(t *testing.T) {
 	h.load = gpuCatalog(t)
 	// The tier (2: frontier only, after the Team tier), where it runs
 	// (1: Bedrock), which model (1: Ergo), then the billed Bedrock call.
-	out, err := h.init("2\n1\n1\ny\n")
+	out, err := h.init("\n2\n1\n1\ny\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}

@@ -25,31 +25,43 @@ func SpotPlacement(ctx context.Context, c EC2, region string, types []string) (P
 	if len(types) == 0 {
 		return PlacementScore{}, false, nil
 	}
+	scores, err := SpotPlacements(ctx, c, []string{region}, types)
+	if err != nil {
+		return PlacementScore{}, false, err
+	}
+	return scores[region], true, nil
+}
+
+// SpotPlacements returns, by Region, the best Availability Zone score for
+// launching one instance of any of types. A Region AWS gives no score for is
+// left out. All the Regions go in one call: AWS limits how many different
+// questions an account asks in a day.
+func SpotPlacements(ctx context.Context, c EC2, regions, types []string) (map[string]PlacementScore, error) {
 	in := &ec2.GetSpotPlacementScoresInput{
 		InstanceTypes:          types,
 		TargetCapacity:         aws.Int32(1),
 		TargetCapacityUnitType: types2UnitType,
-		RegionNames:            []string{region},
+		RegionNames:            regions,
 		SingleAvailabilityZone: aws.Bool(true),
 		MaxResults:             aws.Int32(20),
 	}
-	var best PlacementScore
+	best := map[string]PlacementScore{}
 	for {
 		out, err := c.GetSpotPlacementScores(ctx, in)
 		if err != nil {
-			return PlacementScore{}, false, fmt.Errorf("read the Spot placement score of %s: %w", types, err)
+			return nil, fmt.Errorf("read the Spot placement score of %s: %w", types, err)
 		}
 		for _, s := range out.SpotPlacementScores {
-			if n := int(aws.ToInt32(s.Score)); n > best.Best {
-				best = PlacementScore{Best: n, AZ: aws.ToString(s.AvailabilityZoneId)}
+			region := aws.ToString(s.Region)
+			if n := int(aws.ToInt32(s.Score)); n > best[region].Best {
+				best[region] = PlacementScore{Best: n, AZ: aws.ToString(s.AvailabilityZoneId)}
 			}
 		}
 		if out.NextToken == nil {
-			break
+			return best, nil
 		}
 		in.NextToken = out.NextToken
 	}
-	return best, true, nil
 }
 
 const types2UnitType = types.TargetCapacityUnitTypeUnits

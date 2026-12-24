@@ -74,3 +74,20 @@ func SmallestVCPUs(ctx context.Context, c EC2, types []string) (int32, error) {
 	}
 	return need, nil
 }
+
+// GPUSpotQuota is the account's quota for G and VT Spot instances in the
+// clients' Region, in vCPUs, and how many it asked AWS for in a request that is
+// still open (0 without one).
+func GPUSpotQuota(ctx context.Context, c *Clients) (vcpus, asked int32, err error) {
+	v, err := quotaValue(ctx, c.Quotas, gpuSpotQuota)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read the Spot quota: %w", err)
+	}
+	if open, ok := openRequest(ctx, c.Quotas, gpuSpotQuota); ok {
+		asked = int32(aws.ToFloat64(open.DesiredValue))
+	}
+	return int32(v), asked, nil
+}
+
+// GPUSpotQuotaURL is the console page to raise it on.
+func GPUSpotQuotaURL(region string) string { return quotaURL(region, gpuSpotQuota) }
