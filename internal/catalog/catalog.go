@@ -167,6 +167,9 @@ type Model struct {
 	// Quant says what the weights are quantized to, as people write it
 	// ("FP8", "4-bit IQ4_XS"): shown on `up`'s model card, nothing reads it.
 	Quant string `yaml:"quant,omitempty"`
+	// Notice is what a person must know before choosing the model, such as a
+	// license with conditions: init and up show it and ask whether to go on.
+	Notice string `yaml:"notice,omitempty"`
 	// InstanceTypes are the EC2 types this variant runs on. They are the
 	// variant's own: two variants of one family differ by the types and the
 	// context they were measured on.
@@ -497,6 +500,12 @@ func (c *Catalog) HasProfile(g Geo) []string {
 		}
 	}
 	return names
+}
+
+// OutOfBoxIn reports whether a model that works on a new account has a
+// profile for g, or a Region in it to call the model in.
+func (c *Catalog) OutOfBoxIn(g Geo) bool {
+	return slices.ContainsFunc(c.HasProfile(g), func(name string) bool { return c.Fallbacks[name].OutOfBox() })
 }
 
 // GPUProfile is the hardware a model runs on: its instance types, root volume and Spot strategy.

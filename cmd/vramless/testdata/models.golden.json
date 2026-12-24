@@ -52,11 +52,11 @@
     },
     {
       "id": "muse-glimmer-1.5-premium-1m",
-      "enabled": false,
+      "enabled": true,
       "instance_types": [
         "g7.4xlarge"
       ],
-      "context": 0,
+      "context": 1048576,
       "spot_low": null,
       "spot_high": null
     }
@@ -105,6 +105,50 @@
       "quota_zero": null,
       "quota_code": "",
       "no_route": "no ca profile"
+    },
+    {
+      "name": "haiku",
+      "title": "Claude Haiku 5.5",
+      "default": false,
+      "open_weights": false,
+      "out_of_box": false,
+      "capability": null,
+      "score": null,
+      "coding": null,
+      "cost_level": "low",
+      "profile": "ca.anthropic.claude-haiku-5-5",
+      "price_in_per_1m": 0.11,
+      "price_out_per_1m": 0.55,
+      "price_date": "2026-12-24",
+      "regions": [
+        "ca-central-1",
+        "ca-west-1"
+      ],
+      "any_region": false,
+      "quota_zero": true,
+      "quota_code": "L-47520EB7"
+    },
+    {
+      "name": "sonnet",
+      "title": "Claude Sonnet 5.5",
+      "default": false,
+      "open_weights": false,
+      "out_of_box": false,
+      "capability": null,
+      "score": null,
+      "coding": null,
+      "cost_level": "high",
+      "profile": "ca.anthropic.claude-sonnet-5-5",
+      "price_in_per_1m": 2.2,
+      "price_out_per_1m": 11,
+      "price_date": "2026-12-24",
+      "regions": [
+        "ca-central-1",
+        "ca-west-1"
+      ],
+      "any_region": false,
+      "quota_zero": true,
+      "quota_code": "L-94A31E46"
     },
     {
       "name": "deepseek-v3.2",
@@ -180,6 +224,26 @@
       "price_in_per_1m": 0,
       "price_out_per_1m": 0,
       "price_date": "2026-12-15",
+      "regions": null,
+      "any_region": false,
+      "quota_zero": null,
+      "quota_code": "",
+      "no_route": "no ca profile"
+    },
+    {
+      "name": "minimax-m2.5",
+      "title": "MiniMax M2.5",
+      "default": false,
+      "open_weights": true,
+      "out_of_box": true,
+      "capability": null,
+      "score": null,
+      "coding": null,
+      "cost_level": "",
+      "profile": "",
+      "price_in_per_1m": 0,
+      "price_out_per_1m": 0,
+      "price_date": "2026-12-24",
       "regions": null,
       "any_region": false,
       "quota_zero": null,

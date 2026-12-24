@@ -282,6 +282,9 @@ func (f Fallback) validate(name string) []error {
 	if f.Backup < 0 {
 		add("backup %d: a rank, 1 first", f.Backup)
 	}
+	if f.OutOfBoxChecked == "" && f.OnBedrock() && f.Backup > 0 {
+		add("a backup must work on a new account: set out_of_box_checked, or leave backup out")
+	}
 	if f.OutOfBoxChecked != "" {
 		if _, err := time.Parse(time.DateOnly, f.OutOfBoxChecked); err != nil {
 			add("out_of_box_checked %q: the day a new account called it, as YYYY-MM-DD", f.OutOfBoxChecked)

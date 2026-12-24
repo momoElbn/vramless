@@ -225,6 +225,17 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 
 	// The model, or no GPU at all.
 	model := o.model
+	if named, ok := modelByID(cat, model); ok && named.Notice != "" {
+		if !ask.interactive {
+			u.Notef("%s", noticeText(named))
+		}
+		if ok, err = confirmNotice(ask, named); err != nil {
+			return err
+		}
+		if !ok {
+			model = "" // not that model: ask from the first question
+		}
+	}
 	noGPU := o.gpu == string(config.GPUOff)
 	if model == "" && !noGPU {
 		def := stack.Model

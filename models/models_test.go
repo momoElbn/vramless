@@ -50,13 +50,14 @@ func TestCatalogContents(t *testing.T) {
 	if err != nil || r.ProfileID != "us.moonshotai.kimi-k3.1" || r.Region != "" || !r.Prices.Known() {
 		t.Errorf("kimi-k3.1 from ca-central-1: %+v, %v; want its US profile, priced", r, err)
 	}
-	// None has a Canada profile: routing country leaves no frontier model.
-	if got := c.HasProfile(catalog.GeoCanada); len(got) != 0 {
-		t.Errorf("models with a Canada profile: %v, want none", got)
+	// Only the Claude models have a Canada profile, and they need a request to
+	// AWS (D33): routing country leaves no model that works on a new account.
+	if got := c.HasProfile(catalog.GeoCanada); !slices.Equal(got, []string{"haiku", "sonnet"}) || c.OutOfBoxIn(catalog.GeoCanada) {
+		t.Errorf("models with a Canada profile: %v (one works on a new account: %t), want haiku and sonnet, which don't", got, c.OutOfBoxIn(catalog.GeoCanada))
 	}
-	// Only models a new account calls out of the box (D23), each with its
-	// model card's context and at least one priced profile.
-	want := []string{"deepseek-v3.2", "ergo", "glm-5", "kimi-k2.5", "kimi-k3.1"}
+	// Each has its model card's context and at least one priced profile, and
+	// all but the Claude models work on a new account (D23, D33).
+	want := []string{"deepseek-v3.2", "ergo", "glm-5", "haiku", "kimi-k2.5", "kimi-k3.1", "minimax-m2.5", "sonnet"}
 	if got := slices.Sorted(maps.Keys(c.Fallbacks)); !slices.Equal(got, want) {
 		t.Errorf("fallbacks = %v, want %v", got, want)
 	}
@@ -65,13 +66,13 @@ func TestCatalogContents(t *testing.T) {
 		for _, p := range f.Prices {
 			priced = priced || p.Known()
 		}
-		if f.Context == 0 || !priced || !f.OutOfBox() {
-			t.Errorf("fallback %s: context %d, prices %v, out of box %q: want the card's context, a price and the day it was checked", name, f.Context, f.Prices, f.OutOfBoxChecked)
+		if f.Context == 0 || !priced || f.OutOfBox() == (name == "haiku" || name == "sonnet") {
+			t.Errorf("fallback %s: context %d, prices %v, out of box %q: want the card's context, a price and, but for the Claude models, the day it was checked", name, f.Context, f.Prices, f.OutOfBoxChecked)
 		}
 	}
 	// The backups, strongest first: each on demand in us-east-1 under
 	// routing auto, and not reached under routing country.
-	if got, want := c.Backups(), []string{"kimi-k2.5", "glm-5", "deepseek-v3.2"}; !slices.Equal(got, want) {
+	if got, want := c.Backups(), []string{"kimi-k2.5", "glm-5", "deepseek-v3.2", "minimax-m2.5"}; !slices.Equal(got, want) {
 		t.Errorf("backups = %v, want %v", got, want)
 	}
 	for _, name := range c.Backups() {
@@ -123,11 +124,11 @@ func TestTiers(t *testing.T) {
 	}
 }
 
-// TestPhase12BModelsWait pins the models of Phase 12B: their weights and
-// hardware are chosen, but none can be deployed, or claims a context, before
-// its live check. Each comes after its tier's Qwen4 model, which stays the
+// TestPhase12BModels pins the models of Phase 12B: their weights and hardware
+// are chosen, but none can be deployed, or claims a context, before its live
+// check. Muse Glimmer 1.5 on Premium passed (2026-12-24). Each comes after its tier's Qwen4 model, which stays the
 // tier's default.
-func TestPhase12BModelsWait(t *testing.T) {
+func TestPhase12BModels(t *testing.T) {
 	c, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -136,10 +137,11 @@ func TestPhase12BModelsWait(t *testing.T) {
 		tier    catalog.Tier
 		types   []string
 		context string
+		checked bool
 	}{
-		"muse-glimmer-1.5-budget-512k": {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288"},
-		"muse-glimmer-1.5-premium-1m":  {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576"},
-		"mistral-5-nano-team-1m":       {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576"},
+		"muse-glimmer-1.5-budget-512k": {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288", false},
+		"muse-glimmer-1.5-premium-1m":  {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
+		"mistral-5-nano-team-1m":       {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
 	}
 	first := map[catalog.Tier]string{}
 	for _, m := range c.Models {
@@ -159,8 +161,8 @@ func TestPhase12BModelsWait(t *testing.T) {
 		if m.HFRepo == "" || m.Revision == "" {
 			t.Errorf("%s: its weights are not pinned", id)
 		}
-		if m.Enabled() || m.Context != 0 || m.MaxOutput != 0 {
-			t.Errorf("%s: enabled %t, context %d, max_output %d; want none before its live check", id, m.Enabled(), m.Context, m.MaxOutput)
+		if m.Enabled() != w.checked || (m.Context != 0) != w.checked || (m.MaxOutput != 0) != w.checked {
+			t.Errorf("%s: enabled %t, context %d, max_output %d; want them set only after its live check (%t)", id, m.Enabled(), m.Context, m.MaxOutput, w.checked)
 		}
 		if i := slices.Index(m.Args, m.ContextArg()); i < 0 || i+1 >= len(m.Args) || m.Args[i+1] != w.context {
 			t.Errorf("%s: want %s %s, got %q", id, m.ContextArg(), w.context, m.Args)

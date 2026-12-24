@@ -230,9 +230,16 @@ func TestModelsJSONAndRouting(t *testing.T) {
 	if err := json.Unmarshal([]byte(h.models(madeUpScores, "--json")), &v); err != nil {
 		t.Fatal(err)
 	}
-	// routing: country from ca-central-1 reaches none: no model has a Canada
-	// profile, and each is red.
+	// routing: country from ca-central-1 reaches only the Claude models, by
+	// their Canada profile, and each model is red: those two need a request
+	// to AWS (D33).
 	for _, r := range v.Frontier {
+		if r.Name == "haiku" || r.Name == "sonnet" {
+			if !strings.HasPrefix(r.Profile, "ca.anthropic.") || r.NoRouteWhy != "" || r.ready() {
+				t.Errorf("%s: profile %q, %q, ready %v with routing country", r.Name, r.Profile, r.NoRouteWhy, r.ready())
+			}
+			continue
+		}
 		if r.Profile != "" || r.OnDemand != "" || r.NoRouteWhy == "" || r.ready() {
 			t.Errorf("%s: profile %q, on demand %q, ready %v with routing country", r.Name, r.Profile, r.OnDemand, r.ready())
 		}

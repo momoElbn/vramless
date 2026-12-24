@@ -417,6 +417,61 @@ func findFallback(cat *catalog.Catalog, cfg *config.Config, stack config.Stack) 
 	return fb, route, backups, "Bedrock", nil
 }
 
+// noticeAnswer is what follows from the notice of a model named by --model.
+type noticeAnswer int
+
+const (
+	noticeAccepted noticeAnswer = iota // or there is no notice to show
+	noticeRefused                      // the stack exists: it stays as it is
+	noticeRestart                      // the stack's first up: ask what to serve
+)
+
+// askNotice shows the notice of the model --model switches the stack to, and
+// asks whether to go on. With no one to ask (--yes, --dry-run, no terminal)
+// it prints the notice and goes on. The guided setup asks for itself.
+func askNotice(ctx context.Context, u *ui.UI, load catalogLoader, env cloudEnv, in io.Reader, out io.Writer, o upOptions) (noticeAnswer, error) {
+	if o.model == "" {
+		return noticeAccepted, nil
+	}
+	cat, err := load()
+	if err != nil {
+		return noticeAccepted, err
+	}
+	m, ok := cat.Find(o.model)
+	if !ok || !m.Enabled() || m.Notice == "" {
+		return noticeAccepted, nil // prepare refuses a model that can't be deployed
+	}
+	path, err := config.DefaultPath()
+	if err != nil {
+		return noticeAccepted, err
+	}
+	name := env.stackName(o.stack)
+	known := config.Configured(path, name)
+	if known {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return noticeAccepted, err
+		}
+		if cfg.Stacks[name].Model == m.ID {
+			return noticeAccepted, nil // answered when it was chosen
+		}
+	}
+	ask := &asker{ctx: ctx, p: env.ask(in, out), interactive: env.terminal(in) && !o.yes && !o.dryRun}
+	if !ask.interactive {
+		u.Notef("%s", noticeText(m))
+	}
+	yes, err := confirmNotice(ask, m)
+	switch {
+	case err != nil:
+		return noticeAccepted, err
+	case yes:
+		return noticeAccepted, nil
+	case known:
+		return noticeRefused, nil
+	}
+	return noticeRestart, nil
+}
+
 // needsSetup reports whether this up is the first of its stack and no flag
 // says what to serve: the person has not chosen anything yet.
 func needsSetup(env cloudEnv, o upOptions) bool {
@@ -613,6 +668,21 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			return err
 		}
 		guided = true
+		u.Linef("")
+	}
+	switch answer, err := askNotice(ctx, u, load, env, in, out, o); {
+	case err != nil:
+		return err
+	case answer == noticeRefused:
+		u.Notef("Nothing was changed: the stack keeps its model.")
+		return nil
+	case answer == noticeRestart:
+		// The first up of the stack: from the first question, as if no model
+		// had been named.
+		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fallback: o.fallback, hybrid: o.hybrid, fromUp: true}); err != nil {
+			return err
+		}
+		o.model, o.gpu, guided = "", "", true
 		u.Linef("")
 	}
 	d, err := prepare(load, env, o, u.Details())

@@ -37,7 +37,9 @@ const epochBenchmark = "MirrorCode"
 // gpt-6.3-astra) is another model.
 var epochModels = map[string]string{
 	"kimi-k3.1": "kimi-k3.1-pro-together", // Kimi K3.1 Pro, as Together serves it
-	// Epoch hasn't run Ergo, Kimi K2.5, GLM 5 or DeepSeek V3.2 on MirrorCode
+	"haiku":     "claude-haiku-5-5",
+	"sonnet":    "claude-sonnet-5-5",
+	// Epoch hasn't run MiniMax M2.5 (2026-12-24), nor Ergo, Kimi K2.5, GLM 5 or DeepSeek V3.2 on MirrorCode
 	// (2026-12-17).
 }
 
@@ -53,6 +55,9 @@ var eciModels = map[string]string{
 	"kimi-k2.5":     "Kimi K2.5",
 	"glm-5":         "GLM-5",
 	"deepseek-v3.2": "DeepSeek-V3.2",
+	"minimax-m2.5":  "MiniMax-M2.5",
+	"haiku":         "Claude Haiku 5.5",
+	"sonnet":        "Claude Sonnet 5.5",
 }
 
 // openEpoch downloads Epoch's zip.

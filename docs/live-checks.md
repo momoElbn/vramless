@@ -325,3 +325,25 @@ Findings:
 - **The Premium tier's live checks (D29), 2026-12-20:** the g7.2xlarge on a throwaway `g7x2` stack beside the running dev stack, `VRAMLESS_INSTANCE_TYPE=g7.2xlarge`, `VRAMLESS_CONTEXT=524288`: model ready 6m6s after launch, 524,288 served, prefill 6,977.2 and decode 245.7 tokens/s (`bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json`); the stack was removed with `down --remove` and the dev stack untouched. The g7.4xlarge's 1M result is in the check above.
 - **The image flavor does not pin the engine**: the container downloads engine 0.1.84 from Strata's feed at boot. Pinning the image pins the base layer, not the engine that runs.
 - The dev stack's instance was replaced during the session by its own idle timer (20:37 UTC) and a normal wake (20:52) — not by the tests, which only touched the throwaway stacks' groups.
+
+## Phase 12B: Muse Glimmer 1.5 on the Premium tier (2026-12-24)
+
+- Result: **pass**. The model is enabled in the Premium tier at 1,048,576 tokens (D32).
+- Run by: Claude Code, at momoElbn's request, on a throwaway stack (`glimmer`), Spot, ca-central-1a, removed afterwards with `down --remove` (never `--purge`).
+- Files: [premium-glimmer-g7-4xlarge-2026-12-24.json](../bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json), [context-muse-glimmer-1.5-premium-1m-2026-12-24.json](../bench/results/context-muse-glimmer-1.5-premium-1m-2026-12-24.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Ready on a g7.4xlarge | pass | ready 555 s after launch, on a first boot |
+| Context | pass | vLLM's `/v1/models` says 1,048,576 |
+| Three opencode tasks (an edit across files, tests, a refactor) | pass | 39 tool calls, none failed; `go vet` and `go test` pass after each |
+| Speed | measured | 4885.0 to 4994.4 tokens/s reading an 18k-token prompt, 94.1 to 103.2 writing prose and 229.0 to 261.3 writing code |
+| Password found in 91,471 tokens | pass | first token after 25.175 s |
+| Password found in 247,793 tokens | pass | first token after 107.625 s |
+| Password found in 496,297 tokens | pass | first token after 340.627 s |
+| Password found in 946,714 tokens | pass | first token after 1078.3 s |
+| Nothing left running | pass | no instance, volume, VPC or security group of `glimmer` remains; `make cloud-leaks` still lists the `dev` and `team-check` stacks, and stale tag entries of `glimmer` |
+
+Findings:
+- The gateway's user service didn't start on this test rig: launchd doesn't pass on the `HOME` the rig had changed, so the service read the real config, which has no `glimmer` stack. `vramless serve` was run by hand instead. A normal setup isn't affected.
+- Reading slows as the prompt grows, so a prompt near 1M tokens takes minutes before its first token.

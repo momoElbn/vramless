@@ -67,8 +67,8 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	or := newFakeOpenRouter(t)
 	h.env.frontier.openRouter = openrouter.Client{Site: or.srv.URL}
 	// Fallback and hybrid, OpenRouter, the pasted code, the fallback (the
-	// default), the hybrid (2: the second model), the idle timeout.
-	out, err := h.init("2\n2\nthe-code\n\n2\n15m\n")
+	// default), the hybrid (3: Kimi K3.1), the idle timeout.
+	out, err := h.init("2\n2\nthe-code\n\n3\n15m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}

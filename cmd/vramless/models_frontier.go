@@ -115,14 +115,20 @@ func (r frontierRow) typical(b costBasis) float64 {
 }
 
 // setCostLevels gives each priced row a level by its typical price as a
-// multiple of the cheapest row's: under mediumFrom low, under highFrom
+// multiple of the cheapest row's that works on a new account (on Bedrock, a
+// model that needs a request to AWS doesn't move the others' levels): under mediumFrom low, under highFrom
 // medium, else high. Models at close prices share a level, however many
 // there are, and a row without a price gets none.
 func setCostLevels(rows []frontierRow, b costBasis) {
 	cheapest := 0.0
-	for _, r := range rows {
-		if t := r.typical(b); t > 0 && (cheapest == 0 || t < cheapest) {
-			cheapest = t
+	for _, all := range []bool{false, true} { // every row counts when none works as it is
+		for _, r := range rows {
+			if t := r.typical(b); t > 0 && (all || r.OutOfBox || r.OpenRouter != "") && (cheapest == 0 || t < cheapest) {
+				cheapest = t
+			}
+		}
+		if cheapest > 0 {
+			break
 		}
 	}
 	for i := range rows {

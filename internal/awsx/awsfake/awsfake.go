@@ -193,7 +193,7 @@ func New(region string) *Cloud {
 		// models: Kimi K3.1 (US and global), Ergo (US, from us-east-1, and
 		// global), then the backups on demand in us-east-1. Any other is 0.
 		Quotas: map[string]float64{"L-34B43A08": 32, "L-3819A6DF": 32, "L-B37A8021": 1e6, "L-8D6762F0": 1e6,
-			"L-6DEC8A2E": 1e7, "L-A0973153": 1e7, "L-B8D04761": 1e8, "L-99316427": 1e8, "L-C43703DE": 1e8},
+			"L-6DEC8A2E": 1e7, "L-A0973153": 1e7, "L-B8D04761": 1e8, "L-99316427": 1e8, "L-C43703DE": 1e8, "L-359D5670": 1e8},
 		// Ergo's us profile exists only from us-east-1, and routes there.
 		ProfileRegions: map[string][]string{"us.amazon.ergo-1.0": {"us-east-1", "us-east-2", "us-west-1", "us-west-2"}},
 		Retention:      "inherit",

@@ -107,7 +107,7 @@ vramless status [--stack dev]
   - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
     - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
     - the Artificial Analysis Intelligence Index as a number, marked general;
-    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: a model's typical-request price as a multiple of the cheapest model in the box: under 2× low, under 5× medium, 5× and more high, so models at close prices share a level (D23; the first rule, the distinct prices spread evenly over the three levels, put Ergo on high next to Kimi K3.1 at four times its price). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or dollar threshold is written in the code, and a model without a price gets no level;
+    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: a model's typical-request price as a multiple of the cheapest model in the box (on Bedrock, the cheapest that works on a new account, D33): under 2× low, under 5× medium, 5× and more high, so models at close prices share a level (D23; the first rule, the distinct prices spread evenly over the three levels, put Ergo on high next to Kimi K3.1 at four times its price). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or dollar threshold is written in the code, and a model without a price gets no level;
     - for Bedrock, the regions and the quota as above; for OpenRouter, how many zero-retention providers serve it.
   - **Frontier, from D23 (2026-12-17):** `vramless models` starts with the headline. Each Bedrock row starts with a green circle when a new account calls the model as it is (the catalog's `out_of_box_checked`), the account's quota for it isn't 0 and the routing reaches it, else a red one with the reason (`ok` and `no` without UTF-8). The default is marked `(name, default)`. Under the table the box has only a legend, one line per circle colour, and one line of sources with their dates (Epoch AI with its licence, Artificial Analysis when its column shows, the prices); `--help` explains the bar and the cost levels. The bar becomes Epoch AI's Capabilities Index (ECI) from the newest `frontier-capability-<date>.json`, a general score fitted across Epoch's benchmarks, marked as not coding alone, drawn from 130 to the best model shown (the frontier models all score well above 130, and a bar from 0 would hide their differences); the number after it. MirrorCode stays as a number (CODING), "-" where Epoch hasn't run the model. The Artificial Analysis column shows only when it scores a model shown. `--sort score` orders by the index.
 
@@ -277,7 +277,7 @@ models:
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
-fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of the box (D23), as the Frontier box shows them
+fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of the box (D23), and those marked red that need a request to AWS (D33)
   ergo:          { bedrock_model_id: amazon.ergo-1.0, open_weights: true, default: true, out_of_box_checked: 2026-12-17,
                    profiles: { us: us.amazon.ergo-1.0, global: global.amazon.ergo-1.0 }, call_in: { us: us-east-1 } }   # D23
   kimi-k3.1:     { bedrock_model_id: moonshotai.kimi-k3.1, open_weights: true, out_of_box_checked: 2026-12-17,
@@ -285,6 +285,9 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
   kimi-k2.5:     { bedrock_model_id: moonshotai.kimi-k2.5, open_weights: true, backup: 1, call_in: { us: us-east-1 }, ... }      # D22
   glm-5:         { bedrock_model_id: zai.glm-5, open_weights: true, backup: 2, call_in: { us: us-east-1 }, ... }                 # D22
   deepseek-v3.2: { bedrock_model_id: deepseek.v3.2, open_weights: true, backup: 3, call_in: { us: us-east-1 }, ... }             # D23
+  minimax-m2.5:  { bedrock_model_id: minimax.minimax-m2.5, open_weights: true, backup: 4, call_in: { us: us-east-1 }, ... }       # D33
+  haiku:         { bedrock_model_id: anthropic.claude-haiku-5-5, profiles: { ca: ..., us: ..., global: ... }, ... }    # D33: no out_of_box_checked
+  sonnet:        { bedrock_model_id: anthropic.claude-sonnet-5-5, profiles: { ca: ..., us: ..., global: ... }, ... }   # D33: no out_of_box_checked
 # Every entry also has: name (as shown, "Kimi K3.1"); endpoint: converse; context and max_output from its model card
 # (max_output left out when the card states none); retention: zero (the card says Bedrock keeps nothing) or required
 # (the model fails under data retention mode none); no_images: true when its Bedrock card lists no image input (Ergo,
@@ -308,7 +311,8 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 # Its geo quota is then the one in that Region, and routing treats it like that country's profile. backup: <rank>
 # marks the models a new Bedrock stack gets as backups, 1 first (config contract); no two share a rank.
 # out_of_box_checked: <YYYY-MM-DD> is the day a new account called the model without a quota request, a form or a
-# sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0.
+# sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0. The
+# default and the backups must have it (D33).
 
 # There is no gpu_profiles section any more (Phase 12A, D30): each model
 # carries its own instance_types, root_gb and spot_allocation, so a tier's
@@ -319,6 +323,7 @@ Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
 - Every model has a `tier` (budget, premium or team; `trial` is the local-development CPU model, not a tier the CLI offers), a `family`, a `variant`, at least one `instance_types` entry (each an EC2 instance type), and a positive `root_gb`. `legacy_ids` are model ids the variant answers as.
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
+- A model's optional `notice` is what a person must know before choosing it, such as a license with conditions: `init` and `up` show it and ask whether to go on (Phase 12B).
 - A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
@@ -1352,21 +1357,23 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
 - **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation.
 - **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in VRAMLESS.md (D32). From then on the picker asks the family question in that tier.
-- **Mistral's license:** before `mistral-5-nano-team-1m` is enabled, `init` and `up` say, when it is chosen, that a company with more than $1B of yearly revenue, or one that sells access to models, needs an agreement with Mistral. Muse Glimmer 1.5 is Apache 2.0 and needs no notice.
+- **Frontier models (added 2026-12-24, D33):** the catalog adds MiniMax M2.5, the fourth backup, and Claude Haiku 5.5 and Claude Sonnet 5.5, which need a request to AWS: red in `vramless models`, marked in `init`'s question, never the default or a backup. They have a Canada profile, so `routing: country` from Canada works with `--fallback haiku` or `sonnet` once AWS raises the quota; with no model named, frontier models still go off.
+- **Mistral's license:** a model may carry a `notice` (Contracts: Model catalog). `mistral-5-nano-team-1m` has one: a company that made more than $1B in revenue over 12 months, or that sells access to models, needs an agreement with Mistral. When the model is chosen, `init` and `up` show it after a ⚠️ and ask "Do you still want to proceed?", with no highlighted. No goes back to the first question ("Which tier?") in `init` and in a stack's first `up`; `up --model` on a stack that exists stops and changes nothing. With no one to ask (`--yes`, `--dry-run`, no terminal), the notice is printed. Muse Glimmer 1.5 is Apache 2.0 and has none.
 
 **Open questions, for the live checks**
 - **Glimmer on an L4:** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
-- **Glimmer on Premium:** whether 1M fits next to the drafter, and whether vLLM takes the drafter's pinned `revision`.
+- **Glimmer on Premium (answered 2026-12-24):** 1M fits next to the drafter, and vLLM starts with the drafter's pinned `revision`.
 - **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13B) for each model: Qwen4's result says nothing about this one.
 
 **Done when**
-- [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context; Qwen4 comes first in each tier.
+- [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context until their live check; Qwen4 comes first in each tier.
 - [x] The `vramless models` golden outputs show them as not enabled.
-- [ ] The license notice for `mistral-5-nano-team-1m`, with a test, before the model is enabled.
+- [x] The license notice for `mistral-5-nano-team-1m`: tests that `init` and a first `up` ask, that no goes back to the tier question, that no on an existing stack changes nothing, and that `--yes` prints it.
+- [x] Frontier tests (D33): the backups' order with MiniMax M2.5; Haiku and Sonnet red, with a Canada route; `routing: country` still turning frontier models off when none is named.
 - [x] `make lint test` green.
 
 **🟠 Live checks** (each on a throwaway stack, with `image` set on the branch; Premium first, as the g7.4xlarge had the best Spot placement score of the three on 2026-12-23)
-- [ ] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/`.
+- [x] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/` (2026-12-24, `premium-glimmer-g7-4xlarge-2026-12-24.json`; docs/live-checks.md).
 - [ ] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4.
 - [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
 

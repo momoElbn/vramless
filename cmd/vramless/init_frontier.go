@@ -169,10 +169,14 @@ func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env
 		plan.provider = config.ProviderOpenRouter
 	case choiceBedrock:
 		plan.provider = config.ProviderBedrock
-		if country := catalog.Country(stack.Region); stack.Routing == catalog.RoutingCountry && len(cat.HasProfile(country)) == 0 &&
+		if country := catalog.Country(stack.Region); stack.Routing == catalog.RoutingCountry && !cat.OutOfBoxIn(country) &&
 			!explicit && (o.hybrid == "" || o.hybrid == config.HybridOff) {
-			u.Notef("routing: country keeps requests in %s, and no frontier model on Bedrock has a %s profile, so frontier models are off. Set routing to auto in ~/.vramless/config.yaml to use one.",
-				strings.ToUpper(string(country)), country)
+			after := "Set routing to auto in ~/.vramless/config.yaml to use one."
+			if have := cat.HasProfile(country); len(have) > 0 {
+				after = fmt.Sprintf("Set routing to auto in ~/.vramless/config.yaml to use one, or, once AWS has raised your quota for it, name one that runs there with --fallback: %s.", strings.Join(have, ", "))
+			}
+			u.Notef("routing: country keeps requests in %s, and no frontier model that works on a new account has a %s profile, so frontier models are off. %s",
+				strings.ToUpper(string(country)), country, after)
 			plan.fallback, plan.hybrid = config.FallbackOff, config.HybridOff
 			return plan, nil
 		}

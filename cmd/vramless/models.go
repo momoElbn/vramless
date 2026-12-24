@@ -63,7 +63,8 @@ across Epoch's benchmarks, from 130 to the best model shown; CODING is
 Epoch's MirrorCode (0–100), where Epoch has run the model. Both come from the
 newest results of bench/frontier that this release has. The cost level is the
 price of a typical request (your last 30 days' mix of input and output tokens,
-or 1M of each) as a multiple of the cheapest model shown: low under 2x, medium
+or 1M of each) as a multiple of the cheapest model shown (on Bedrock, the
+cheapest that works on a new account): low under 2x, medium
 under 5x, high from 5x. It compares the models; it isn't a budget.
 
 On OpenRouter, prices are the median of the zero-retention providers that
