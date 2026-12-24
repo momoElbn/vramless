@@ -49,10 +49,10 @@ func on(h *harness) *harness {
 func aliceAndBob(t *testing.T) (alice, bob *harness) {
 	t.Helper()
 	alice = newHarness(t)
-	alice.load, alice.env.user = gpuCatalog(t), "alice"
+	alice.load, alice.env.login = gpuCatalog(t), "alice"
 	copiesWeights(alice)
 	bob = newComputer(t, alice)
-	bob.load, bob.env.user, bob.ip = gpuCatalog(t), "bob", bobIP
+	bob.load, bob.env.login, bob.ip = gpuCatalog(t), "bob", bobIP
 	on(alice).mustUp("--tier", "team", "--yes")
 	return alice, bob
 }
@@ -259,7 +259,7 @@ func TestATeamsStackCannotBecomeOnePersons(t *testing.T) {
 	} {
 		out, err := on(tc.h).up(tc.args...)
 		if err == nil || !strings.Contains(err.Error(), "vramless up --tier team --stack dev") {
-			t.Errorf("%s: up %v: %v\n%s", tc.h.env.user, tc.args, err, out)
+			t.Errorf("%s: up %v: %v\n%s", tc.h.env.login, tc.args, err, out)
 		}
 	}
 	if v := recorded(t, alice); !v.Team || alice.applies != 1 || bob.applies != 0 || alice.group().Desired != 1 {
@@ -360,6 +360,13 @@ func TestJoiningDuringTheWeightsCopyWaits(t *testing.T) {
 	}
 	if bob.group().Desired != 1 {
 		t.Error("joining stopped the copy")
+	}
+}
+
+// A member who isn't asked joins under their login name, on every system.
+func TestTheLoginNameIsTheDefaultUsername(t *testing.T) {
+	if name := realCloudEnv().login; name == "" || strings.Contains(name, `\`) {
+		t.Errorf("login name = %q", name)
 	}
 }
 

@@ -375,7 +375,7 @@ func joinTeam(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 // terminal, or with --yes, it takes the defaults without asking: the operating
 // system's user name and the full 1M context.
 func askMember(ctx context.Context, ask *asker, env cloudEnv) (config.Team, error) {
-	defUser := env.user
+	defUser := env.login
 	if defUser == "" {
 		defUser = "member"
 	}
