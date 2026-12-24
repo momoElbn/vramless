@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,6 +49,37 @@ func TestUnitsHoldAtBothContexts(t *testing.T) {
 		got := units([]Context{{Context: 1 << 20, MaxSessions: c.at1M}, {Context: 512 << 10, MaxSessions: c.at512K}})
 		if got != c.want {
 			t.Errorf("%d at 1M, %d at 512K: %d units, want %d", c.at1M, c.at512K, got, c.want)
+		}
+	}
+}
+
+// A question holds everything said before it, unchanged: that is what the
+// engine finds in its cache.
+func TestASessionGrows(t *testing.T) {
+	s := newSession("the files")
+	var before []live.Message
+	for _, answer := range []string{"first", "", "third"} {
+		q := s.question("news")
+		if len(q) != len(before)+1 && before != nil {
+			t.Fatalf("a question of %d messages after a conversation of %d", len(q), len(before))
+		}
+		if !slices.Equal(q[:len(before)], before) {
+			t.Errorf("the conversation changed: %v, was %v", q, before)
+		}
+		s.answered(q, answer)
+		before = slices.Clone(s.said)
+		if last := before[len(before)-1]; last.Role != "assistant" || last.Content == "" {
+			t.Errorf("the conversation ends in %+v", last)
+		}
+	}
+}
+
+func TestRoomLastsUntilTheLastSession(t *testing.T) {
+	const most = 14
+	for n := 1; n <= most; n++ {
+		questions := 1 + rounds*(most-n+1)
+		if left := room(n, most) - questions*turnTokens; left != headroom {
+			t.Errorf("session %d: %d tokens left at the end, want %d", n, left, headroom)
 		}
 	}
 }

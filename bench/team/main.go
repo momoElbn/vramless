@@ -4,8 +4,9 @@
 // A session is a conversation that fills its context (512K or 1M tokens) with
 // Go source no other session has. The sessions are added one at a time. After
 // each, every session asks its next question at the same moment, twice, with
-// new text of about 2,000 tokens, as a coding agent does with a tool's result.
-// That is the worst case: people read and type between questions.
+// new text of about 2,000 tokens, as a coding agent does with a tool's result:
+// the conversation grows, and the engine has all of it but the end in its
+// cache. That is the worst case: people read and type between questions.
 //
 // N sessions pass when every threshold below holds: the conversations were
 // still in the GPU's cache, and nobody waited long or read slowly. The first
@@ -45,7 +46,8 @@ const (
 	minCacheHit  = 0.95 // share of the prompt tokens found in the cache
 	rounds       = 2
 	answerTokens = 512
-	headroom     = 8192      // tokens of the context left for the question and the answer
+	headroom     = 8192      // tokens of the context never used
+	turnTokens   = 4096      // the most a question adds to its conversation, with its answer
 	turnBytes    = 6 << 10   // about 2,000 tokens of new text a question
 	unit         = 512 << 10 // one context unit (internal/team)
 )
@@ -195,33 +197,60 @@ func loadCorpus(root string) (*corpus, error) {
 	return &corpus{text: b.String()}, err
 }
 
-type session struct{ base string }
+// session is one conversation, which every question makes longer.
+type session struct{ said []live.Message }
 
-func (s session) ask(ctx context.Context, st *live.Stack, news string) (live.Turn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-	return st.Stream(ctx, []live.Message{
+func newSession(text string) *session {
+	return &session{said: []live.Message{
 		{Role: "system", Content: "You are a coding agent working in the repository below."},
-		{Role: "user", Content: s.base},
+		{Role: "user", Content: text},
 		{Role: "assistant", Content: "I have read the files."},
-		{Role: "user", Content: "Tool result:\n" + news + "\n\nWrite, in Go, a table-driven test file for the code in this tool result. Answer with the code only."},
-	}, answerTokens)
+	}}
 }
 
-// open adds a session whose first question fills size tokens but headroom. A
-// text that turns out too long is refused at once by the engine, and is cut.
-func open(ctx context.Context, st *live.Stack, c *corpus, size int, perToken *float64) (session, live.Turn, error) {
-	want := size - headroom
+// question is the conversation with the next tool result at its end.
+func (s *session) question(news string) []live.Message {
+	return append(slices.Clone(s.said), live.Message{Role: "user", Content: "Tool result:\n" + news + "\n\nWrite, in Go, a table-driven test file for the code in this tool result. Answer with the code only."})
+}
+
+// answered keeps a question and its answer. An answer cut off while the model
+// still reasoned has no text.
+func (s *session) answered(question []live.Message, text string) {
+	if text == "" {
+		text = "Done."
+	}
+	s.said = append(question, live.Message{Role: "assistant", Content: text})
+}
+
+func (s *session) ask(ctx context.Context, st *live.Stack, news string) (live.Turn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	q := s.question(news)
+	t, err := st.Stream(ctx, q, answerTokens)
+	if err == nil {
+		s.answered(q, t.Text)
+	}
+	return t, err
+}
+
+// room is how many tokens the n-th session of at most most leaves free at
+// first, so that its conversation still fits after the last session's turns.
+func room(n, most int) int { return headroom + turnTokens*(1+rounds*(most-n+1)) }
+
+// open adds a session whose first question fills size tokens but free. A text
+// that turns out too long is refused at once by the engine, and is cut.
+func open(ctx context.Context, st *live.Stack, c *corpus, size, free int, perToken *float64) (*session, live.Turn, error) {
+	want := size - free
 	text, err := c.take(int(float64(want) * *perToken))
 	if err != nil {
-		return session{}, live.Turn{}, err
+		return nil, live.Turn{}, err
 	}
 	for range 12 {
 		news, err := c.take(turnBytes)
 		if err != nil {
-			return session{}, live.Turn{}, err
+			return nil, live.Turn{}, err
 		}
-		s := session{base: text}
+		s := newSession(text)
 		t, err := s.ask(ctx, st, news)
 		if err != nil {
 			if strings.Contains(err.Error(), "400 ") {
@@ -233,11 +262,11 @@ func open(ctx context.Context, st *live.Stack, c *corpus, size int, perToken *fl
 		*perToken = float64(len(text)+turnBytes) / float64(t.PromptTokens)
 		return s, t, nil
 	}
-	return session{}, live.Turn{}, errors.New("the session's text never fit its context")
+	return nil, live.Turn{}, errors.New("the session's text never fit its context")
 }
 
 // together asks every session its next question at once, rounds times.
-func together(ctx context.Context, st *live.Stack, c *corpus, all []session, p *Point) error {
+func together(ctx context.Context, st *live.Stack, c *corpus, all []*session, p *Point) error {
 	before, err := st.Metrics(ctx)
 	if err != nil {
 		return err
@@ -351,7 +380,7 @@ func run() error {
 		Date: time.Now().UTC().Format(time.DateOnly), Model: st.Model.ID, Region: st.Region,
 		Market: *market, PriceUSDPerHour: *price, Revision: st.Model.Revision, Image: st.Model.Image, Args: st.Model.Args,
 		VramlessVersion: version.Get().Version,
-		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens and up to 512 out, streamed, twice; times include the upload from the client",
+		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens at the end of the conversation and up to 512 out, streamed, twice; times include the upload from the client",
 		Thresholds:      Thresholds{maxTTFTP95S, minDecode, minCacheHit},
 	}
 	for _, in := range ready.Instances {
@@ -374,7 +403,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		t, err := session{base: "No files yet."}.ask(ctx, st, news)
+		t, err := newSession("No files yet.").ask(ctx, st, news)
 		if err != nil {
 			return err
 		}
@@ -386,10 +415,10 @@ func run() error {
 	for _, size := range []int{1 << 20, 512 << 10} {
 		r.Contexts = append(r.Contexts, Context{Context: size, StoppedBy: fmt.Sprintf("the most tried, %d", *most)})
 		cur := &r.Contexts[len(r.Contexts)-1]
-		var all []session
+		var all []*session
 		for n := 1; n <= *most; n++ {
 			p := Point{Sessions: n}
-			s, load, err := open(ctx, st, c, size, &perToken)
+			s, load, err := open(ctx, st, c, size, room(n, *most), &perToken)
 			if err == nil {
 				p.Load = load
 				all = append(all, s)

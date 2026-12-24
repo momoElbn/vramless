@@ -24,6 +24,9 @@ type Turn struct {
 	// the first token to the last.
 	DecodeTokensPerS float64 `json:"decode_tokens_per_s"`
 	WallS            float64 `json:"wall_s"`
+	// Text is the answer without its reasoning, for the conversation's next
+	// request. It isn't kept in the results.
+	Text string `json:"-"`
 }
 
 // Message is one message of a conversation.
@@ -69,6 +72,7 @@ func (s *Stack) Stream(ctx context.Context, messages []Message, maxTokens int) (
 func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) {
 	var t Turn
 	var first, last time.Time
+	var text strings.Builder
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
@@ -88,6 +92,11 @@ func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) 
 				Prompt     int `json:"prompt_tokens"`
 				Completion int `json:"completion_tokens"`
 			} `json:"usage"`
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+			} `json:"choices"`
 			Error json.RawMessage `json:"error"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) != nil {
@@ -95,6 +104,9 @@ func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) 
 		}
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
 			return t, fmt.Errorf("request: the stream ended in an error: %.300s", chunk.Error)
+		}
+		for _, c := range chunk.Choices {
+			text.WriteString(c.Delta.Content)
 		}
 		if chunk.Usage != nil {
 			t.PromptTokens, t.OutputTokens = chunk.Usage.Prompt, chunk.Usage.Completion
@@ -109,6 +121,7 @@ func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) 
 	if t.OutputTokens == 0 {
 		return t, errors.New("request: the stream ended without its usage")
 	}
+	t.Text = text.String()
 	t.TTFTS = first.Sub(start).Seconds()
 	t.WallS = last.Sub(start).Seconds()
 	if d := last.Sub(first).Seconds(); d > 0 {
