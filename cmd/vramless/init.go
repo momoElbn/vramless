@@ -39,6 +39,9 @@ type initOptions struct {
 	fromUp bool
 	// noGPU is decided while init runs: the stack has no GPU.
 	noGPU bool
+	// saved receives the stack the answers were saved for: joining a team, or
+	// leaving a full one, can move the person to another stack.
+	saved *string
 }
 
 func newInitCmd(load catalogLoader, env cloudEnv) *cobra.Command {
@@ -192,11 +195,13 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	checking := u.Step(say("Checking your setup", "Checking the account:"))
 	var checks []awsx.Check
+	var account string
 	if o.gpu == string(config.GPUOff) {
-		_, cred := awsx.Credentials(ctx, clients, false) // no instance types or GPU quota to check
+		var cred awsx.Check
+		_, cred = awsx.Credentials(ctx, clients, false) // no instance types or GPU quota to check
 		checks = []awsx.Check{cred}
 	} else {
-		_, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
+		account, checks = awsx.Preflight(ctx, clients, awsx.Requirements{
 			InstanceTypes: probeModel.InstanceTypes, GPU: len(probeModel.InstanceTypes) > 0,
 		})
 	}
@@ -238,6 +243,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	}
 	noGPU := o.gpu == string(config.GPUOff)
 	picked := false // on the tier question
+	var pick gpuPick
 	if model == "" && !noGPU {
 		def := stack.Model
 		if stack.NoGPU() && o.gpu == "" {
@@ -259,14 +265,39 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 			}
 		default:
 			// Tier → model → context, each able to go back.
-			if model, err = pickGPUModel(ctx, ask, clients, cat, def); err != nil {
+			pick, err = pickGPUModel(ctx, u, ask, picker{env: env, clients: clients, account: account, cat: cat, cfg: cfg, name: name, stack: stack, def: def,
+				alone: config.Configured(path, name) && !stack.IsTeam() && !stack.NoGPU()})
+			if err != nil {
 				return err
 			}
-			picked = ask.interactive
+			model, picked = pick.model, ask.interactive
 		}
 		if model == gpuOffChoice {
 			model, noGPU = "", true
 		}
+	}
+	if picked {
+		to := pick.team
+		if chosen, _ := cat.Find(model); noGPU || chosen.Tier != catalog.TierTeam {
+			if to, err = ownStack(ctx, clients, account, stack.Region, cfg, name); err != nil {
+				return err
+			}
+			if to != name {
+				ownStackNote(u, name, to)
+			}
+		} else if to != "" && to != name {
+			u.Notef("The team is stack %s · `%s` from now on", to, nextAfterInit(to))
+		}
+		if to != "" && to != name {
+			name, stack = to, stackIn(cfg, path, to, stack.Region)
+			dropDefault(cfg, path)
+		}
+		if pick.gpu != nil {
+			stack = moveToTeam(stack, pick.gpu)
+		}
+	}
+	if o.saved != nil {
+		*o.saved = name
 	}
 	if noGPU {
 		model = stack.Model // not used: the stack keeps what it had
@@ -289,20 +320,17 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		idle = stack.IdleTimeout.Std()
 	}
 
-	wasTeam, wasAlone := stack.IsTeam(), config.Configured(path, name) && !stack.IsTeam() && !stack.NoGPU()
-	was, _ := cat.Find(stack.Model)
+	wasTeam := stack.IsTeam()
 	now, _ := cat.Find(model)
 	switch {
 	case noGPU || now.Tier != catalog.TierTeam:
 		stack.Mode = config.ModeSolo
+	case pick.member != nil:
+		stack.Mode, stack.Team = config.ModeTeam, pick.member
 	case o.tier == string(catalog.TierTeam) || wasTeam:
 		stack.Mode = config.ModeTeam
-	case picked && wasAlone && was.ID == now.ID:
-		// The answer the question started on: one person's 96 GB GPU from
-		// before the team tier isn't shared by pressing Enter.
-		u.Notef("Stack %s stays yours alone · `vramless up --tier team` shares it with a team", name)
 	case picked:
-		stack.Mode = config.ModeTeam
+		u.Notef("Stack %s stays yours alone · `vramless up --tier team` shares it with a team", name)
 	}
 	stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout = model, fallback, plan.hybrid, config.Duration(idle)
 	stack.Provider = plan.provider

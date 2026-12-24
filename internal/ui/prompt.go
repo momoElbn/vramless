@@ -70,6 +70,7 @@ func (p *huhPrompter) theme() *huh.Theme {
 	accent := lipgloss.Color(AccentHex)
 	for _, f := range []*huh.FieldStyles{&t.Focused, &t.Blurred} {
 		f.Title = f.Title.Foreground(accent).Bold(true)
+		f.Description = f.Description.Faint(true) // the grey of UI.Dim
 		f.SelectSelector = f.SelectSelector.Foreground(accent)
 		f.SelectedOption = f.SelectedOption.Foreground(accent)
 		f.TextInput.Cursor = f.TextInput.Cursor.Foreground(accent)

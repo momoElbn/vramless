@@ -97,6 +97,11 @@ type upOptions struct {
 	verbose             bool
 	// teamUpdate lets up change what a team's GPU runs, for everyone (Phase 12).
 	teamUpdate bool
+	// member is the answer to the team questions when up starts again for the
+	// team's own stack (askTeam), and base that stack, or the person's own,
+	// as the config has it or new.
+	member *config.Team
+	base   *config.Stack
 	// onCapacity says what to do when AWS has no Spot capacity for the GPU:
 	// wait, premium (the premium tier) or stop. Empty asks on a terminal and
 	// waits otherwise.
@@ -187,6 +192,9 @@ type deployment struct {
 	// shared is the setup a team already runs with, which this up uses as it
 	// is; nil for a solo stack, a new team, and --team-update (Phase 12).
 	shared *tf.Vars
+	// member is the place on the team the person just chose; nil when nothing
+	// was asked.
+	member *config.Team
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
@@ -231,7 +239,10 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	d.name = env.stackName(o.stack)
 	before, known := d.cfg.Stacks[d.name]
 	s := before
-	if !known {
+	if o.base != nil {
+		s, known = *o.base, config.Configured(d.path, d.name)
+		dropDefault(d.cfg, d.path)
+	} else if !known {
 		s = config.Defaults()
 		fmt.Fprintf(out, "New stack %q, with the default settings.\n", d.name)
 	}
@@ -691,7 +702,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	// recommended answer first, so that Enter all the way works.
 	guided := false
 	if !o.yes && !o.dryRun && env.terminal(in) && needsSetup(env, o) {
-		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fromUp: true}); err != nil {
+		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fromUp: true, saved: &o.stack}); err != nil {
 			return err
 		}
 		guided = true
@@ -706,7 +717,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	case answer == noticeRestart:
 		// The first up of the stack: from the first question, as if no model
 		// had been named.
-		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fallback: o.fallback, hybrid: o.hybrid, fromUp: true}); err != nil {
+		if err := runInit(ctx, in, out, load, env, initOptions{stack: o.stack, fallback: o.fallback, hybrid: o.hybrid, fromUp: true, saved: &o.stack}); err != nil {
 			return err
 		}
 		o.model, o.gpu, guided = "", "", true
@@ -765,6 +776,15 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	// Before the state is looked for: it is in this region's bucket.
 	if err := checkSameTarget(d, account); err != nil {
 		return err
+	}
+	// Joining a team asks which context, before anything is made.
+	again, err := askTeam(ctx, u, &asker{ctx: ctx, p: env.ask(in, out), interactive: env.terminal(in) && !o.yes}, env, clients, account, &d, &o)
+	if err != nil {
+		return err
+	}
+	if again {
+		u.Linef("")
+		return runUp(ctx, cmd, load, env, o)
 	}
 	// A stack that is a team's in the account is the team's here too, with
 	// the settings it runs with.
@@ -989,7 +1009,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 
 	// The team table exists now (this up made it, or it was already there):
 	// join or resume on it, and reserve the member's context (Phase 12).
-	teamCtx, err := joinTeam(ctx, u, env, clients, &d, o, in, out)
+	teamCtx, err := joinTeam(ctx, u, env, clients, &d)
 	if err != nil {
 		return err
 	}
