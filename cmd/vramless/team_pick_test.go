@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/team"
@@ -118,9 +119,9 @@ func TestInitGoesBackFromTheTeam(t *testing.T) {
 		t.Errorf("the tier question came %d times, want 3:\n%s", n, out)
 	}
 	// dev is the team's, so Budget is a stack of its own, on its own port.
-	contains(t, out, "dev is the team's", "vramless up --stack solo")
+	contains(t, out, "dev is the team's", "vramless up --stack solo-bob")
 	cfg := bob.config()
-	s, ok := cfg.Stacks["solo"]
+	s, ok := cfg.Stacks["solo-bob"]
 	if !ok || s.IsTeam() || !strings.Contains(s.Model, "budget") {
 		t.Fatalf("stacks = %+v", cfg.Stacks)
 	}
@@ -156,7 +157,7 @@ func TestAFullTeamOffersTheOtherTiers(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, out, "The GPU of team dev is full. Move to another tier?", "1. Budget", "2. Premium", "coming in v1.0")
-	if s := bob.config().Stacks["solo"]; s.IsTeam() || !strings.Contains(s.Model, "premium") {
+	if s := bob.config().Stacks["solo-bob"]; s.IsTeam() || !strings.Contains(s.Model, "premium") {
 		t.Errorf("solo = %+v", s)
 	}
 
@@ -230,4 +231,173 @@ func TestAMemberWhosePlaceWasTaken(t *testing.T) {
 	}
 	contains(t, out, "Only 512K fits now", "Welcome back to team dev, alice · 512K context")
 	reserves(t, alice, "alice", team.Context512K)
+}
+
+// noSpot keeps the team's group empty, with AWS's refusal in its activities.
+func noSpot(h *harness) {
+	h.cloud.Update(func() {
+		h.cloud.Groups["vramless-dev-gpu"].Desired = 0
+		h.cloud.Groups["vramless-dev-gpu"].Instances = nil
+	})
+	h.cloud.OnDesired = func(name string, n int) {
+		if name != "vramless-dev-gpu" || n != 1 {
+			return
+		}
+		h.cloud.Update(func() {
+			h.cloud.Groups[name].Instances = nil
+			refused := activity("There is no Spot capacity available.")
+			refused.Start = refused.Start.Add(24 * time.Hour) // after any test clock's start
+			h.cloud.Activities = append([]awsx.Activity{refused}, h.cloud.Activities...)
+		})
+	}
+}
+
+func TestATeamWithoutSpotOffersAnOwnGPU(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"waiting for the model", []string{"--no-code"}},
+		{"with a fallback", nil}, // up opens opencode without waiting
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			alice, _ := aliceAndBob(t)
+			asks(t, on(alice))
+			noSpot(alice)
+			alice.env.now = fastClock() // the wait asks after a minute
+			// Start it; your own Premium GPU; and then not setting it up.
+			out, err := alice.run(newUpCmd(alice.load, alice.env), "y\n3\nn\n", tc.args...)
+			if err == nil {
+				t.Fatalf("up went on after a no:\n%s", out)
+			}
+			contains(t, out, "There is no Spot capacity available.", "1. Keep waiting for the team's GPU",
+				"2. Your own GPU meanwhile: Budget", "3. Your own GPU meanwhile: Premium", "4. Stop",
+				"Your own GPU is stack solo-alice", "vramless up --tier team --stack dev")
+			if n := alice.group().Desired; n != 0 {
+				t.Errorf("the team's GPU is still asked for: %d", n)
+			}
+			// Nothing was made after the no, and the membership is still there.
+			if s := alice.config().Stacks["dev"]; !s.IsTeam() || s.Team == nil {
+				t.Errorf("dev = %+v", s)
+			}
+		})
+	}
+}
+
+// The team's GPU stays asked for when a teammate waits for it too.
+func TestMovingOffLeavesTheTeamsGPUToTheOthers(t *testing.T) {
+	alice, bob := aliceAndBob(t)
+	on(bob).mustUp("--tier", "team", "--yes")
+	asks(t, on(alice))
+	noSpot(alice)
+	out, err := alice.run(newUpCmd(alice.load, alice.env), "y\n2\nn\n")
+	if err == nil {
+		t.Fatalf("up went on after a no:\n%s", out)
+	}
+	if n := alice.group().Desired; n != 1 {
+		t.Errorf("bob's GPU was turned off: %d", n)
+	}
+}
+
+// "Stop" stops: the GPU is no longer asked for, also on a stack of one's own.
+func TestStopWhenThereIsNoSpot(t *testing.T) {
+	alice, _ := aliceAndBob(t)
+	asks(t, on(alice))
+	noSpot(alice)
+	out, err := alice.run(newUpCmd(alice.load, alice.env), "y\n4\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "Stopped. Nothing is running or billed.")
+	if n := alice.group().Desired; n != 0 {
+		t.Errorf("the GPU is still asked for: %d", n)
+	}
+}
+
+func TestTheOfferSaysWhenTheQuotaIsFull(t *testing.T) {
+	alice, bob := aliceAndBob(t)
+	fill(t, alice, 0)
+	asks(t, on(bob))
+	bob.cloud.Quotas["L-3819A6DF"] = 16
+	bob.cloud.Update(func() {
+		bob.cloud.VCPUs["g6.4xlarge"], bob.cloud.VCPUs["gr6.4xlarge"] = 16, 16
+	})
+	out, err := bob.init("3\n1\n1\n4\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "No room in your Spot quota now: this GPU needs 16 vCPUs, and 8 of 16 are in use.")
+}
+
+// Two people's own GPUs must not meet on one stack: a computer that doesn't
+// have the account's stack asks whose it is.
+func TestAStackOfSomeoneElse(t *testing.T) {
+	alice := newHarness(t)
+	alice.load, alice.env.login = gpuCatalog(t), "alice"
+	copiesWeights(alice)
+	on(alice).mustUp("--model", "qwen4-35b-team-1m", "--yes")
+	before := recorded(t, alice)
+
+	bob := newComputer(t, alice)
+	bob.env.login, bob.ip = "Bob Smith", bobIP
+	asks(t, on(bob))
+	// Budget, its context; dev isn't his; no frontier model.
+	out, err := bob.init("1\n1\n2\n4\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "already has a stack dev, set up for one person. Is it yours?", "set up solo-bob-smith")
+	if cfg := bob.configFile(); !strings.Contains(cfg, "solo-bob-smith:") || strings.Contains(cfg, "dev:") {
+		t.Errorf("config:\n%s", cfg)
+	}
+	if after := recorded(t, alice); after.VramlessVersion != before.VramlessVersion || after.Team {
+		t.Errorf("alice's stack changed: %+v", after)
+	}
+
+	// up asks it too, and leaves her access alone.
+	writeConfig(t, bob.home, "stacks: {}\n")
+	out, err = bob.run(newUpCmd(bob.load, bob.env), "2\nn\n", "--tier", "budget", "--no-code")
+	if err == nil {
+		t.Fatalf("up went on after a no:\n%s", out)
+	}
+	contains(t, out, "Is it yours?", "Yours is stack solo-bob-smith")
+	wantRules(t, alice, testIP)
+
+	// It is his, from another computer: the same stack, as before.
+	out, err = bob.init("1\n1\n1\n4\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, ok := bob.config().Stacks["solo-bob-smith"]; ok {
+		t.Error("a second stack was made")
+	}
+}
+
+func TestPersonalName(t *testing.T) {
+	for login, want := range map[string]string{
+		"alice": "solo-alice", "Bob Smith": "solo-bob-smith", "": "solo", "élodie": "solo-lodie",
+		"a.very.long.login.name": "solo-a-very-long",
+	} {
+		if got := personalName("solo", login); got != want {
+			t.Errorf("%q: %q, want %q", login, got, want)
+		}
+	}
+}
+
+// A new stack keeps the frontier models, but not those whose key the old stack
+// holds.
+func TestStackInKeepsTheFrontierModels(t *testing.T) {
+	cfg, from := &config.Config{Stacks: map[string]config.Stack{}}, config.Defaults()
+	from.Fallback, from.Hybrid = "kimi-k3.1", "ergo"
+	if s := stackIn(cfg, "none", "solo-a", from); s.Fallback != "kimi-k3.1" || s.Hybrid != "ergo" {
+		t.Errorf("%+v", s)
+	}
+	from.Provider = config.ProviderOpenRouter
+	s := stackIn(cfg, "none", "solo-a", from)
+	if s.Fallback != config.FallbackOff || s.Hybrid != config.HybridOff {
+		t.Errorf("%+v", s)
+	}
+	if err := s.Validate(); err != nil {
+		t.Error(err)
+	}
 }

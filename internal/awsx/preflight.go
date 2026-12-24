@@ -244,26 +244,9 @@ func quota(ctx context.Context, c *Clients, types []string, gpu bool) Check {
 		return check
 	}
 
-	in := &ec2.DescribeInstanceTypesInput{}
-	for _, t := range types {
-		in.InstanceTypes = append(in.InstanceTypes, ec2types.InstanceType(t))
-	}
-	out, err := c.EC2.DescribeInstanceTypes(ctx, in)
+	need, err := SmallestVCPUs(ctx, c.EC2, types)
 	if err != nil {
 		return unknown(err)
-	}
-	need := int32(0)
-	for _, t := range out.InstanceTypes {
-		if t.VCpuInfo == nil {
-			continue
-		}
-		v := aws.ToInt32(t.VCpuInfo.DefaultVCpus)
-		if need == 0 || v < need {
-			need = v
-		}
-	}
-	if need == 0 {
-		return unknown(fmt.Errorf("EC2 gave no vCPU count for %s", strings.Join(types, ", ")))
 	}
 
 	have, err := quotaValue(ctx, c.Quotas, code)

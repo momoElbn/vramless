@@ -29,6 +29,10 @@ import (
 // stack they asked for is a team's.
 const soloStackName = "solo"
 
+// teamStackName is the stack of a new team, when the one asked for is someone
+// else's.
+const teamStackName = "team"
+
 // scaleNotice is what a person reads when the team's GPU is full.
 const scaleNotice = "Scale mode, a pool of GPUs for bigger teams, is coming in v1.0."
 
@@ -115,14 +119,14 @@ func (g *teamGPU) holds(m config.Team) bool {
 // mine is their membership of it, if they have one, and asked whether they
 // named the team's stack themselves. It returns the membership, or where they
 // went instead: a tier's name, or backChoice.
-func joinQuestions(ask *asker, env cloudEnv, cat *catalog.Catalog, g *teamGPU, mine *config.Team, asked bool, back string) (*config.Team, string, error) {
+func joinQuestions(ask *asker, env cloudEnv, clients *awsx.Clients, cat *catalog.Catalog, g *teamGPU, mine *config.Team, asked bool, back string) (*config.Team, string, error) {
 	mem := config.Team{Context: int(team.Context1M)}
 	if mine != nil {
 		mem = *mine
 	}
 	fits := team.Fits(g.members, mem.User, currentCapacity())
 	if !fits.Fits512K {
-		to, err := askFull(ask, cat, g, back)
+		to, err := askFull(ask, cat, g, back, quotaNotes(ask.ctx, clients, cat))
 		return nil, to, err
 	}
 	if mine == nil || !asked {
@@ -150,16 +154,43 @@ func joinQuestions(ask *asker, env cloudEnv, cat *catalog.Catalog, g *teamGPU, m
 
 // askFull says that no context fits on the team's GPU, and offers the tiers
 // that are one person's.
-func askFull(ask *asker, cat *catalog.Catalog, g *teamGPU, back string) (string, error) {
-	var options []ui.Option
-	for _, t := range []catalog.Tier{catalog.TierBudget, catalog.TierPremium} {
-		if tierHasModel(cat, t) {
-			options = append(options, ui.Option{Label: tierTitle(t), Value: string(t)})
-		}
-	}
+func askFull(ask *asker, cat *catalog.Catalog, g *teamGPU, back string, room func(tier string) string) (string, error) {
+	options := ownTierOptions(cat, "")
 	options = append(options, ui.Option{Label: back, Value: backChoice})
 	return ask.selectWithDescription(fmt.Sprintf("The GPU of team %s is full. Move to another tier?", g.stack), options, options[0].Value,
-		func(string) string { return scaleNotice })
+		func(value string) string { return strings.TrimSpace(scaleNotice + " " + room(value)) })
+}
+
+// ownTierOptions are the tiers whose GPU is one person's.
+func ownTierOptions(cat *catalog.Catalog, prefix string) []ui.Option {
+	var out []ui.Option
+	for _, t := range []catalog.Tier{catalog.TierBudget, catalog.TierPremium} {
+		if tierHasModel(cat, t) {
+			out = append(out, ui.Option{Label: prefix + tierTitle(t), Value: string(t)})
+		}
+	}
+	return out
+}
+
+// quotaNotes reads the account's GPU Spot quota once, and returns what to say
+// about a tier for which it has no room left; "" when it has, or when the
+// quota can't be read.
+func quotaNotes(ctx context.Context, clients *awsx.Clients, cat *catalog.Catalog) func(tier string) string {
+	notes := map[string]string{}
+	room, err := awsx.GPUSpotRoom(ctx, clients)
+	if err != nil {
+		return func(string) string { return "" }
+	}
+	for _, o := range ownTierOptions(cat, "") {
+		m, ok := tierModel(cat, o.Value)
+		if !ok {
+			continue
+		}
+		if need, err := awsx.SmallestVCPUs(ctx, clients.EC2, m.InstanceTypes); err == nil && !room.Fits(need) {
+			notes[o.Value] = fmt.Sprintf("No room in your Spot quota now: this GPU needs %d vCPUs, and %d of %d are in use.", need, room.Used, room.Quota)
+		}
+	}
+	return func(tier string) string { return notes[tier] }
 }
 
 // askMembership asks the context to reserve, among those that fit, and a new
@@ -270,15 +301,27 @@ func moveToTeam(s config.Stack, g *teamGPU) config.Stack {
 	return s
 }
 
-// stackIn returns the stack of that name in the region from the config at
-// path, or a new one, whose gateway listens on a port no other stack here has.
-// Only what the file has counts: a loaded config always holds a default stack.
-func stackIn(cfg *config.Config, path, name, region string) config.Stack {
-	if s := cfg.Stacks[name]; s.Region == region && config.Configured(path, name) {
+// stackIn returns the stack of that name from the config at path, or a new one
+// for one person, in from's region, with from's frontier models, and with a
+// gateway port no other stack here has. Only what the file has counts: a loaded
+// config always holds a default stack.
+func stackIn(cfg *config.Config, path, name string, from config.Stack) config.Stack {
+	if s := cfg.Stacks[name]; s.Region == from.Region && config.Configured(path, name) {
 		return s
 	}
 	s := config.Defaults()
-	s.Region = region
+	s.Region = from.Region
+	_, ownFallback := cfg.APIs[from.Fallback]
+	_, ownHybrid := cfg.APIs[from.Hybrid]
+	switch {
+	case from.Provider == config.ProviderOpenRouter || ownFallback || ownHybrid:
+		// Their keys are kept per stack, and this one has none yet. Requests
+		// don't go to a provider the person didn't choose.
+		s.Fallback, s.Hybrid, s.Backups, s.ColdPolicy = config.FallbackOff, config.HybridOff, nil, config.ColdWait
+	default:
+		s.Provider, s.Fallback, s.Hybrid, s.Routing = from.Provider, from.Fallback, from.Hybrid, from.Routing
+		s.Backups, s.ColdPolicy = slices.Clone(from.Backups), from.ColdPolicy
+	}
 	host, port, err := net.SplitHostPort(s.Gateway.Listen)
 	n, atoiErr := strconv.Atoi(port)
 	if err != nil || atoiErr != nil {
@@ -299,6 +342,14 @@ func stackIn(cfg *config.Config, path, name, region string) config.Stack {
 	return s
 }
 
+// lostFrontier says that a new stack has no frontier model because the key of
+// from's provider belongs to from's stack.
+func lostFrontier(u *ui.UI, from, s config.Stack, name string) {
+	if s.Fallback == config.FallbackOff && from.Fallback != config.FallbackOff {
+		u.Notef("Stack %s has no frontier model yet, as the key of yours is kept per stack · `vramless init --stack %s` connects it", name, name)
+	}
+}
+
 // dropDefault leaves the default stack out of a config that is about to be
 // saved for another stack, unless the file has it: the person didn't set it up.
 func dropDefault(cfg *config.Config, path string) {
@@ -308,27 +359,88 @@ func dropDefault(cfg *config.Config, path string) {
 }
 
 // ownStack is the stack for a person's own GPU: name, unless that one is a
-// team's in the account; then "solo", or the next free name after it.
-func ownStack(ctx context.Context, clients *awsx.Clients, account, region string, cfg *config.Config, name string) (string, error) {
+// team's in the account; then one named after them.
+func ownStack(ctx context.Context, env cloudEnv, clients *awsx.Clients, account, region string, cfg *config.Config, name string) (string, error) {
 	rec, err := recordedVars(ctx, clients, account, region, name)
 	if err != nil || rec == nil || !rec.Team {
 		return name, err
 	}
+	return freeStack(ctx, env, clients, account, region, cfg, soloStackName)
+}
+
+// freeStack names a stack that nobody else in the account has: base and the
+// person's login name, so that two people who set theirs up at the same time
+// don't meet on one. A stack of that name already in this computer's config is
+// theirs.
+func freeStack(ctx context.Context, env cloudEnv, clients *awsx.Clients, account, region string, cfg *config.Config, base string) (string, error) {
+	mine := func(name string) bool {
+		s, ok := cfg.Stacks[name]
+		return ok && !s.IsTeam() && s.Region == region
+	}
+	if mine(base) {
+		return base, nil // from v0.5.1, which didn't add the login name
+	}
+	stem := personalName(base, env.login)
 	for i := 1; ; i++ {
-		name = soloStackName
+		name := stem
 		if i > 1 {
 			name += "-" + strconv.Itoa(i)
 		}
-		if s, ok := cfg.Stacks[name]; ok && !s.IsTeam() && s.Region == region {
-			return name, nil // theirs from before
+		if mine(name) {
+			return name, nil
 		}
-		if rec, err = recordedVars(ctx, clients, account, region, name); err != nil {
+		rec, err := recordedVars(ctx, clients, account, region, name)
+		if err != nil {
 			return "", err
 		}
 		if rec == nil {
 			return name, nil
 		}
 	}
+}
+
+// personalName is base-login as a stack name: lowercase letters, digits and
+// hyphens, short enough for a number after it.
+func personalName(base, login string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(login) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	const most = 17 // config's limit is 20
+	name := base + "-" + strings.Trim(b.String(), "-")
+	return strings.Trim(name[:min(len(name), most)], "-")
+}
+
+// askWhose asks a person whose computer doesn't have the stack yet, when the
+// account does, for one person: using it from two people's computers shuts one
+// of them out. It returns the stack to use.
+func askWhose(ctx context.Context, ask *asker, env cloudEnv, clients *awsx.Clients, account, region string, cfg *config.Config, path, name string, isTeam bool) (string, error) {
+	if !ask.interactive || config.Configured(path, name) {
+		return name, nil
+	}
+	rec, err := recordedVars(ctx, clients, account, region, name)
+	if err != nil || rec == nil || rec.Team {
+		return name, err
+	}
+	base := soloStackName
+	if isTeam {
+		base = teamStackName
+	}
+	free, err := freeStack(ctx, env, clients, account, region, cfg, base)
+	if err != nil {
+		return "", err
+	}
+	return ask.selectWithDescription(fmt.Sprintf("Your account already has a stack %s, set up for one person. Is it yours?", name), []ui.Option{
+		{Label: "Yes, from another computer · use it here too", Value: name},
+		{Label: "No, it's someone else's · set up " + free, Value: free},
+	}, name, func(string) string {
+		return "A stack like this works for one person: a second one would shut the first one out."
+	})
 }
 
 // ownStackNote says that the person's own GPU is another stack than the team's.
@@ -369,14 +481,14 @@ func askTeam(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, clients *a
 	if g.stack == d.name && mine != nil && g.holds(*mine) {
 		return false, nil
 	}
-	member, to, err := joinQuestions(ask, env, d.catalog, g, mine, g.stack == d.name, stop)
+	member, to, err := joinQuestions(ask, env, clients, d.catalog, g, mine, g.stack == d.name, stop)
 	switch {
 	case err != nil:
 		return false, err
 	case to == backChoice:
 		return false, ui.ErrCancelled
 	case to != "":
-		own, err := ownStack(ctx, clients, account, d.stack.Region, d.cfg, d.name)
+		own, err := ownStack(ctx, env, clients, account, d.stack.Region, d.cfg, d.name)
 		if err != nil {
 			return false, err
 		}
@@ -384,13 +496,15 @@ func askTeam(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, clients *a
 			ownStackNote(u, d.name, own)
 		}
 		o.tier, o.model, o.stack = to, "", own
-		base := stackIn(d.cfg, d.path, own, d.stack.Region)
+		base := stackIn(d.cfg, d.path, own, d.stack)
+		lostFrontier(u, d.stack, base, own)
 		o.base = &base
 		return true, nil
 	case g.stack != d.name:
 		u.Notef("The team is stack %s · `%s` from now on", g.stack, nextAfterInit(g.stack))
 		o.tier, o.model, o.stack, o.member = string(catalog.TierTeam), "", g.stack, member
-		base := stackIn(d.cfg, d.path, g.stack, d.stack.Region)
+		base := stackIn(d.cfg, d.path, g.stack, d.stack)
+		lostFrontier(u, d.stack, base, g.stack)
 		o.base = &base
 		return true, nil
 	}

@@ -27,7 +27,7 @@ func TestCapacityChoice(t *testing.T) {
 	choose := func(terminal bool, stdin string, o upOptions, d deployment) (string, string) {
 		env := h.env
 		env.terminal = func(io.Reader) bool { return terminal }
-		got, err := capacityChoice(t.Context(), u, env, strings.NewReader(stdin), out, o, d)()
+		got, err := capacityChoice(t.Context(), u, env, h.cloud.Clients(), strings.NewReader(stdin), out, o, d)()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,10 @@ func TestCapacityChoice(t *testing.T) {
 			t.Errorf("--on-capacity %s: %q", flag, got)
 		}
 	}
-	// The premium tier is offered to the budget model only.
+	if got, _ := choose(false, "", upOptions{onCapacity: "budget"}, d); got != "wait" {
+		t.Errorf("budget for the budget tier: %q, want wait", got)
+	}
+	// One person's stack on the team model has nothing to switch to.
 	other := deployment{catalog: cat}
 	other.model.Tier = catalog.TierTeam
 	if got, _ := choose(false, "", upOptions{onCapacity: "premium"}, other); got != "wait" {
@@ -90,7 +93,7 @@ func TestAskOnCapacityTurnsTheChoiceIntoAnError(t *testing.T) {
 
 func TestUpRejectsAnUnknownOnCapacity(t *testing.T) {
 	h := newHarness(t)
-	if out, err := h.up("--model", "dev-tiny", "--on-capacity", "pray", "--yes"); err == nil || !strings.Contains(err.Error(), "wait, premium or stop") {
+	if out, err := h.up("--model", "dev-tiny", "--on-capacity", "pray", "--yes"); err == nil || !strings.Contains(err.Error(), "wait, budget, premium or stop") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

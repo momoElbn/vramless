@@ -15,6 +15,23 @@ vramless up                  # finds the stack, makes nothing new, starts the ga
 
 On a **team** stack (`vramless up --tier team`) several people share the GPU, so `vramless down` only disconnects your computer: the GPU stays on for the others and turns itself off when everyone is idle. `vramless team leave` gives up your place, and `vramless down --remove` deletes the stack for the whole team.
 
+## Several people, each with their own GPU
+
+A stack has one GPU. People who share an AWS account but not a GPU use a stack each, with a name of its own:
+
+```sh
+vramless up --tier budget --stack solo-alice
+vramless up --tier premium --stack solo-bob
+```
+
+You rarely need to type the name. When the account already has a stack that this computer doesn't know, `init` and `up` ask whether it is yours, and set up `solo-<your login>` if it isn't. When AWS has no Spot capacity for a team's GPU, `up` offers a Budget or Premium GPU of your own, on such a stack, and you stay on the team: `vramless up --tier team --stack <the team's stack>` goes back to it.
+
+Don't use one person's stack from two people's computers: each `up` lets in only the computer that ran it, and `down` turns the GPU off for both. With `--yes`, or without a terminal, nothing is asked, so pass `--stack`.
+
+All the stacks of an account share its Spot vCPU quota for G and VT instances in the region, and each has its own network, which counts towards the region's VPC quota. When a team member is offered a GPU of their own, the question says if the Spot quota has no room for it now.
+
+## A stack with no GPU
+
 A stack with no GPU (`gpu: "off"`) has no Terraform and no state, so it already works the same way on every computer: run `vramless init --gpu off` and `up` on each.
 
 ## How it works
