@@ -22,7 +22,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.45.0
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0
-	github.com/aws/smithy-go v1.31.0
+	github.com/aws/smithy-go v1.32.1
 	github.com/charmbracelet/huh v1.0.1
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/hashicorp/go-version v1.9.0
