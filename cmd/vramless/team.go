@@ -10,8 +10,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -91,8 +93,8 @@ func newTeamUsageCmd(env cloudEnv) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show what each member of the team has used",
-		Long: `Show each member's requests and tokens over the last --since (today by
-default; Go durations such as 7d also work), per person. The GPU's cost split
+		Long: `Show each member's requests and tokens over the last --since (7d, 36h;
+today by default), in whole UTC days, per person. The GPU's cost split
 is "vramless cost"; this is the usage behind it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -100,16 +102,17 @@ is "vramless cost"; this is the usage behind it.`,
 		},
 	}
 	cmd.Flags().StringVar(&stack, "stack", "", "team stack to show (default VRAMLESS_STACK, else dev)")
-	cmd.Flags().StringVar(&since, "since", "0s", "how far back to look (Go duration; 0 is today)")
+	cmd.Flags().StringVar(&since, "since", "0s", "how far back to look: 7d, 36h (0 is today)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the usage as JSON")
 	return cmd
 }
 
 // teamMember is the stack and the member's identity, for the team commands.
 type teamMember struct {
-	ref   stackRef
-	mem   config.Team
-	store team.Store
+	ref     stackRef
+	mem     config.Team
+	store   team.Store
+	clients *awsx.Clients
 }
 
 // openTeam loads the stack, checks it is a Team-tier stack this machine has
@@ -130,7 +133,7 @@ func openTeam(ctx context.Context, env cloudEnv, flag string) (teamMember, error
 	if err != nil {
 		return tm, err
 	}
-	tm.ref = r
+	tm.ref, tm.clients = r, clients
 	tm.mem = *r.stack.Team
 	tm.store = team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(r.name))
 	return tm, nil
@@ -180,7 +183,7 @@ func runTeamContext(ctx context.Context, cmd *cobra.Command, env cloudEnv, stack
 }
 
 // capacityRefused explains that a context does not fit and offers the ones
-// that do, or points at Scale mode when none does.
+// that do.
 func capacityRefused(u *ui.UI, want team.Context, res team.Result) error {
 	u.Linef("")
 	var offer []string
@@ -193,7 +196,7 @@ func capacityRefused(u *ui.UI, want team.Context, res team.Result) error {
 	if len(offer) > 0 {
 		return fmt.Errorf("the GPU has no room for %s right now; it can still take %s: `vramless team context %s`", want, strings.Join(offer, " or "), offer[0])
 	}
-	return fmt.Errorf("the GPU has no room for %s or 512k right now; a bigger team or department is Scale mode: `vramless scale enable` (an admin runs it, and it bills a load balancer)", want)
+	return fmt.Errorf("the GPU has no room for %s or 512k right now, and you keep the one you have: try again once a teammate has run `vramless down` (`vramless status` shows who is connected)", want)
 }
 
 func runTeamLeave(ctx context.Context, cmd *cobra.Command, env cloudEnv, stack string, yes bool) error {
@@ -216,6 +219,11 @@ func runTeamLeave(ctx context.Context, cmd *cobra.Command, env cloudEnv, stack s
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the gateway was not stopped: %v\n", err)
 		}
 	}
+	// Their address goes from the security group with them. A teammate's
+	// gateway does the same within a minute, so a failure is only said.
+	if err := closePort(ctx, env, tm); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: this computer's address was not removed from the GPU's security group (a teammate's gateway removes it within a minute): %v\n", err)
+	}
 	// Drop the membership from this machine's config. The stack is updated in
 	// the config that is saved, not just in the loaded copy.
 	s := tm.ref.cfg.Stacks[tm.ref.name]
@@ -229,6 +237,23 @@ func runTeamLeave(ctx context.Context, cmd *cobra.Command, env cloudEnv, stack s
 	}
 	fmt.Fprintf(out, "You left team %s. The team and its GPU are untouched; `vramless up --tier team` joins again.\n", tm.ref.name)
 	return nil
+}
+
+// closePort leaves the team's security group open to the remaining members'
+// addresses only.
+func closePort(ctx context.Context, env cloudEnv, tm teamMember) error {
+	sg, err := awsx.SecurityGroup(ctx, tm.clients.EC2, tm.ref.name)
+	if errors.Is(err, awsx.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, _, err = awsx.AllowAll(ctx, tm.clients.EC2, sg, func(ctx context.Context) ([]netip.Addr, error) {
+		members, err := tm.store.ListMembers(ctx)
+		return team.Addresses(members, env.now()), err
+	}, awsx.Tags(tm.ref.name, releaseVersion()))
+	return err
 }
 
 // usageRow is one member's usage over a span, for `team usage`.
@@ -306,13 +331,14 @@ type usageSpan struct{ start, end time.Time }
 
 func newUsageSpan(since string, now time.Time) (usageSpan, error) {
 	end := now.UTC()
-	if since == "" || since == "0s" {
+	if since == "" || since == "0" || since == "0s" {
 		// Today only.
 		return usageSpan{start: end.Truncate(24 * time.Hour), end: end}, nil
 	}
-	d, err := time.ParseDuration(since)
+	d, err := parseSince(since)
 	if err != nil {
-		return usageSpan{}, fmt.Errorf("--since %q: %w", since, err)
+		return usageSpan{}, err
 	}
-	return usageSpan{start: end.Add(-d), end: end}, nil
+	// From the start of its day: usage is kept by the day.
+	return usageSpan{start: end.Add(-d).Truncate(24 * time.Hour), end: end}, nil
 }

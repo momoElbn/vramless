@@ -251,7 +251,24 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	if strings.Contains(out, "How long may the GPU idle") {
 		t.Errorf("init asks about the idle timeout:\n%s", out)
 	}
-	contains(t, h.configFile(), "model: qwen4-35b-team-1m", `fallback: "off"`, "idle_timeout: 15m")
+	contains(t, h.configFile(), "model: qwen4-35b-team-1m", "mode: team", `fallback: "off"`, "idle_timeout: 15m")
+}
+
+// The tier says whose stack it is: Team is a team's, the others one person's.
+func TestInitTierSetsTheMode(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	for _, tc := range []struct{ flag, value, mode string }{
+		{"--tier", "team", "team"},
+		{"--model", "qwen4-35b-team-1m", "team"}, // the same stack, still a team's
+		{"--tier", "budget", "solo"},
+		{"--model", "qwen4-35b-team-1m", "solo"}, // the 96 GB GPU for one person
+	} {
+		if out, err := h.init("", tc.flag, tc.value, "--fallback", "off", "--yes"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		contains(t, h.configFile(), "mode: "+tc.mode)
+	}
 }
 
 func TestInitTierFlagPicksTheTiersModel(t *testing.T) {

@@ -70,7 +70,20 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		return err
 	}
 	u.Header(r.name, r.stack.Region)
+	var clients *awsx.Clients
+	var account string
+	isTeam := r.stack.IsTeam()
 	if o.remove {
+		// Read before the question, which has to say whose stack it is: this
+		// computer may have left the team, or never joined it.
+		if clients, account, err = downAccount(ctx, env, r); err != nil {
+			return err
+		}
+		rec, err := recordedVars(ctx, clients, account, r.stack.Region, r.name)
+		if err != nil {
+			return err
+		}
+		isTeam = isTeam || rec != nil && rec.Team
 		question := fmt.Sprintf("Delete the AWS setup of stack %s in %s (network, instance group, role, logs and API key)? The weights bucket is kept.", r.name, r.stack.Region)
 		if _, hasState, _ := tf.Deployed(r.dir); r.stack.NoGPU() && !hasState {
 			question = fmt.Sprintf("Delete the API key and the provider keys of stack %s? It has no GPU setup in AWS.", r.name)
@@ -78,7 +91,7 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		if o.purge {
 			question = fmt.Sprintf("Delete the AWS setup of stack %s in %s AND the weights bucket with every model in it?", r.name, r.stack.Region)
 		}
-		if r.stack.IsTeam() {
+		if isTeam {
 			question += " It is a team stack: this deletes the team — every member's place, context reservation and usage history — for everyone."
 		}
 		if err := env.confirm(cmd.InOrStdin(), out, o.yes, question); err != nil {
@@ -97,25 +110,35 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 	// A team stack's plain down disconnects this member only: the shared GPU
 	// stays for teammates and turns itself off when idle, and the membership
 	// and usage history stay. Only --remove deletes the stack (Phase 12).
-	if r.stack.IsTeam() && !o.remove {
+	if isTeam && !o.remove {
 		u.Linef("")
 		u.Notef("%s", say("The team's GPU stays for your teammates · `vramless up` reconnects",
 			"Your gateway is stopped. The team's GPU stays for teammates and turns itself off when idle; your membership and usage history stay. `vramless down --remove` deletes the whole team."))
 		return nil
 	}
 
-	clients, err := env.awsClients(ctx, r.stack.Region)
-	if err != nil {
-		return err
-	}
-	account, err := awsx.Account(ctx, clients.STS)
-	if err != nil {
-		return fmt.Errorf("%w; sign in with `aws sso login`, or `aws configure`. The GPU turns itself off after idle_timeout meanwhile", err)
+	if clients == nil {
+		if clients, account, err = downAccount(ctx, env, r); err != nil {
+			return err
+		}
 	}
 
 	group := awsx.GroupName(r.name)
 	_, err = awsx.DescribeGroup(ctx, clients.ASG, group)
 	deployed := err == nil
+	if deployed && !o.remove {
+		// A team's GPU is the team's, also for a computer that left it or
+		// never joined, whose config says solo.
+		shared, err := teamStack(ctx, clients, account, r)
+		if err != nil {
+			return err
+		}
+		if shared {
+			u.Linef("")
+			u.Notef("Stack %s is a team's, which this computer isn't on: its GPU stays for them and turns itself off when idle. `vramless up --tier team --stack %s` joins them.", r.name, r.name)
+			return nil
+		}
+	}
 	switch {
 	case deployed:
 		if err := awsx.SetDesired(ctx, clients.ASG, group, 0); err != nil {
@@ -146,6 +169,33 @@ func runDown(ctx context.Context, cmd *cobra.Command, env cloudEnv, o downOption
 		return nil
 	}
 	return remove(ctx, u, env, clients, r, account, deployed, o.purge)
+}
+
+// downAccount signs in to the stack's account.
+func downAccount(ctx context.Context, env cloudEnv, r stackRef) (*awsx.Clients, string, error) {
+	clients, err := env.awsClients(ctx, r.stack.Region)
+	if err != nil {
+		return nil, "", err
+	}
+	account, err := awsx.Account(ctx, clients.STS)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w; sign in with `aws sso login`, or `aws configure`. The GPU turns itself off after idle_timeout meanwhile", err)
+	}
+	return clients, account, nil
+}
+
+// teamStack reports whether the stack is a team's. When S3 can't say, this
+// computer's own record of the stack does: a person's GPU is still turned off.
+func teamStack(ctx context.Context, clients *awsx.Clients, account string, r stackRef) (bool, error) {
+	rec, err := recordedVars(ctx, clients, account, r.stack.Region, r.name)
+	if err == nil {
+		return rec != nil && rec.Team, nil
+	}
+	local, known, lerr := tf.Deployed(r.dir)
+	if lerr != nil || !known {
+		return false, fmt.Errorf("%w; the GPU was left as it is, and turns itself off after idle_timeout", err)
+	}
+	return local.Team, nil
 }
 
 // endUptime records that the stack's instances stopped now.

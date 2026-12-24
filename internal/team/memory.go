@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -139,6 +140,17 @@ func (m *Memory) Heartbeat(_ context.Context, userID string) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, userID)
 	}
 	m.members[i].Heartbeat = m.now().UTC()
+	return nil
+}
+
+func (m *Memory) SetAddress(_ context.Context, userID string, addr netip.Addr) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i, ok := m.index[userID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, userID)
+	}
+	m.members[i].Address = addr
 	return nil
 }
 

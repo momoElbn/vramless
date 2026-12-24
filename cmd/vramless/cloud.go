@@ -38,6 +38,7 @@ type cloudEnv struct {
 	goos       string
 	uid        int
 	user       string // the account the Windows task runs as, DOMAIN\name
+	login      string // the person's login name, offered as their name on a team
 	executable func() (string, error)
 	environ    func() []string
 
@@ -83,6 +84,7 @@ func realCloudEnv() cloudEnv {
 		goos:        runtime.GOOS,
 		uid:         os.Getuid(),
 		user:        windowsUser(runtime.GOOS),
+		login:       loginName(),
 		executable:  os.Executable,
 		environ:     os.Environ,
 		aws:         awsx.Load,
@@ -304,6 +306,16 @@ func getJSON(ctx context.Context, url string, v any) error {
 		return fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(v)
+}
+
+// loginName is the person's login name, without a Windows domain; empty when
+// the system doesn't say.
+func loginName() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.Username[strings.LastIndex(u.Username, `\`)+1:]
 }
 
 // windowsUser is the account the gateway's Scheduled Task runs as, DOMAIN\name;

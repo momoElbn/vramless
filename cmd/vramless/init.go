@@ -237,6 +237,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		}
 	}
 	noGPU := o.gpu == string(config.GPUOff)
+	picked := false // on the tier question
 	if model == "" && !noGPU {
 		def := stack.Model
 		if stack.NoGPU() && o.gpu == "" {
@@ -261,6 +262,7 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 			if model, err = pickGPUModel(ctx, ask, clients, cat, def); err != nil {
 				return err
 			}
+			picked = ask.interactive
 		}
 		if model == gpuOffChoice {
 			model, noGPU = "", true
@@ -287,6 +289,21 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		idle = stack.IdleTimeout.Std()
 	}
 
+	wasTeam, wasAlone := stack.IsTeam(), config.Configured(path, name) && !stack.IsTeam() && !stack.NoGPU()
+	was, _ := cat.Find(stack.Model)
+	now, _ := cat.Find(model)
+	switch {
+	case noGPU || now.Tier != catalog.TierTeam:
+		stack.Mode = config.ModeSolo
+	case o.tier == string(catalog.TierTeam) || wasTeam:
+		stack.Mode = config.ModeTeam
+	case picked && wasAlone && was.ID == now.ID:
+		// The answer the question started on: one person's 96 GB GPU from
+		// before the team tier isn't shared by pressing Enter.
+		u.Notef("Stack %s stays yours alone · `vramless up --tier team` shares it with a team", name)
+	case picked:
+		stack.Mode = config.ModeTeam
+	}
 	stack.Model, stack.Fallback, stack.Hybrid, stack.IdleTimeout = model, fallback, plan.hybrid, config.Duration(idle)
 	stack.Provider = plan.provider
 	stack.GPU = ""

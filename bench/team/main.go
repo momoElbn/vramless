@@ -4,12 +4,16 @@
 // A session is a conversation that fills its context (512K or 1M tokens) with
 // Go source no other session has. The sessions are added one at a time. After
 // each, every session asks its next question at the same moment, twice, with
-// new text of about 2,000 tokens, as a coding agent does with a tool's result.
-// That is the worst case: people read and type between questions.
+// new text of about 2,000 tokens, as a coding agent does with a tool's result:
+// the conversation grows, and the engine has all of it but the end in its
+// cache. That is the worst case: people read and type between questions.
 //
 // N sessions pass when every threshold below holds: the conversations were
 // still in the GPU's cache, and nobody waited long or read slowly. The first
 // N that fails ends the context's run.
+//
+// With -scenario everyday it measures ordinary conversations instead
+// (everyday.go).
 //
 // The stack must be up with the model ready (`vramless up --tier team
 // --no-code`). It changes nothing in AWS. Run it from the repository's root:
@@ -25,6 +29,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"math/rand/v2"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -45,7 +50,8 @@ const (
 	minCacheHit  = 0.95 // share of the prompt tokens found in the cache
 	rounds       = 2
 	answerTokens = 512
-	headroom     = 8192      // tokens of the context left for the question and the answer
+	headroom     = 8192      // tokens of the context never used
+	turnTokens   = 3584      // the most a question adds to its conversation, with its answer
 	turnBytes    = 6 << 10   // about 2,000 tokens of new text a question
 	unit         = 512 << 10 // one context unit (internal/team)
 )
@@ -60,8 +66,14 @@ type Thresholds struct {
 // Result is what bench/results/ keeps. Its date, units, model and instance are
 // what results.TeamCapacity reads.
 type Result struct {
+	Setup
+	Units    int       `json:"units"`
+	Contexts []Context `json:"contexts"`
+}
+
+// Setup is what was measured, and how.
+type Setup struct {
 	Date            string      `json:"date"`
-	Units           int         `json:"units"`
 	Model           string      `json:"model"`
 	Instance        string      `json:"instance"`
 	AZ              string      `json:"az"`
@@ -75,7 +87,6 @@ type Result struct {
 	Workload        string      `json:"workload"`
 	Thresholds      Thresholds  `json:"thresholds"`
 	ShortPrompt     []live.Turn `json:"short_prompt_one_session"`
-	Contexts        []Context   `json:"contexts"`
 }
 
 // Context is the run at one context size.
@@ -174,8 +185,23 @@ func (c *corpus) take(n int) (string, error) {
 	return strings.ToValidUTF8(s, ""), nil
 }
 
+// table reports whether a file is mostly numbers, such as a table of
+// constants: its text takes several times the tokens of code.
+func table(data []byte) bool {
+	digits := 0
+	for _, b := range data {
+		if b >= '0' && b <= '9' {
+			digits++
+		}
+	}
+	return digits*20 > len(data)
+}
+
+// loadCorpus reads the Go files under root, in an order of its own each time:
+// every session gets the same kind of text, and none that an earlier run left
+// in the engine's cache.
 func loadCorpus(root string) (*corpus, error) {
-	var b strings.Builder
+	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -189,55 +215,90 @@ func loadCorpus(root string) (*corpus, error) {
 			return err
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // G304: the Go toolchain's sources
-		fmt.Fprintf(&b, "// %s\n%s\n", filepath.ToSlash(path), data)
+		if err == nil && !table(data) {
+			files = append(files, fmt.Sprintf("// %s\n%s\n", filepath.ToSlash(path), data))
+		}
 		return err
 	})
-	return &corpus{text: b.String()}, err
+	rand.Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
+	return &corpus{text: strings.Join(files, "")}, err
 }
 
-type session struct{ base string }
+// session is one conversation, which every question makes longer.
+type session struct{ said []live.Message }
 
-func (s session) ask(ctx context.Context, st *live.Stack, news string) (live.Turn, error) {
+func newSession(text string) *session {
+	return &session{said: []live.Message{
+		{Role: "system", Content: "You are a coding agent working in the repository below."},
+		{Role: "user", Content: text},
+		{Role: "assistant", Content: "I have read the files."},
+	}}
+}
+
+// question is the conversation with the next tool result at its end.
+func (s *session) question(news string) []live.Message {
+	return append(slices.Clone(s.said), live.Message{Role: "user", Content: "Tool result:\n" + news + "\n\nWrite, in Go, a table-driven test file for the code in this tool result. Answer with the code only."})
+}
+
+// answered keeps a question and its answer. An answer cut off while the model
+// still reasoned has no text.
+func (s *session) answered(question []live.Message, text string) {
+	if text == "" {
+		text = "Done."
+	}
+	s.said = append(question, live.Message{Role: "assistant", Content: text})
+}
+
+func (s *session) ask(ctx context.Context, st *live.Stack, news string) (live.Turn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	return st.Stream(ctx, []live.Message{
-		{Role: "system", Content: "You are a coding agent working in the repository below."},
-		{Role: "user", Content: s.base},
-		{Role: "assistant", Content: "I have read the files."},
-		{Role: "user", Content: "Tool result:\n" + news + "\n\nWrite, in Go, a table-driven test file for the code in this tool result. Answer with the code only."},
-	}, answerTokens)
+	q := s.question(news)
+	t, err := st.Stream(ctx, q, answerTokens)
+	if err == nil {
+		s.answered(q, t.Text)
+	}
+	return t, err
 }
 
-// open adds a session whose first question fills size tokens but headroom. A
-// text that turns out too long is refused at once by the engine, and is cut.
-func open(ctx context.Context, st *live.Stack, c *corpus, size int, perToken *float64) (session, live.Turn, error) {
-	want := size - headroom
+// room is how many tokens the n-th session of at most most leaves free at
+// first, so that its conversation still fits after the last session's turns.
+func room(n, most int) int { return headroom + turnTokens*(1+rounds*(most-n+1)) }
+
+// open adds a session whose first question fills size tokens but free. A text
+// that turns out too long is cut, as the later questions wouldn't fit; from its
+// start, so that the engine finds nothing of it in its cache.
+func open(ctx context.Context, st *live.Stack, c *corpus, size, free int, perToken *float64) (*session, live.Turn, error) {
+	want := size - free
 	text, err := c.take(int(float64(want) * *perToken))
 	if err != nil {
-		return session{}, live.Turn{}, err
+		return nil, live.Turn{}, err
 	}
 	for range 12 {
 		news, err := c.take(turnBytes)
 		if err != nil {
-			return session{}, live.Turn{}, err
+			return nil, live.Turn{}, err
 		}
-		s := session{base: text}
+		s := newSession(text)
 		t, err := s.ask(ctx, st, news)
 		if err != nil {
 			if strings.Contains(err.Error(), "400 ") {
-				text = strings.ToValidUTF8(text[:len(text)*97/100], "")
+				text = strings.ToValidUTF8(text[len(text)*4/100:], "")
 				continue
 			}
 			return s, t, err
 		}
 		*perToken = float64(len(text)+turnBytes) / float64(t.PromptTokens)
+		if over := t.PromptTokens - want; over > turnTokens {
+			text = strings.ToValidUTF8(text[int(float64(over)**perToken):], "")
+			continue
+		}
 		return s, t, nil
 	}
-	return session{}, live.Turn{}, errors.New("the session's text never fit its context")
+	return nil, live.Turn{}, errors.New("the session's text never fit its context")
 }
 
 // together asks every session its next question at once, rounds times.
-func together(ctx context.Context, st *live.Stack, c *corpus, all []session, p *Point) error {
+func together(ctx context.Context, st *live.Stack, c *corpus, all []*session, p *Point) error {
 	before, err := st.Metrics(ctx)
 	if err != nil {
 		return err
@@ -323,12 +384,16 @@ func run() error {
 		out    = flag.String("out", "", "the result file")
 		price  = flag.Float64("price", 0, "the instance's price now, USD an hour")
 		market = flag.String("market", "spot", "spot or on-demand")
-		most   = flag.Int("max", 16, "the most sessions to try")
+		most   = flag.Int("max", 16, "the most 512K sessions to try; half as many at 1M")
+		what   = flag.String("scenario", "capacity", "capacity (full contexts) or everyday (ordinary conversations, and a teammate loading a long one)")
 		limit  = flag.Duration("limit", time.Hour, "stop after this long: the GPU is billed meanwhile")
 	)
 	flag.Parse()
 	if *out == "" || *price <= 0 {
 		return errors.New("-out and -price are required")
+	}
+	if *what != "capacity" && *what != "everyday" {
+		return fmt.Errorf("-scenario %q: use capacity or everyday", *what)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -347,21 +412,20 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("the GPU isn't ready: %w", err)
 	}
-	r := Result{
+	setup := Setup{
 		Date: time.Now().UTC().Format(time.DateOnly), Model: st.Model.ID, Region: st.Region,
 		Market: *market, PriceUSDPerHour: *price, Revision: st.Model.Revision, Image: st.Model.Image, Args: st.Model.Args,
 		VramlessVersion: version.Get().Version,
-		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens and up to 512 out, streamed, twice; times include the upload from the client",
+		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens at the end of the conversation and up to 512 out, streamed, twice; times include the upload from the client",
 		Thresholds:      Thresholds{maxTTFTP95S, minDecode, minCacheHit},
 	}
 	for _, in := range ready.Instances {
 		if in.Health != nil {
-			r.Instance, r.AZ = in.Type, in.AZ
+			setup.Instance, setup.AZ = in.Type, in.AZ
 		}
 	}
-	save := func() error {
-		r.Units = units(r.Contexts)
-		data, err := json.MarshalIndent(r, "", "  ")
+	write := func(v any) error {
+		data, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			return err
 		}
@@ -374,22 +438,37 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		t, err := session{base: "No files yet."}.ask(ctx, st, news)
+		t, err := newSession("No files yet.").ask(ctx, st, news)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("short prompt: %.0f tokens/s, first token %.2f s\n", t.DecodeTokensPerS, t.TTFTS)
-		r.ShortPrompt = append(r.ShortPrompt, t)
+		setup.ShortPrompt = append(setup.ShortPrompt, t)
+	}
+	if *what == "everyday" {
+		setup.Workload = fmt.Sprintf("conversations of Go source, %d tokens each at first; all ask at the same moment, with about 2,000 new tokens at the end of the conversation and up to %d out, streamed, twice; then %d of them keep asking while another session's context is read for the first time; times include the upload from the client", everydayTokens, answerTokens, neighbours)
+		e := EverydayResult{Setup: setup}
+		save := func() error { return write(e) }
+		return errors.Join(runEveryday(ctx, st, c, &e, save), save())
+	}
+	r := Result{Setup: setup}
+	save := func() error {
+		r.Units = units(r.Contexts)
+		return write(r)
 	}
 
 	perToken := 3.0
+	if _, _, err := open(ctx, st, c, 128<<10, 0, &perToken); err != nil { // measures it
+		return err
+	}
 	for _, size := range []int{1 << 20, 512 << 10} {
-		r.Contexts = append(r.Contexts, Context{Context: size, StoppedBy: fmt.Sprintf("the most tried, %d", *most)})
+		most := max(1, *most*unit/size)
+		r.Contexts = append(r.Contexts, Context{Context: size, StoppedBy: fmt.Sprintf("the most tried, %d", most)})
 		cur := &r.Contexts[len(r.Contexts)-1]
-		var all []session
-		for n := 1; n <= *most; n++ {
+		var all []*session
+		for n := 1; n <= most; n++ {
 			p := Point{Sessions: n}
-			s, load, err := open(ctx, st, c, size, &perToken)
+			s, load, err := open(ctx, st, c, size, room(n, most), &perToken)
 			if err == nil {
 				p.Load = load
 				all = append(all, s)

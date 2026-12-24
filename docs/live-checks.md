@@ -326,6 +326,29 @@ Findings:
 - **The image flavor does not pin the engine**: the container downloads engine 0.1.84 from Strata's feed at boot. Pinning the image pins the base layer, not the engine that runs.
 - The dev stack's instance was replaced during the session by its own idle timer (20:37 UTC) and a normal wake (20:52) — not by the tests, which only touched the throwaway stacks' groups.
 
+## Phase 12: a team on one GPU, from two networks (2026-12-24)
+
+- Result: **pass**
+- Run by: Claude Code, at the person's request, on the stack `team-check` in ca-central-1. Laptop 1 was the MacBook, with a home folder of its own for the test. Laptop 2 was a temporary Linux machine (t3.small, us-east-1) with its own public address, home folder, gateway and opencode, deleted afterwards. Not covered: two people coding for hours, and a laptop that sleeps or changes network.
+- The GPU: a g7e.2xlarge On-Demand, set by hand on the instance group, as AWS had no Spot capacity for it.
+- Files: [team-capacity-2026-12-24.json](../bench/results/team-capacity-2026-12-24.json), [team-everyday-2026-12-24.json](../bench/results/team-everyday-2026-12-24.json), [team-coldstart-2026-12-24.json](../bench/results/team-coldstart-2026-12-24.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Laptop 2 joins with another `idle_timeout`, and again with a newer build | pass | the launch template's version and the recorded variables didn't change; its config took the team's 15m |
+| Both are let in | pass | port 443 open to exactly the two addresses; laptop 2's rule, deleted by hand, was back in about 35 s |
+| Both code at the same time | pass | an opencode session on each, started in the same second; the tests each one wrote pass |
+| `status` and `team usage` | pass | both members, each with their own requests and tokens |
+| `down` on laptop 2 while the GPU serves | pass | the instance stayed in service; `up` reconnected |
+| The GPU turns off only when both are idle | pass | laptop 1's last request at about 04:29 UTC, laptop 2's at 04:37:45; the instance group went to 0 at 04:52:53 and stayed there with both gateways running |
+| `team context`, `team leave`, joining again | pass | the address left the security group; a `down` after leaving kept the GPU |
+| Refusals: a solo `up`, `--tier budget`, `--gpu off`, a second team, `--team-update` with a member connected, `down --remove` answered no | pass | each named what to run, and changed nothing |
+
+Findings:
+- Everyone who wasn't asked for a name joined as "member" on macOS and Linux. The default is the login name now.
+- `bench/team` replaced a conversation's last message instead of adding to it, which no coding agent does, and the engine then read the whole context again. Its conversations grow now; the thresholds weren't changed.
+- A teammate who opens a 1M context slows the others to about 11 tokens/s while it is read (49 s). Nothing limits that yet.
+
 ## Phase 12B: Muse Glimmer 1.5 on the Premium tier (2026-12-24)
 
 - Result: **pass**. The model is enabled in the Premium tier at 1,048,576 tokens (D32).

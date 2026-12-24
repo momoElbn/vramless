@@ -176,7 +176,7 @@ Always know where you stand:
 | **Solo** (default) | A Spot GPU in your account, a frontier model as fallback while it wakes | `vramless up` |
 | **Hybrid** | As Solo, and opencode's *plan* agent uses a frontier model while the *build* agent stays on your GPU | `vramless up --hybrid ergo` |
 | **Frontier only** | No GPU at all: every request goes to a frontier model, and nothing runs or bills while you're idle | `vramless up --gpu off` |
-| **Team** | One GPU shared by a group, with a key and a quota for each person | *Coming* |
+| **Team** | One GPU shared by a group: 5 people at 1M context or 10 at 512K, all with full contexts ([measured](bench/results/team-capacity-2026-12-24.json)) | `vramless up --tier team` |
 | **Scale** | A pool of GPUs behind a load balancer for a department | *Coming* |
 
 The default model is Qwen4 35B-A3B at FP8. `--tier budget` serves the same model at 4-bit on a cheaper GPU, `--tier premium` on a faster one, `--tier team` on the 96 GB GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
@@ -235,7 +235,7 @@ The agent on the GPU hears the interruption notice and tells the gateway, which 
 
 <details>
 <summary><b>Is it production-ready?</b></summary>
-It is v0.1: early software, tested on a real account (see the live checks in <a href="docs/live-checks.md">docs/live-checks.md</a>) and used by its maintainer. Treat it as you would any new tool that creates cloud resources: read <code>vramless up --dry-run</code> first.
+It is v0.5: early software, tested on a real account (see the live checks in <a href="docs/live-checks.md">docs/live-checks.md</a>) and used by its maintainer. Treat it as you would any new tool that creates cloud resources: read <code>vramless up --dry-run</code> first.
 </details>
 
 <br>
@@ -245,10 +245,10 @@ It is v0.1: early software, tested on a real account (see the live checks in <a 
 | Release | Adds |
 |---|---|
 | **v0.1** | Solo, Hybrid and Frontier only, on macOS and Linux |
-| **v0.2** (now) | Windows, with Scoop and WinGet |
-| v0.3 | US regions |
-| v0.4 | Team mode |
-| v0.5 | Scale mode |
+| **v0.2** | Windows, with Scoop and WinGet |
+| **v0.3** | US regions |
+| **v0.5** (now) | Team mode, and more models |
+| v0.6 | Scale mode |
 | v1.0 | The official launch, with every figure on the site tied to a benchmark file |
 
 The detail is in [PLAN.md](PLAN.md), one phase per pull request.

@@ -108,6 +108,41 @@ type teamInvite struct {
 	notified map[string]bool
 }
 
+// runTeamInvites looks the account up, again each interval until it can be
+// read (at login the network may not be there yet), then looks for teams.
+func runTeamInvites(ctx context.Context, clients *awsx.Clients, region, stack string, notifier notify.Notifier, logger *slog.Logger, interval time.Duration) {
+	for said := false; ; {
+		account, err := awsx.Account(ctx, clients.STS)
+		if err == nil {
+			newTeamInvite(clients, account, region, stack, notifier, logger).run(ctx, interval)
+			return
+		}
+		if ctx.Err() == nil && !said {
+			said = true
+			logger.Warn("look up the account for team invitations", slog.String("error", err.Error()))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
+// onATeam reports whether the stack is a team's while this gateway isn't a
+// member's: it left, or its config was changed. Such a gateway must leave the
+// team's security group alone, as opening it to this computer only would shut
+// the members out. An account that can't be read is a no: a person's own GPU
+// needs its rule.
+func onATeam(ctx context.Context, clients *awsx.Clients, region, stack string) bool {
+	account, err := awsx.Account(ctx, clients.STS)
+	if err != nil {
+		return false
+	}
+	rec, err := recordedVars(ctx, clients, account, region, stack)
+	return err == nil && rec != nil && rec.Team
+}
+
 func newTeamInvite(clients *awsx.Clients, account, region, stack string, notifier notify.Notifier, logger *slog.Logger) *teamInvite {
 	return &teamInvite{clients: clients, account: account, region: region, stack: stack, notifier: notifier, logger: logger, notified: map[string]bool{}}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -56,6 +57,7 @@ type memberItem struct {
 	Context   int64  `dynamodbav:"context"`
 	Heartbeat int64  `dynamodbav:"heartbeat"` // Unix milliseconds
 	Joined    int64  `dynamodbav:"joined"`    // Unix milliseconds
+	Address   string `dynamodbav:"address,omitempty"`
 }
 
 // usageItem is a day of one member's usage.
@@ -88,6 +90,9 @@ func (d *Dynamo) Join(ctx context.Context, m Member, cap Capacity) (Result, erro
 		Context:   int64(m.Context),
 		Heartbeat: now.UnixMilli(),
 		Joined:    now.UnixMilli(),
+	}
+	if m.Address.IsValid() {
+		item.Address = m.Address.String()
 	}
 	av, err := attributevalue.MarshalMap(item)
 	if err != nil {
@@ -193,6 +198,26 @@ func (d *Dynamo) Heartbeat(ctx context.Context, userID string) error {
 			return fmt.Errorf("%w: %s", ErrNotFound, userID)
 		}
 		return fmt.Errorf("team: heartbeat %s: %w", userID, err)
+	}
+	return nil
+}
+
+func (d *Dynamo) SetAddress(ctx context.Context, userID string, addr netip.Addr) error {
+	_, err := d.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                aws.String(d.table),
+		Key:                      map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: awsx.TeamTableKey("member", userID)}},
+		UpdateExpression:         aws.String("SET #addr = :addr"),
+		ConditionExpression:      aws.String("attribute_exists(pk)"), // as in Heartbeat
+		ExpressionAttributeNames: map[string]string{"#addr": "address"},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":addr": &types.AttributeValueMemberS{Value: addr.String()},
+		},
+	})
+	if err != nil {
+		if isConditional(err) {
+			return fmt.Errorf("%w: %s", ErrNotFound, userID)
+		}
+		return fmt.Errorf("team: set the address of %s: %w", userID, err)
 	}
 	return nil
 }
@@ -305,6 +330,9 @@ func (d *Dynamo) toMember(it memberItem) Member {
 		Context:   Context(it.Context),
 		Heartbeat: time.UnixMilli(it.Heartbeat).UTC(),
 		Joined:    time.UnixMilli(it.Joined).UTC(),
+	}
+	if a, err := netip.ParseAddr(it.Address); err == nil {
+		m.Address = a
 	}
 	if d.now().Sub(m.Heartbeat) > d.heartbeatAfter {
 		m.State = StateOffline

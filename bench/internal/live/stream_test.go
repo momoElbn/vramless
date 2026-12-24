@@ -21,7 +21,7 @@ data: [DONE]
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Turn{PromptTokens: 10, OutputTokens: 21, TTFTS: 1, DecodeTokensPerS: 10, WallS: 3}
+	want := Turn{PromptTokens: 10, OutputTokens: 21, TTFTS: 1, DecodeTokensPerS: 10, WallS: 3, Text: "ac"}
 	if got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}

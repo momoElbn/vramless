@@ -30,3 +30,15 @@ func TestNewestCoding(t *testing.T) {
 		t.Errorf("the committed coding result: %v, %v", c, err)
 	}
 }
+
+// The committed team-capacity result is what admission enforces, so it has to
+// be read, and to say what was measured.
+func TestNewestTeamCapacity(t *testing.T) {
+	tc, err := NewestTeamCapacity()
+	if err != nil || tc == nil {
+		t.Fatalf("team capacity = %v, %v", tc, err)
+	}
+	if tc.Units <= 0 || tc.Model == "" || tc.Instance == "" {
+		t.Errorf("team capacity = %+v", tc)
+	}
+}

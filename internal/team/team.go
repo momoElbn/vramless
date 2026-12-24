@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 )
 
@@ -101,6 +102,27 @@ type Member struct {
 	Heartbeat time.Time
 	// Joined is when they joined.
 	Joined time.Time
+	// Address is the public address their computer was last on, which the
+	// stack's security group lets in; the zero Addr when it isn't known.
+	Address netip.Addr
+}
+
+// AddressWindow is how long after a member's last heartbeat the security group
+// still lets their address in. It is long, so that a laptop closed for the
+// night finds its rule again; past it, the gateway adds the rule back within a
+// minute of starting.
+const AddressWindow = 24 * time.Hour
+
+// Addresses are the public addresses a team's security group lets in: those of
+// the members heard from within AddressWindow.
+func Addresses(members []Member, now time.Time) []netip.Addr {
+	var out []netip.Addr
+	for _, m := range members {
+		if m.Address.IsValid() && now.Sub(m.Heartbeat) <= AddressWindow {
+			out = append(out, m.Address)
+		}
+	}
+	return out
 }
 
 // Usage is one member's usage on one UTC day.
@@ -165,6 +187,9 @@ type Store interface {
 	ListMembers(ctx context.Context) ([]Member, error)
 	// Heartbeat says a member's gateway is running now.
 	Heartbeat(ctx context.Context, userID string) error
+	// SetAddress records the public address a member's computer is on. A
+	// member who left is ErrNotFound, not made again.
+	SetAddress(ctx context.Context, userID string, addr netip.Addr) error
 	// RecordUsage adds a request's tokens to a member's day.
 	RecordUsage(ctx context.Context, userID string, prompt, completion int) error
 	// Usage returns every member's usage on a UTC day, YYYY-MM-DD.
