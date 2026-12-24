@@ -23,7 +23,7 @@ func TestModelsListTable(t *testing.T) {
 		},
 		{ID: "small", Status: catalog.StatusCandidate, Tier: catalog.TierTrial, InstanceTypes: []string{"c7i.xlarge"}, Fallback: "off"},
 	}}
-	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return c, nil }, scoreLoaders{}, cloudEnv{})
+	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return c, nil }, nil, cloudEnv{})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetArgs([]string{"list"})
@@ -41,7 +41,7 @@ func TestModelsListTable(t *testing.T) {
 
 func TestModelsListLoadError(t *testing.T) {
 	boom := errors.New("bad catalog")
-	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return nil, boom }, scoreLoaders{}, cloudEnv{})
+	cmd := newModelsCmd(func() (*catalog.Catalog, error) { return nil, boom }, nil, cloudEnv{})
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"list"})
@@ -64,42 +64,19 @@ func TestModelsListEmbeddedCatalog(t *testing.T) {
 }
 
 // madeUpScores are not Artificial Analysis's: the boxes only show them.
-// glm-5 is unscored, as a model Artificial Analysis doesn't list.
-func madeUpScores() (*results.Frontier, error) {
-	score := func(v float64) results.FrontierScore { return results.FrontierScore{Score: &v} }
-	return &results.Frontier{
-		Source: "Artificial Analysis", Index: "Intelligence Index", Version: "5", Date: "2026-12-15",
-		URL:    "https://artificialanalysis.ai/api/v2/language/models/free",
-		Models: map[string]results.FrontierScore{"kimi-k3.1": score(11.5), "ergo": score(10), "deepseek-v3.2": score(9.25), "glm-5": {}},
-	}, nil
-}
-
-// madeUpCapability is not Epoch's: the boxes only show it. glm-5 is
-// unscored.
-func madeUpCapability() (*results.Frontier, error) {
-	score := func(v float64) results.FrontierScore { return results.FrontierScore{Score: &v} }
-	return &results.Frontier{
-		Source: "Epoch AI", Index: "Epoch Capabilities Index", Date: "2026-12-17", URL: "https://epoch.ai/data/benchmark_data.zip",
-		Models: map[string]results.FrontierScore{"kimi-k3.1": score(160), "ergo": score(155), "kimi-k2.5": score(145), "deepseek-v3.2": score(140), "glm-5": {}},
-	}, nil
-}
-
-// madeUpCoding is not Epoch's: the boxes only show it. ergo is unscored.
-func madeUpCoding() (*results.Coding, error) {
-	score := func(v float64) results.CodingScore { return results.CodingScore{Score: &v} }
+// glm-5 and mistral-5-nano are unscored.
+func madeUpScores() (*results.Coding, error) {
+	score := func(v float64) results.CodingScore { return results.CodingScore{Score: &v, Version: "Made up (max)"} }
 	return &results.Coding{
-		Source: "Epoch AI", Benchmark: "MirrorCode", License: "CC BY 4.0", Date: "2026-12-16", URL: "https://epoch.ai/data/benchmark_data.zip",
-		Models: map[string]results.CodingScore{"kimi-k3.1": score(40), "glm-5": score(95.5), "ergo": {}},
+		Source: "Artificial Analysis", Benchmark: "Terminal-Bench 4.1", License: "Made up", Date: "2026-12-16", URL: "https://example.com/scores",
+		Models: map[string]results.CodingScore{"kimi-k3.1": score(80), "ergo": score(45.5), "deepseek-v3.2": score(30), "glm-5": {},
+			"qwen4-35b": score(20), "muse-glimmer-1.5": score(33.3), "mistral-5-nano": {}},
 	}, nil
 }
 
-func loaders(aa scoresLoader) scoreLoaders {
-	return scoreLoaders{capability: madeUpCapability, aa: aa, coding: madeUpCoding}
-}
-
-func (h *harness) models(scores scoresLoader, args ...string) string {
+func (h *harness) models(scores codingLoader, args ...string) string {
 	h.t.Helper()
-	out, err := h.run(newModelsCmd(models.Load, loaders(scores), h.env), "", args...)
+	out, err := h.run(newModelsCmd(models.Load, scores, h.env), "", args...)
 	if err != nil {
 		h.t.Fatalf("models: %v\n%s", err, out)
 	}
@@ -116,30 +93,24 @@ func TestModelsBoxes(t *testing.T) {
 	golden(t, "models_scored.golden.txt", h.models(madeUpScores, "--provider", "openrouter"))
 	golden(t, "models_bedrock.golden.txt", h.models(madeUpScores, "--provider", "bedrock"))
 
-	// Without AA scores, no AA column.
-	none := func() (*results.Frontier, error) { return nil, nil }
-	out := h.models(none)
-	if strings.Contains(out, "AA") {
-		t.Errorf("an AA column without AA scores:\n%s", out)
+	// Without a score file, nothing is claimed or credited.
+	out := h.models(func() (*results.Coding, error) { return nil, nil })
+	if strings.Contains(out, "%") || strings.Contains(out, "by Artificial Analysis") || strings.Contains(out, "as released") {
+		t.Errorf("scores or a credit without a score file:\n%s", out)
 	}
-	contains(t, out, "SCORE (ECI)", "Sources: Epoch AI, CC BY 4.0 (score, coding) 2026-12-17 · Bedrock prices ")
+	contains(t, out, "not tested", "Sources: Bedrock prices ")
 
-	// Sorted by score: the best ECI first, the unscored last.
-	out = h.models(madeUpScores, "--sort", "score")
-	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo, default)"), strings.Index(out, "GLM 5 (glm-5)"); i < 0 || i > j || j > k {
-		t.Errorf("--sort score doesn't put Kimi K3.1 (160), then Ergo (155), ..., then GLM 5 (unscored):\n%s", out)
-	}
 	// Sorted by coding: the best first, the unscored last.
 	out = h.models(madeUpScores, "--sort", "coding")
-	if i, j := strings.Index(out, "GLM 5 (glm-5)"), strings.Index(out, "Kimi K3.1 (kimi-k3.1)"); i < 0 || j < 0 || i > j {
-		t.Errorf("--sort coding doesn't put GLM 5 (95.5) before Kimi K3.1 (40):\n%s", out)
+	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo, default)"), strings.Index(out, "GLM 5 (glm-5)"); i < 0 || i > j || j > k {
+		t.Errorf("--sort coding doesn't put Kimi K3.1 (80), then Ergo (45.5), ..., then GLM 5 (unscored):\n%s", out)
 	}
 	// Sorted by cost: the cheapest first.
 	out = h.models(madeUpScores, "--sort", "cost")
 	if i, j := strings.Index(out, "DeepSeek V3.2"), strings.Index(out, "Kimi K3.1 (kimi-k3.1)"); i < 0 || j < 0 || i > j {
 		t.Errorf("--sort cost doesn't put DeepSeek V3.2 before Kimi K3.1:\n%s", out)
 	}
-	if _, err := h.run(newModelsCmd(models.Load, loaders(madeUpScores), h.env), "", "--sort", "speed"); err == nil {
+	if _, err := h.run(newModelsCmd(models.Load, madeUpScores, h.env), "", "--sort", "speed"); err == nil {
 		t.Error("--sort speed was taken")
 	}
 
@@ -181,7 +152,6 @@ func TestCostLevelsAndBars(t *testing.T) {
 	if rows[0].Cost != "medium" || rows[1].Cost != "low" {
 		t.Errorf("output-heavy: %+v", rows)
 	}
-	score := func(v float64) *float64 { return &v }
 	// The bar: eighths of a cell, ten cells wide.
 	for _, tc := range []struct {
 		frac  float64
@@ -203,19 +173,19 @@ func TestCostLevelsAndBars(t *testing.T) {
 	if costMark("medium", true) != "●●○ medium" || costMark("high", false) != "high" || costMark("", true) != "-" {
 		t.Error("costMark")
 	}
-	// The ECI bar runs from 130 to the best shown.
+	// The coding bar's scale is fixed, 0–100.
+	score := func(v float64) *float64 { return &v }
 	for _, tc := range []struct {
 		s    *float64
 		want string
 	}{
-		{score(160.9), "██████████ 160.9"},
-		{score(145.45), "█████░░░░░ 145.4"},
-		{score(130), "░░░░░░░░░░ 130.0"},
-		{score(120), "░░░░░░░░░░ 120.0"},
-		{nil, "not scored"},
+		{score(68.2), "██████▉░░░ 68.2%"},
+		{score(0), "░░░░░░░░░░ 0.0%"},
+		{score(100), "██████████ 100.0%"},
+		{nil, "not tested"},
 	} {
-		if got := eciBar(tc.s, 160.9, true); got != tc.want {
-			t.Errorf("eciBar(%v) = %q, want %q", tc.s, got, tc.want)
+		if got := codingBar(tc.s, true); got != tc.want {
+			t.Errorf("codingBar(%v) = %q, want %q", tc.s, got, tc.want)
 		}
 	}
 }
@@ -246,6 +216,38 @@ func TestModelsJSONAndRouting(t *testing.T) {
 	}
 	if !v.AWS || v.Frontier[0].Name != "ergo" || !v.Frontier[0].Default || len(v.Team) == 0 || len(v.Budget) != 2 {
 		t.Errorf("view = %+v", v)
+	}
+}
+
+// The committed coding scores name every model the boxes show, so that a new
+// model isn't "not tested" because someone forgot it, and no other.
+func TestCommittedCodingCoversTheCatalog(t *testing.T) {
+	cat, err := models.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := results.NewestCoding()
+	if err != nil || c == nil {
+		t.Fatalf("coding scores: %v, %v", c, err)
+	}
+	shown := map[string]bool{}
+	for name := range cat.Fallbacks {
+		shown[name] = true
+	}
+	for _, m := range cat.Models {
+		if m.Tier == catalog.TierBudget || m.Tier == catalog.TierPremium || m.Tier == catalog.TierTeam {
+			shown[m.Family] = true
+		}
+	}
+	for name := range shown {
+		if _, ok := c.Models[name]; !ok {
+			t.Errorf("%s has no entry: add its score, or null when it hasn't been run", name)
+		}
+	}
+	for name := range c.Models {
+		if !shown[name] {
+			t.Errorf("%s isn't a model the boxes show", name)
+		}
 	}
 }
 

@@ -25,7 +25,9 @@ Then it asks where frontier models run:
 
 **Backups (Bedrock).** When the frontier model refuses a request (its limit, or throttling), the gateway sends it at once to the next model in the stack's `backups`, Kimi K2.5, then GLM 5, then DeepSeek V3.2, then MiniMax M2.5, and stays on the one that answered for a minute. Only when all of them refuse does it wait, at most 30 s, before the request waits for the GPU. `init --backups off` turns them off; `init --backups <models>` names others from `vramless models`, where backups are marked. Kimi K2.5 and GLM 5 are on Bedrock's Legacy list, with end of life on 2027-04-25.
 
-**`vramless models`** shows each frontier model with a green circle when your account can call it as it is (red when it needs a request to AWS, such as a quota of 0), a bar for Epoch AI's Capabilities Index (a general score, not coding alone), Epoch's MirrorCode coding score where Epoch has run the model, a cost level and the price per 1M tokens.
+**`vramless models`** shows each frontier model with a green circle when your account can call it as it is (red when it needs a request to AWS, such as a quota of 0), a coding score, a cost level and the price per 1M tokens.
+
+The GPU models in the boxes above it have the same score, so the two compare. It is of the models as released; Vramless runs compressed builds of them, which may do a little worse.
 
 Bedrock with its backups suits a developer's fallback. For a team, or hybrid mode all day, OpenRouter, your own API, or higher Bedrock limits from AWS may suit better.
 
@@ -34,12 +36,11 @@ The keys are stored only in SSM in your AWS account (`/vramless/<stack>/openrout
 On OpenRouter, also turn on **ZDR endpoints only** at [openrouter.ai/settings/privacy](https://openrouter.ai/settings/privacy): Vramless already asks for zero retention on every request, and this makes it the account's rule.
 
 Choose a model with `vramless models`. Its Frontier box shows, for each model:
-- a coding bar: [Epoch AI](https://epoch.ai/benchmarks)'s MirrorCode score, 0–100 (CC BY 4.0);
-- the Artificial Analysis Intelligence Index, a general score;
+- a coding score: Terminal-Bench 4.1, the share of its terminal tasks the model finished, as run by [Artificial Analysis](https://artificialanalysis.ai/evaluations/terminalbench-4-1), or "not tested" (the backups haven't been run on it);
 - a cost level, low, medium or high: the model's price for a typical request as a multiple of the cheapest model listed (on Bedrock, the cheapest that works on a new account; low under 2×, medium under 5×, high from 5×), weighed by your own last 30 days of use;
 - the price per 1M tokens.
 
-`--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](../bench/results/).
+`--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the newest `coding-<date>.json` in [bench/results/](../bench/results/).
 
 **Context size.** On a stack with no GPU (`gpu: "off"`), `context` and `max_output` in `~/.vramless/config.yaml` set the token limits opencode is told for the model, in place of the catalog's. A smaller `context` makes opencode compact a session sooner, and on a model billed per token that makes each request cheaper. Run `vramless up` after editing the file: it rewrites opencode's config.
 

@@ -26,19 +26,7 @@ import (
 // catalogLoader returns the model catalog; models.Load in the binary.
 type catalogLoader func() (*catalog.Catalog, error)
 
-// scoresLoader returns the newest committed frontier scores, or nil;
-// results.NewestFrontier in the binary.
-type scoresLoader func() (*results.Frontier, error)
-
-// scoreLoaders are the committed scores the Frontier box shows: Epoch's
-// Capabilities Index (the bar), its MirrorCode (coding), and the Artificial
-// Analysis index (AA). Any may be nil.
-type scoreLoaders struct {
-	capability, aa scoresLoader
-	coding         codingLoader
-}
-
-func newModelsCmd(load catalogLoader, scores scoreLoaders, env cloudEnv) *cobra.Command {
+func newModelsCmd(load catalogLoader, scores codingLoader, env cloudEnv) *cobra.Command {
 	var (
 		stack, provider, sortBy string
 		asJSON                  bool
@@ -55,17 +43,20 @@ Frontier  the frontier models through the stack's provider (OpenRouter or
           Bedrock; --provider shows the other), one of which answers while the
           GPU is off or busy (--fallback): whether a new AWS account can call
           it as it is (green) or needs a request to AWS first (red), open
-          weights or not, a score bar, a cost level, and the price per 1M
+          weights or not, a coding score, a cost level, and the price per 1M
           tokens
 
-The bar is Epoch AI's Capabilities Index (ECI), a general score fitted
-across Epoch's benchmarks, from 130 to the best model shown; CODING is
-Epoch's MirrorCode (0–100), where Epoch has run the model. Both come from the
-newest results of bench/frontier that this release has. The cost level is the
-price of a typical request (your last 30 days' mix of input and output tokens,
-or 1M of each) as a multiple of the cheapest model shown (on Bedrock, the
-cheapest that works on a new account): low under 2x, medium
-under 5x, high from 5x. It compares the models; it isn't a budget.
+Terminal-Bench 4.1 (AA) is the coding score: the share of the benchmark's
+tasks, real work in a terminal, that the model finished on its own when
+Artificial Analysis (AA) ran it, at the model's best reasoning setting. "not
+tested" means it hasn't been run. For the GPU models it is the score of the
+model as released; Vramless runs compressed builds, which may do a little
+worse. The numbers are the newest this release has.
+
+The cost level is the price of a typical request (your last 30 days' mix of
+input and output tokens, or 1M of each) as a multiple of the cheapest model
+shown (on Bedrock, the cheapest that works on a new account): low under 2x,
+medium under 5x, high from 5x. It compares the models; it isn't a budget.
 
 On OpenRouter, prices are the median of the zero-retention providers that
 serve the model with tool calls, read from OpenRouter now (free). On Bedrock
@@ -75,15 +66,15 @@ prices, inference profiles, quotas) and changes nothing; without AWS
 credentials those are left out.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !slices.Contains([]string{sortDefault, sortScore, sortCoding, sortCost}, sortBy) {
-				return fmt.Errorf("--sort %s: use score, coding or cost", sortBy)
+			if !slices.Contains([]string{sortDefault, sortCoding, sortCost}, sortBy) {
+				return fmt.Errorf("--sort %s: use coding or cost", sortBy)
 			}
 			return runModels(cmd.Context(), cmd.OutOrStdout(), load, scores, env, modelsOptions{stack: stack, provider: provider, sort: sortBy, json: asJSON})
 		},
 	}
 	cmd.Flags().StringVar(&stack, "stack", "", "the stack whose region and routing to show (default: VRAMLESS_STACK, else dev)")
 	cmd.Flags().StringVar(&provider, "provider", "", "show the frontier models through openrouter or bedrock (default: the stack's provider)")
-	cmd.Flags().StringVar(&sortBy, "sort", sortDefault, "order the frontier models by score (the ECI bar, best first), coding (MirrorCode) or cost (cheapest first)")
+	cmd.Flags().StringVar(&sortBy, "sort", sortDefault, "order the frontier models by coding (best first) or cost (cheapest first)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the rows as JSON")
 	cmd.AddCommand(newModelsListCmd(load))
 	return cmd
@@ -107,12 +98,6 @@ type modelsView struct {
 	Premium  []gpuRow      `json:"premium"`
 	Team     []gpuRow      `json:"team"`
 	Frontier []frontierRow `json:"frontier"`
-	// Scores says where the AA scores come from; nil when this release has
-	// none.
-	Scores *scoreSource `json:"scores"`
-	// Capability says where the ECI scores come from; nil when this release
-	// has none.
-	Capability *scoreSource `json:"capability"`
 	// Coding says where the coding scores come from; nil when this release
 	// has none.
 	Coding *codingSource `json:"coding"`
@@ -133,6 +118,10 @@ type gpuRow struct {
 	// SpotLow and SpotHigh are USD an hour now; nil when unknown.
 	SpotLow  *float64 `json:"spot_low"`
 	SpotHigh *float64 `json:"spot_high"`
+	// Coding is the coding score, 0–100, of the model as its maker released
+	// it, not of the compressed build served; nil when unscored.
+	Coding        *float64 `json:"coding"`
+	CodingVersion string   `json:"coding_version,omitempty"`
 }
 
 type frontierRow struct {
@@ -143,12 +132,7 @@ type frontierRow struct {
 	// OutOfBox: a new account calls it without a request to AWS (the
 	// catalog's out_of_box_checked), and this account's quota isn't 0.
 	OutOfBox bool `json:"out_of_box"`
-	// Capability is Epoch's Capabilities Index; nil when unscored.
-	Capability *float64 `json:"capability"`
-	// Score is the Artificial Analysis Intelligence Index, a general score;
-	// nil when unscored.
-	Score *float64 `json:"score"`
-	// Coding is Epoch AI's MirrorCode score, 0–100; nil when unscored.
+	// Coding is the coding score, 0–100; nil when unscored.
 	Coding        *float64 `json:"coding"`
 	CodingVersion string   `json:"coding_version,omitempty"`
 	// Cost is the model's third by the price of a typical request: low,
@@ -179,15 +163,7 @@ type frontierRow struct {
 	NoRouteWhy string   `json:"no_route,omitempty"`
 }
 
-type scoreSource struct {
-	Source  string `json:"source"`
-	Index   string `json:"index"`
-	Version string `json:"version"`
-	Date    string `json:"date"`
-	URL     string `json:"url"`
-}
-
-func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders scoreLoaders, env cloudEnv, o modelsOptions) error {
+func runModels(ctx context.Context, out io.Writer, load catalogLoader, loadCoding codingLoader, env cloudEnv, o modelsOptions) error {
 	stackFlag := o.stack
 	cat, err := load()
 	if err != nil {
@@ -216,8 +192,21 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 	}
 	v.AWS = err == nil
 
+	var coding map[string]results.CodingScore // by family or fallback name; nil without scores
+	if loadCoding != nil {
+		cs, err := loadCoding()
+		if err != nil {
+			return err
+		}
+		if cs != nil {
+			coding = cs.Models
+			v.Coding = &codingSource{Source: cs.Source, Benchmark: cs.Benchmark, License: cs.License, Date: cs.Date, URL: cs.URL}
+		}
+	}
+
 	for _, m := range cat.Models {
 		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: m.InstanceTypes, Context: m.Context}
+		row.Coding, row.CodingVersion = coding[m.Family].Score, coding[m.Family].Version
 		if v.AWS && m.Enabled() {
 			if p, err := pricing.Now(ctx, clients, row.InstanceTypes); err == nil && p.SpotHigh > 0 {
 				row.SpotLow, row.SpotHigh = &p.SpotLow, &p.SpotHigh
@@ -233,32 +222,6 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 		}
 	}
 
-	var sc, eci *results.Frontier
-	if loaders.aa != nil {
-		if sc, err = loaders.aa(); err != nil {
-			return err
-		}
-	}
-	if sc != nil {
-		v.Scores = &scoreSource{Source: sc.Source, Index: sc.Index, Version: sc.Version, Date: sc.Date, URL: sc.URL}
-	}
-	if loaders.capability != nil {
-		if eci, err = loaders.capability(); err != nil {
-			return err
-		}
-	}
-	if eci != nil {
-		v.Capability = &scoreSource{Source: eci.Source, Index: eci.Index, Date: eci.Date, URL: eci.URL}
-	}
-	var cs *results.Coding
-	if loaders.coding != nil {
-		if cs, err = loaders.coding(); err != nil {
-			return err
-		}
-	}
-	if cs != nil {
-		v.Coding = &codingSource{Source: cs.Source, Benchmark: cs.Benchmark, License: cs.License, Date: cs.Date, URL: cs.URL}
-	}
 	def := cat.DefaultFallback()
 	var offered []string
 	for _, n := range slices.Sorted(maps.Keys(cat.Fallbacks)) {
@@ -278,15 +241,7 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loaders s
 	for i, name := range names {
 		fb := cat.Fallbacks[name]
 		row := frontierRow{Name: name, Title: fb.Name, Default: name == def, OpenWeights: fb.OpenWeights, PriceDate: fb.PriceDate, OutOfBox: fb.OutOfBox()}
-		if sc != nil {
-			row.Score = sc.Models[name].Score
-		}
-		if eci != nil {
-			row.Capability = eci.Models[name].Score
-		}
-		if cs != nil {
-			row.Coding, row.CodingVersion = cs.Models[name].Score, cs.Models[name].Version
-		}
+		row.Coding, row.CodingVersion = coding[name].Score, coding[name].Version
 		if provider == config.ProviderOpenRouter {
 			row.OpenRouter, row.PriceDate = fb.OpenRouter, ""
 			v.Frontier[i] = row
@@ -352,9 +307,10 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	u.Headline(version.Get().Short())
 	routing := v.Routing
 	fmt.Fprintf(out, "Stack %s · %s · routing %s\n\n", v.Stack, v.Region, routing)
+	utf8 := u.Env().UTF8
 	gpuLines := func(rows []gpuRow) []string {
 		lines := tableLines(func(tab io.Writer) {
-			fmt.Fprintln(tab, "MODEL\tGPU\tCONTEXT\tSPOT NOW")
+			fmt.Fprintln(tab, "MODEL\tGPU\tCONTEXT\tTerminal-Bench 4.1 (AA)\tSPOT NOW")
 			for _, r := range rows {
 				ctx := "not measured"
 				if r.Context > 0 {
@@ -367,7 +323,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 				case r.SpotHigh != nil:
 					spot = moneyRange(*r.SpotLow, *r.SpotHigh) + " an hour"
 				}
-				fmt.Fprintf(tab, "%s\t%s\t%s\t%s\n", r.ID, strings.Join(r.InstanceTypes, ", "), ctx, spot)
+				fmt.Fprintf(tab, "%s\t%s\t%s\t%s\t%s\n", r.ID, strings.Join(r.InstanceTypes, ", "), ctx, codingBar(r.Coding, utf8), spot)
 			}
 		})
 		if !v.AWS {
@@ -384,8 +340,10 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			fmt.Fprintln(out)
 		}
 	}
+	if v.Coding != nil {
+		fmt.Fprintf(out, "%s\n\n", u.Dim("Terminal-Bench scores are of the models as released; Vramless runs compressed builds of them."))
+	}
 
-	utf8 := u.Env().UTF8
 	row := func(r frontierRow) (model, weights, price string) {
 		model, weights, price = fmt.Sprintf("%s (%s)", r.Title, r.Name), "closed", "-"
 		if r.Default {
@@ -399,37 +357,11 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		}
 		return model, weights, price
 	}
-	// AA is shown only when it scores a model shown.
-	withAA := false
-	for _, r := range v.Frontier {
-		withAA = withAA || r.Score != nil
-	}
-	aa := func(r frontierRow) string {
-		if !withAA {
-			return ""
-		}
-		if r.Score == nil {
-			return "\t-"
-		}
-		return fmt.Sprintf("\t%g", *r.Score)
-	}
-	aaHead := ""
-	if withAA {
-		aaHead = "\tAA"
-	}
-	top := topScore(v.Frontier)
-	// sources is the box's last line: where the scores and prices come from
-	// (Epoch's licence and Artificial Analysis's terms ask for the credit).
+	// sources is the box's last line: where the scores and prices come from.
 	sources := func(prices string) string {
 		var parts []string
-		switch {
-		case v.Capability != nil:
-			parts = append(parts, "Epoch AI, CC BY 4.0 (score, coding) "+v.Capability.Date)
-		case v.Coding != nil:
-			parts = append(parts, "Epoch AI, CC BY 4.0 (coding) "+v.Coding.Date)
-		}
-		if withAA && v.Scores != nil {
-			parts = append(parts, "Artificial Analysis (AA) "+v.Scores.Date)
+		if v.Coding != nil {
+			parts = append(parts, fmt.Sprintf("%s by %s (coding) %s", v.Coding.Benchmark, v.Coding.Source, v.Coding.Date))
 		}
 		if prices != "" {
 			parts = append(parts, prices)
@@ -439,14 +371,14 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	var lines []string
 	if v.Provider == string(config.ProviderOpenRouter) {
 		lines = tableLines(func(tab io.Writer) {
-			fmt.Fprintln(tab, "MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
+			fmt.Fprintln(tab, "MODEL\tWEIGHTS\tTerminal-Bench 4.1 (AA)\tCOST\t$ IN / OUT PER 1M\tZDR PROVIDERS")
 			for _, r := range v.Frontier {
 				model, weights, price := row(r)
 				providers := "-"
 				if r.Endpoints > 0 {
 					providers = fmt.Sprint(r.Endpoints)
 				}
-				fmt.Fprintf(tab, "%s\t%s\t%s\t%s%s\t%s\t%s\t%s\n", model, weights, eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, providers)
+				fmt.Fprintf(tab, "%s\t%s\t%s\t%s\t%s\t%s\n", model, weights, codingBar(r.Coding, utf8), costMark(r.Cost, utf8), price, providers)
 			}
 		})
 		lines = append(lines, "")
@@ -466,7 +398,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 		green, red = "ok", "no"
 	}
 	lines = tableLines(func(tab io.Writer) {
-		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tSCORE (ECI)\tCODING"+aaHead+"\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
+		fmt.Fprintln(tab, "  MODEL\tWEIGHTS\tTerminal-Bench 4.1 (AA)\tCOST\t$ IN / OUT PER 1M\tVIA\tPROCESSED IN\t")
 		for _, r := range v.Frontier {
 			model, weights, price := row(r)
 			via, where, note := "-", "", ""
@@ -487,8 +419,8 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			if r.Backup {
 				note = strings.TrimPrefix(note+", a backup", ", ")
 			}
-			fmt.Fprintf(tab, "%s %s\t%s\t%s\t%s%s\t%s\t%s\t%s\t%s\t%s\n", circleStandIn(r.ready()), model, weights,
-				eciBar(r.Capability, top, utf8), mirrorCode(r.Coding), aa(r), costMark(r.Cost, utf8), price, via, where, note)
+			fmt.Fprintf(tab, "%s %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", circleStandIn(r.ready()), model, weights,
+				codingBar(r.Coding, utf8), costMark(r.Cost, utf8), price, via, where, note)
 		}
 	})
 	for i, l := range lines {
