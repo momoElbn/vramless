@@ -96,6 +96,19 @@
       "spot_low": null,
       "spot_high": null,
       "coding": null
+    },
+    {
+      "id": "muse-glimmer-1.5-team-1m",
+      "enabled": false,
+      "instance_types": [
+        "g7e.2xlarge",
+        "g7e.4xlarge"
+      ],
+      "context": 0,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": 33.3,
+      "coding_version": "Made up (max)"
     }
   ],
   "frontier": [

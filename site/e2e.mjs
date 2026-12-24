@@ -106,33 +106,13 @@ await test("the box under the pointer glows blue and follows it", async () => {
   await ctx.close();
 });
 
-await test("the numbers count up and the terminal prints itself", async () => {
+await test("the terminal prints itself", async () => {
   const ctx = await browser.newContext({ viewport: viewports.desktop });
   const page = await ctx.newPage();
   await page.goto(base + "/");
-  const first = page.locator(".stat .big span").first();
-  await first.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(2200);
-  assert.equal((await first.textContent()).trim(), "1,048,576", "the figure doesn't end on its real value");
   await page.locator(".terminal").first().scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   assert.equal(await page.locator(".terminal.go").count(), 1, "the terminal never started printing");
-  await ctx.close();
-});
-
-await test("the stat boxes keep their size while the numbers count", async () => {
-  const ctx = await browser.newContext({ viewport: viewports.desktop });
-  const page = await ctx.newPage();
-  await page.goto(base + "/");
-  const cards = page.locator(".stat");
-  await cards.first().scrollIntoViewIfNeeded();
-  const sizes = new Set();
-  for (let i = 0; i < 14; i++) {
-    const boxes = await cards.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
-    sizes.add(boxes.join(","));
-    await page.waitForTimeout(150);
-  }
-  assert.equal(sizes.size, 1, "the boxes changed size while counting: " + [...sizes].join(" | "));
   await ctx.close();
 });
 

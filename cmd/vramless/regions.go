@@ -245,6 +245,13 @@ func runScores(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	if err != nil {
 		return err
 	}
+	printScores(out, u, v)
+	return nil
+}
+
+// printScores shows a view: a box per tier, then the account's quotas when the
+// view has them.
+func printScores(out io.Writer, u *ui.UI, v regionsView) {
 	fmt.Fprintf(out, "Will AWS have a Spot GPU for you? From 1 (unlikely) to 10 (very likely), and the price an hour now\n\n")
 	for _, t := range v.Tiers {
 		u.Box(strings.ToUpper(t.Tier[:1])+t.Tier[1:], tableLines(func(tab io.Writer) {
@@ -259,6 +266,18 @@ func runScores(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		})...)
 		fmt.Fprintln(out)
 	}
+	if len(v.Quotas) > 0 {
+		printQuotas(u, v)
+		fmt.Fprintln(out)
+	}
+	u.Notef("Scores change during the day. Choose a region: `vramless init --region <region>`")
+	u.Notef("In ca-central-1 your GPU and what you send it stay in Canada.")
+	u.Notef("Frontier models may run elsewhere: `--fallback off` turns them off.")
+}
+
+// printQuotas shows the account's GPU Spot quota in each Region, and where to
+// ask for more.
+func printQuotas(u *ui.UI, v regionsView) {
 	lines := tableLines(func(tab io.Writer) {
 		fmt.Fprintln(tab, "REGION\tWHERE\tQUOTA\tENOUGH FOR")
 		for _, q := range v.Quotas {
@@ -280,10 +299,6 @@ func runScores(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 		lines = append(lines, "  "+q.URL)
 	}
 	u.Box("Your Spot quota for these GPUs", lines...)
-	fmt.Fprintln(out)
-	u.Notef("Scores change during the day. Choose a region: `vramless init --region <region>`")
-	u.Notef("In ca-central-1 your GPU and what you send it stay in Canada. Frontier models may run elsewhere: `--fallback off` turns them off.")
-	return nil
 }
 
 // scoreCell is a GPU's score and price in one Region.

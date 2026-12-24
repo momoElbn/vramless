@@ -28,4 +28,5 @@ Your Spot quota for these GPUs:
     https://us-west-2.console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-3819A6DF?region=us-west-2
 
 Scores change during the day. Choose a region: `vramless init --region <region>`
-In ca-central-1 your GPU and what you send it stay in Canada. Frontier models may run elsewhere: `--fallback off` turns them off.
+In ca-central-1 your GPU and what you send it stay in Canada.
+Frontier models may run elsewhere: `--fallback off` turns them off.

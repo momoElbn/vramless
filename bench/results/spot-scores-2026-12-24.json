@@ -1,0 +1,223 @@
+{
+  "date": "2026-12-24",
+  "source": "vramless scores --json (v0.5.3), run from the maintainer's account at about 20:38 UTC",
+  "note": "score: AWS's Spot placement score, 1 to 10, of the region's best zone for one instance. spot_low and spot_high: USD an hour across the region's zones at that moment. Both change during the day. The account's quotas are left out.",
+  "tiers": [
+    {
+      "tier": "budget",
+      "vcpus": 16,
+      "gpus": [
+        {
+          "instance_type": "g6.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 1,
+              "zone": "cac1-az2",
+              "spot_low": 0.4454,
+              "spot_high": 1.3223
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "use1-az4",
+              "spot_low": 0.9762,
+              "spot_high": 1.0402
+            },
+            {
+              "region": "us-east-2",
+              "score": 1,
+              "zone": "use2-az1",
+              "spot_low": 0.9471,
+              "spot_high": 0.9691
+            },
+            {
+              "region": "us-west-2",
+              "score": 9,
+              "zone": "usw2-az2",
+              "spot_low": 0.6954,
+              "spot_high": 0.813
+            }
+          ]
+        },
+        {
+          "instance_type": "gr6.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 1,
+              "zone": "cac1-az2",
+              "spot_low": 0.5331,
+              "spot_high": 0.5989
+            },
+            {
+              "region": "us-east-1",
+              "score": 1,
+              "zone": "use1-az4",
+              "spot_low": 0.8401,
+              "spot_high": 1.095
+            },
+            {
+              "region": "us-east-2",
+              "score": 7,
+              "zone": "use2-az2",
+              "spot_low": 0.618,
+              "spot_high": 0.6859
+            },
+            {
+              "region": "us-west-2",
+              "score": 2,
+              "zone": "usw2-az3",
+              "spot_low": 0.7757,
+              "spot_high": 1.1025
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tier": "premium",
+      "vcpus": 8,
+      "gpus": [
+        {
+          "instance_type": "g7.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 9,
+              "zone": "cac1-az1",
+              "spot_low": 1.4519,
+              "spot_high": 1.8318
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "use1-az2",
+              "spot_low": 0.8862,
+              "spot_high": 1.0195
+            },
+            {
+              "region": "us-east-2",
+              "score": 9,
+              "zone": "use2-az2",
+              "spot_low": 1.3711,
+              "spot_high": 1.391
+            },
+            {
+              "region": "us-west-2",
+              "score": 9,
+              "zone": "usw2-az4",
+              "spot_low": 1.0958,
+              "spot_high": 1.3162
+            }
+          ]
+        },
+        {
+          "instance_type": "g7.2xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 9,
+              "zone": "cac1-az4",
+              "spot_low": 1.2732,
+              "spot_high": 1.287
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "use1-az1",
+              "spot_low": 0.8872,
+              "spot_high": 0.9766
+            },
+            {
+              "region": "us-east-2",
+              "score": 9,
+              "zone": "use2-az2",
+              "spot_low": 1.1555,
+              "spot_high": 1.1713
+            },
+            {
+              "region": "us-west-2",
+              "score": 9,
+              "zone": "usw2-az1",
+              "spot_low": 0.8629,
+              "spot_high": 1.321
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "tier": "team",
+      "vcpus": 8,
+      "gpus": [
+        {
+          "instance_type": "g7e.2xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 1,
+              "zone": "cac1-az1",
+              "spot_low": 2.8745,
+              "spot_high": 2.8745
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "use1-az2",
+              "spot_low": 2.7439,
+              "spot_high": 2.812
+            },
+            {
+              "region": "us-east-2",
+              "score": 1,
+              "zone": "use2-az3",
+              "spot_low": 2.455,
+              "spot_high": 2.508
+            },
+            {
+              "region": "us-west-2",
+              "score": 9,
+              "zone": "usw2-az4",
+              "spot_low": 0.3607,
+              "spot_high": 2.4363
+            }
+          ]
+        },
+        {
+          "instance_type": "g7e.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 1,
+              "zone": "cac1-az1",
+              "spot_low": 1.768,
+              "spot_high": 1.768
+            },
+            {
+              "region": "us-east-1",
+              "score": 9,
+              "zone": "use1-az6",
+              "spot_low": 2.2685,
+              "spot_high": 3.3365
+            },
+            {
+              "region": "us-east-2",
+              "score": 2,
+              "zone": "use2-az3",
+              "spot_low": 2.4076,
+              "spot_high": 2.7282
+            },
+            {
+              "region": "us-west-2",
+              "score": 4,
+              "zone": "usw2-az1",
+              "spot_low": 2.5934,
+              "spot_high": 3.6539
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

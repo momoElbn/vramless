@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx/awsfake"
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
+	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/models"
 )
 
@@ -154,4 +158,24 @@ func TestAStackInTheUS(t *testing.T) {
 	// A path under the home directory is written with the separators the golden file uses.
 	out = regexp.MustCompile(`\$HOME[^\s)]*`).ReplaceAllStringFunc(strings.ReplaceAll(out, h.home, "$HOME"), filepath.ToSlash)
 	golden(t, "up_us_dry_run.golden.txt", out)
+}
+
+// The website shows real scores: the committed result, as `vramless scores`
+// prints it (the account's quotas aren't in the file).
+func TestScoresOnTheWebsite(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "bench", "results", "spot-scores-2026-12-24.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v regionsView
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t)
+	h.env.screen = func(io.Writer) ui.Env { return ui.Env{Terminal: true, UTF8: true, Width: 150} }
+	var out bytes.Buffer
+	u := h.env.output(&out)
+	printScores(&out, u, v)
+	u.Stop()
+	golden(t, "scores_site.golden.txt", seen(t, h, out.String()))
 }

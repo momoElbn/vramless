@@ -50,39 +50,19 @@ path: /
   </div>
 </section>
 
-<section class="wrap reveal" id="tested">
+<section class="wrap reveal" id="regions">
   <div class="section-head">
-    <h2>Tested on a real <span class="blue">AWS account.</span></h2>
-    <p>Every figure here was measured on the maintainer's own account. The raw results are public in the repository.</p>
+    <h2>Run it in Canada<br><span class="blue">or the US.</span></h2>
+    <p>Your GPU runs in the AWS region you choose. Keep your data in Canada, or go where AWS has the most Spot GPUs to spare.</p>
   </div>
-  <div class="grid g4">
-    <div class="card stat">
-      <div class="label">Context</div>
-      <div class="big"><span data-source="bench/results/context-qwen4-35b-2026-12-15.json">1,048,576</span></div>
-      <div class="unit">tokens, measured on the GPU</div>
-      <div class="meter"><i class="full"></i></div>
-      <div class="foot">One RTX PRO 6000 with 96 GB</div>
-    </div>
-    <div class="card stat">
-      <div class="label">Speed</div>
-      <div class="big"><span data-source="bench/results/phase9-live-2026-12-15.json">232–249</span></div>
-      <div class="unit">tokens a second in opencode</div>
-      <div class="foot">Qwen4 35B-A3B FP8, four real coding tasks</div>
-    </div>
-    <div class="card stat">
-      <div class="label">First token, GPU off</div>
-      <div class="big"><span data-source="bench/results/phase10-live-2026-12-16.json">1.4 s</span></div>
-      <div class="unit">answered by the frontier fallback</div>
-      <div class="foot">The GPU wakes meanwhile</div>
-    </div>
-    <div class="card stat">
-      <div class="label">Billing</div>
-      <div class="big"><span data-source="bench/results/coldstart-2026-12-15.json" data-derived="billed_s minus agent_uptime_s">13 s</span></div>
-      <div class="unit">between billed time and uptime</div>
-      <div class="foot"><span data-source="bench/results/coldstart-2026-12-15.json">562 s</span> billed for <span data-source="bench/results/coldstart-2026-12-15.json">549 s</span> of uptime</div>
-    </div>
+  <div class="grid g2">
+    <div class="card"><div class="kicker">Canada <span class="pill">Default</span></div><h3>When data has to stay in Canada.</h3><p>For companies with strict rules on where their code and data are processed.</p><ul><li>The GPU, the model weights and your prompts to them stay in Montreal, <code>ca-central-1</code></li><li>Turn frontier models off, and no prompt is processed outside Canada</li><li>The Premium tier's GPUs scored <span data-source="bench/results/spot-scores-2026-12-24.json">9</span> out of 10 here too, at a higher price than in Virginia</li></ul></div>
+    <div class="card"><div class="kicker">United States</div><h3>When you want a GPU sooner.</h3><p>For everyone else: compare three regions, and take the one with the most Spot capacity.</p><ul><li>Virginia, Ohio or Oregon: <code>us-east-1</code>, <code>us-east-2</code>, <code>us-west-2</code></li><li>Budget and Team GPUs scored <span data-source="bench/results/spot-scores-2026-12-24.json">9</span> out of 10 in Virginia and Oregon, and <span data-source="bench/results/spot-scores-2026-12-24.json">1</span> in Canada</li><li>Your prompts to the GPU stay in the region you pick</li></ul></div>
   </div>
-  <p class="source">Live checks on the maintainer's account in ca-central-1, December 15–16, 2026. A cold GPU takes minutes to boot (about <span data-source="bench/results/phase9-live-2026-12-15.json" data-derived="boots.0.boot_s.ready, 550.8 s">9 minutes</span> on its first boot), which is what the frontier fallback is for.</p>
+  <div class="scores gap-top">
+    {{terminal scores_site.golden.txt|vramless scores|The terminal output of vramless scores: for each tier, its GPU types with their Spot placement score and Spot price in Canada, Virginia, Ohio and Oregon}}
+  </div>
+  <p class="source">Each cell is AWS's Spot placement score, from 1 (unlikely to have a GPU for you) to 10 (very likely), and the Spot price an hour in US dollars. Read on December 24, 2026; both change during the day. The command also shows your account's GPU quota in each region and where to ask AWS for more.</p>
 </section>
 
 <section class="band reveal" id="modes">
