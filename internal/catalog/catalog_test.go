@@ -258,6 +258,8 @@ func TestFallbackProviders(t *testing.T) {
 		{"openrouter only", Fallback{Name: "O", OpenRouter: "maker/o", OpenRouterChecked: "2026-12-16", Context: 1000}, ""},
 		{"bedrock only", bedrock, ""},
 		{"both", func() Fallback { f := bedrock; f.OpenRouter, f.OpenRouterChecked = "maker/b", "2026-12-16"; return f }(), ""},
+		{"backup not checked", func() Fallback { f := bedrock; f.Backup = 1; return f }(), "a backup must work on a new account"},
+		{"backup checked", func() Fallback { f := bedrock; f.Backup, f.OutOfBoxChecked = 1, "2026-12-17"; return f }(), ""},
 		{"neither", Fallback{Name: "N", Context: 1000}, "give openrouter, bedrock_model_id, or both"},
 		{"bad id", Fallback{Name: "O", OpenRouter: "Maker O", OpenRouterChecked: "2026-12-16", Context: 1000}, "want OpenRouter's"},
 		{"no date", Fallback{Name: "O", OpenRouter: "maker/o", Context: 1000}, "openrouter_checked"},

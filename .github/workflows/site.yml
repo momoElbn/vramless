@@ -12,6 +12,7 @@ on:
       - "cmd/vramless/testdata/*.golden.txt"
       - "bench/results/*.json"
       - "README.md"
+      - "models/catalog.yaml"
       - ".github/workflows/site.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "cmd/vramless/testdata/*.golden.txt"
       - "bench/results/*.json"
       - "README.md"
+      - "models/catalog.yaml"
       - "deploy/terraform/site/**"
       - ".github/workflows/site.yml"
   workflow_dispatch:

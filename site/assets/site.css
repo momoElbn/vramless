@@ -379,7 +379,12 @@ tbody tr:hover { background: rgba(22, 104, 236, 0.06); }
 
 /* narrow screens */
 .swipe { display: none; }
+td > code { white-space: nowrap; }
 @media (max-width: 900px) {
+  .nav nav, .nav-end { gap: 6px; }
+  .nav ul { gap: 0; }
+  .nav ul a { padding: 6px; font-size: 13px; white-space: nowrap; }
+  .nav .btn { padding-left: 12px; padding-right: 12px; white-space: nowrap; }
   .g3, .g4, .steps { grid-template-columns: 1fr 1fr; }
   .g5 { grid-template-columns: 1fr 1fr; }
   .g5 > .card, .g5 > .card:nth-child(4), .g5 > .card:nth-child(5) { grid-column: auto; }

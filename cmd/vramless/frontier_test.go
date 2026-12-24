@@ -38,7 +38,10 @@ func TestFrontierRoute(t *testing.T) {
 		{"kimi-k3.1", catalog.RoutingAuto, "us.moonshotai.kimi-k3.1", ""},
 		{"kimi-k3.1", catalog.RoutingGlobal, "global.moonshotai.kimi-k3.1", ""},
 		{"glm-5", catalog.RoutingAuto, "zai.glm-5", ""},
-		{"ergo", catalog.RoutingCountry, "", "where no frontier model on Bedrock has one; set routing to auto"},
+		{"haiku", catalog.RoutingAuto, "ca.anthropic.claude-haiku-5-5", ""},
+		{"sonnet", catalog.RoutingCountry, "ca.anthropic.claude-sonnet-5-5", ""},
+		{"minimax-m2.5", catalog.RoutingAuto, "minimax.minimax-m2.5", ""},
+		{"ergo", catalog.RoutingCountry, "", "those that have one: haiku, sonnet"},
 		{"nope", catalog.RoutingAuto, "", "is not in the catalog"},
 	} {
 		_, route, err := frontierRoute(cat, stackWith(tc.fallback, tc.routing))
@@ -62,7 +65,8 @@ func TestFrontierOptions(t *testing.T) {
 		t.Fatalf("options = %+v: want the default first, every model, then off", opts)
 	}
 	for _, o := range opts[:len(opts)-1] {
-		if !strings.Contains(o.Label, "no ca profile for routing: country") {
+		canada := o.Value == "haiku" || o.Value == "sonnet"
+		if strings.Contains(o.Label, "no ca profile for routing: country") == canada || strings.Contains(o.Label, "needs a ") != canada {
 			t.Errorf("%s: %q", o.Value, o.Label)
 		}
 	}

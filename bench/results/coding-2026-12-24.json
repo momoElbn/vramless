@@ -1,0 +1,50 @@
+{
+  "source": "Artificial Analysis",
+  "benchmark": "Terminal-Bench 4.1",
+  "license": "Artificial Analysis Terms of Use (https://artificialanalysis.ai/docs/legal/Terms-of-Use.pdf)",
+  "citation": "Terminal-Bench 4.1, run by Artificial Analysis, artificialanalysis.ai. Read from the site and written here by hand, rounded to one decimal",
+  "url": "https://artificialanalysis.ai/evaluations/terminalbench-4-1",
+  "date": "2026-12-24",
+  "models": {
+    "deepseek-v3.2": {
+      "score": null
+    },
+    "ergo": {
+      "score": 49.0,
+      "version": "Amazon Ergo"
+    },
+    "glm-5": {
+      "score": null
+    },
+    "haiku": {
+      "score": 33.3,
+      "version": "Claude Haiku 5.5 (Max)"
+    },
+    "kimi-k2.5": {
+      "score": null
+    },
+    "kimi-k3.1": {
+      "score": 68.2,
+      "version": "Kimi K3.1 Pro (Max)"
+    },
+    "minimax-m2.5": {
+      "score": null
+    },
+    "mistral-5-nano": {
+      "score": 32.8,
+      "version": "Mistral 5 Nano (Max)"
+    },
+    "muse-glimmer-1.5": {
+      "score": 34.8,
+      "version": "Muse Glimmer 1.5 (Xhigh)"
+    },
+    "qwen4-35b": {
+      "score": 21.2,
+      "version": "Qwen4 35B A3B (Xhigh)"
+    },
+    "sonnet": {
+      "score": 65.2,
+      "version": "Claude Sonnet 5.5 (Max, Default Fallback)"
+    }
+  }
+}

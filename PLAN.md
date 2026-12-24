@@ -106,13 +106,15 @@ vramless status [--stack dev]
   - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
     - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
     - the Artificial Analysis Intelligence Index as a number, marked general;
-    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: a model's typical-request price as a multiple of the cheapest model in the box: under 2× low, under 5× medium, 5× and more high, so models at close prices share a level (D23; the first rule, the distinct prices spread evenly over the three levels, put Ergo on high next to Kimi K3.1 at four times its price). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or dollar threshold is written in the code, and a model without a price gets no level;
+    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: a model's typical-request price as a multiple of the cheapest model in the box (on Bedrock, the cheapest that works on a new account, D33): under 2× low, under 5× medium, 5× and more high, so models at close prices share a level (D23; the first rule, the distinct prices spread evenly over the three levels, put Ergo on high next to Kimi K3.1 at four times its price). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or dollar threshold is written in the code, and a model without a price gets no level;
     - for Bedrock, the regions and the quota as above; for OpenRouter, how many zero-retention providers serve it.
   - **Frontier, from D23 (2026-12-17):** `vramless models` starts with the headline. Each Bedrock row starts with a green circle when a new account calls the model as it is (the catalog's `out_of_box_checked`), the account's quota for it isn't 0 and the routing reaches it, else a red one with the reason (`ok` and `no` without UTF-8). The default is marked `(name, default)`. Under the table the box has only a legend, one line per circle colour, and one line of sources with their dates (Epoch AI with its licence, Artificial Analysis when its column shows, the prices); `--help` explains the bar and the cost levels. The bar becomes Epoch AI's Capabilities Index (ECI) from the newest `frontier-capability-<date>.json`, a general score fitted across Epoch's benchmarks, marked as not coding alone, drawn from 130 to the best model shown (the frontier models all score well above 130, and a bar from 0 would hide their differences); the number after it. MirrorCode stays as a number (CODING), "-" where Epoch hasn't run the model. The Artificial Analysis column shows only when it scores a model shown. `--sort score` orders by the index.
 
-    `--sort score|coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. `--help` says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
+  - **Scores, from D34 (2026-12-24), replacing those above:** the Budget, Premium, Team and Frontier boxes each have one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis, a bar on a fixed 0–100 scale and the percentage, "not tested" when it hasn't been run. It comes from the newest `bench/results/coding-<date>.json`, written by hand, with a key for each catalog `family` and fallback name (`null` when not run). Under the GPU boxes a line says the scores are of the models as released; the Frontier box's sources line credits Artificial Analysis. `--json`: each row has `coding` and `coding_version`, and `coding` at the top names the source; `score`, `scores` and `capability` are gone.
 
-  `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits Artificial Analysis, as its data terms ask, and from Phase 10A Epoch AI ("Epoch AI, Capabilities & benchmarking, epoch.ai", CC BY 4.0). `vramless models list` keeps Phase 1's table.
+    `--sort coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. `--help` says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
+
+  `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits the source of the scores. `vramless models list` keeps Phase 1's table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`). On a **team** stack a plain `down` disconnects this member only: the shared GPU stays for teammates and turns itself off when idle, and the membership and usage history stay; `--remove` deletes the whole team (every member's place and usage), and says so before it asks. Whether a stack is a team's comes from its recorded variables in S3 as well as from the config, so both hold for a computer that left the team or never joined it.
 - **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10B, in hybrid mode, a `Hybrid` row names the model that answers the plan agent and where (a Bedrock quota of 0 for it is a problem), the `Today` row counts only the fallback's requests ("answered by the fallback"), and a `Planning` row has today's hybrid requests, tokens and $. From Phase 10A it names the frontier provider (row `Frontier`), the saved hybrid model, and, for OpenRouter (row `Spend`), the month's spend on the Vramless key, its cap and what is left; today's refusals by cause go on the `Today` row and each cause is a problem with its fix (credits used up, the key's cap, a new account's limit, throttling). On a **team** stack (Phase 12) it also lists every member — active and offline — with the context each reserves and what each has used today (requests, input and output tokens).
 
@@ -249,6 +251,22 @@ models:
     variant: 512K
     instance_types: [g7.2xlarge]
     ...
+  # Phase 12B's models: weights pinned, image, context and max_output left out
+  # until the live check, so none can be deployed yet.
+  - id: muse-glimmer-1.5-budget-512k       # budget: [g6.4xlarge, gr6.4xlarge]
+    family: muse-glimmer-1.5
+    variant: 512K
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    ...
+  - id: muse-glimmer-1.5-premium-1m        # premium: [g7.4xlarge], the same weights
+    family: muse-glimmer-1.5
+    variant: 1M
+    ...
+  - id: mistral-5-nano-team-1m             # team: [g7e.2xlarge, g7e.4xlarge]
+    family: mistral-5-nano
+    variant: 1M
+    hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
+    ...
   - id: dev-tiny                          # local development only, not a tier the CLI offers
     tier: trial
     family: dev-tiny
@@ -260,7 +278,7 @@ models:
     context: 32768                         # what clients are told; the server is started with it
     max_output: 4096                       # the most one answer may take from the context
 
-fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of the box (D23), as the Frontier box shows them
+fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of the box (D23), and those marked red that need a request to AWS (D33)
   ergo:          { bedrock_model_id: amazon.ergo-1.0, open_weights: true, default: true, out_of_box_checked: 2026-12-17,
                    profiles: { us: us.amazon.ergo-1.0, global: global.amazon.ergo-1.0 }, call_in: { us: us-east-1 } }   # D23
   kimi-k3.1:     { bedrock_model_id: moonshotai.kimi-k3.1, open_weights: true, out_of_box_checked: 2026-12-17,
@@ -268,6 +286,9 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
   kimi-k2.5:     { bedrock_model_id: moonshotai.kimi-k2.5, open_weights: true, backup: 1, call_in: { us: us-east-1 }, ... }      # D22
   glm-5:         { bedrock_model_id: zai.glm-5, open_weights: true, backup: 2, call_in: { us: us-east-1 }, ... }                 # D22
   deepseek-v3.2: { bedrock_model_id: deepseek.v3.2, open_weights: true, backup: 3, call_in: { us: us-east-1 }, ... }             # D23
+  minimax-m2.5:  { bedrock_model_id: minimax.minimax-m2.5, open_weights: true, backup: 4, call_in: { us: us-east-1 }, ... }       # D33
+  haiku:         { bedrock_model_id: anthropic.claude-haiku-5-5, profiles: { ca: ..., us: ..., global: ... }, ... }    # D33: no out_of_box_checked
+  sonnet:        { bedrock_model_id: anthropic.claude-sonnet-5-5, profiles: { ca: ..., us: ..., global: ... }, ... }   # D33: no out_of_box_checked
 # Every entry also has: name (as shown, "Kimi K3.1"); endpoint: converse; context and max_output from its model card
 # (max_output left out when the card states none); retention: zero (the card says Bedrock keeps nothing) or required
 # (the model fails under data retention mode none); no_images: true when its Bedrock card lists no image input (Ergo,
@@ -291,7 +312,8 @@ fallbacks:   # the frontier models on Bedrock (D19) a new account calls out of t
 # Its geo quota is then the one in that Region, and routing treats it like that country's profile. backup: <rank>
 # marks the models a new Bedrock stack gets as backups, 1 first (config contract); no two share a rank.
 # out_of_box_checked: <YYYY-MM-DD> is the day a new account called the model without a quota request, a form or a
-# sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0.
+# sales contact (D23): `vramless models` marks it green, and red without it or when the account's quota is 0. The
+# default and the backups must have it (D33).
 
 # There is no gpu_profiles section any more (Phase 12A, D30): each model
 # carries its own instance_types, root_gb and spot_allocation, so a tier's
@@ -302,6 +324,7 @@ Validation rules:
 - A set `revision` is the full 40-character commit SHA, and a set `image` is pinned as `name@sha256:<digest>`. Branches and bare tags are rejected.
 - Every model has a `tier` (budget, premium or team; `trial` is the local-development CPU model, not a tier the CLI offers), a `family`, a `variant`, at least one `instance_types` entry (each an EC2 instance type), and a positive `root_gb`. `legacy_ids` are model ids the variant answers as.
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
+- A model's optional `notice` is what a person must know before choosing it, such as a license with conditions: `init` and `up` show it and ask whether to go on (Phase 12B).
 - A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
@@ -310,7 +333,7 @@ Validation rules:
 
 Other rules:
 - Values shown as `<…>` are left out of the file until the phase that pins or measures them.
-- A model is **enabled** (deployable) once `hf_repo`, `revision` and `image` are all set. `vramless models list` shows the others as not enabled.
+- A model is **enabled** (deployable) once `hf_repo`, `revision` and `image` are all set. `vramless models list` shows the others as not enabled. A model that waits for its live check leaves `image` out, with the image to check in a comment; its `instance_types` are then the ones it will be measured on (Phase 12B).
 - Defaults: `status: candidate`, `max_concurrency: 1`. Unknown keys are errors.
 - The CLI embeds the catalog (`models/models.go`). Installed binaries have no `evals/`, so the stable-evidence rule runs in CI (`go test ./models`).
 
@@ -479,8 +502,8 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 | **v0.1** | Solo, hybrid and frontier-only modes on macOS and Linux (ca-central-1), installed with Homebrew or an archive; the vramless.com site | up to 11 |
 | **v0.2** | Windows, with a one-line install (WinGet, Scoop) and the desktop notifications | 11C, 11E |
 | **v0.3** | US regions | 11B |
-| **v0.4** | Team mode, with the team-capacity benchmark, and the tier picker (tier → model → context) | 12A, 12, 13B (`team-capacity`) |
-| **v0.5** | Scale mode, with its benchmarks | 13A, 13B (`scale-*`) |
+| **v0.5** | Team mode, with the team-capacity benchmark, the tier picker (tier → model → context) and more models. v0.4 was skipped | 12A, 12, 12B, 13B (`team-capacity`) |
+| **v0.6** | Scale mode, with its benchmarks | 13A, 13B (`scale-*`) |
 | **v1.0** | The official launch: benchmarks and docs generated from result files, and a short list of clear, simple issues for what's coming and what's open to contribute | 13, 14–16, 17 |
 
 **Where v0.1 stands:** released as `v0.1.0` on 2026-12-18 (commit 9e7999f, GitHub release with the four archives, SBOMs and `checksums.txt`, and the cask in `momoElbn/homebrew-tap`). The first tag run failed at the tap step because the `HOMEBREW_TAP_TOKEN` secret held the wrong value; the release and tag were deleted (nobody had installed them), the secret was corrected and the tag was pushed again, and the second run passed. Still open, in Phase 11's 🟠 checks: the install on a second machine, the cost reconciliation against Cost Explorer, and the Lighthouse run on the live site.
@@ -867,7 +890,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `bench/frontier` tests against a recorded Artificial Analysis response.
 
 **🟠 Live checks**
-- [ ] `go run ./bench/frontier` with a free Artificial Analysis key: the result file is committed, and `vramless models` shows its scores.
+- Dropped (D34, 2026-12-24): `go run ./bench/frontier` with a free Artificial Analysis key. The tool is removed.
 - [x] With the GPU at zero and the default fallback (Kimi K3.1), the first opencode request starts streaming quickly from Bedrock, with tool calls working, and later requests move to the GPU on their own once it's ready. Timings are recorded.
 - [ ] FIS Spot interruption mid-session:
   - nothing hangs;
@@ -930,7 +953,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] With a new OpenRouter account: `init` connects it in the browser and the key is only in SSM; with credits added, Phase 10's cold start answers from OpenRouter with tool calls (`X-Vramless-Backend: openrouter`), and `status` shows the month's spend.
 - [ ] Phase 10's FIS Spot interruption with OpenRouter as the fallback: nothing hangs, requests that haven't started streaming finish on the fallback or wait for the GPU, and none gets a 429. In `bench/results/spot-reclaim-<date>.json`.
 - [ ] A request for a model that no zero-retention provider serves fails instead of going elsewhere; the error is recorded.
-- [ ] `go run ./bench/frontier`: the result file has Epoch's coding scores, and `vramless models` shows the bars and cost levels.
+- Dropped (D34, 2026-12-24): `go run ./bench/frontier` for Epoch's coding scores. The tool is removed.
 - [x] `go run ./bench/agentic` against a new account's Bedrock: agent sessions on Kimi K3.1, Kimi K3 and Nova 2 Lite, a smaller `max_tokens`, the global profile, and a pool with sessions at once. In `bench/results/bedrock-agentic-2026-12-16.json`.
 - [x] `go run ./bench/agentic` on the backup candidates (models on demand in us-east-1, and Ergo), then Kimi K3.1 alone and the pool with backups, three sessions at once while Kimi K3.1 is throttled. In `bench/results/bedrock-pool-2026-12-17.json`.
 - [ ] With the gateway (`vramless serve`) and a stack with backups: while Kimi K3.1 is throttled, opencode's requests are answered by a backup with no 429 reaching it, and `X-Vramless-Backend: bedrock` with `frontier_model` set in the usage rows. (2026-12-17: passed with a probe script sending agent-shaped requests, not opencode itself, so still open: `bench/results/pool-live-2026-12-17.json`.)
@@ -1078,7 +1101,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - README: what the product is, the quickstart (the install page's commands must match it), how it works, the modes, privacy, the roadmap and links; the long reference parts live in `docs/frontier-models.md` and `docs/development.md`;
   - tag `v0.1.0` (the person's step, with a token that can write the tap as the `HOMEBREW_TAP_TOKEN` secret).
 - **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
-  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home; Product (the five modes: solo, hybrid, frontier only, and, marked Coming, team and scale; the budget, premium and frontier tiers); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
+  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home; Product (the five modes: solo, hybrid, frontier only, and, marked Coming, team and scale; the budget, premium and frontier tiers); Models (added 2026-12-24: every GPU and frontier model of the catalog; `site/check.mjs` fails when a model is missing, or its context or "Coming" mark differs from the catalog's; no scores or prices, which `vramless models` shows); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
   - **Look:** the ad video's. Colors sampled from `vramless-apple-v5f-draft-1080x1080.mp4`: near-white pages with a cool blue wash (`#f6fafb` to `#e7f0f7`), ink `#1a1b1f`, the accent blue of the app icon and the highlighted words (about `#1668ec`), and a near-black terminal (`#1a1a1c`). Large, tight headlines with one accent-colored phrase ("Then vramless up."), frosted white cards with soft shadows, generous space, scroll-linked reveals and the app icon and wordmark of the video. Motion: the page you go to fades in over the one you leave (cross-document view transitions, no JavaScript); blocks, cards and bars come in as they scroll into view, numbers count up, terminals print themselves; on a desktop the hero follows the pointer, the floating cards drift and the diagram's edges flow; the box under the pointer lifts and glows blue, and so does the current page in the top bar; command blocks have a Copy button. All of it stops under `prefers-reduced-motion`, and every page works without JavaScript. The top bar has no Install entry: the Get started button is that page. The page must score at least 95 on Lighthouse's performance, accessibility, best-practices and SEO on desktop and mobile.
   - **Phones:** every page works at 320 to 414 px wide with no sideways scroll. The menu is a solid sheet with thumb-sized rows that closes on Escape, a tap outside or a link; terminal windows shrink their banner to fit and scroll long lines; command blocks wrap and keep Copy on its own row; the flow diagrams keep a readable size and scroll sideways with a hint; tables become stacked cards; a tap leaves no card glowing. `site/e2e.mjs` tests the menu and that no page scrolls sideways on a phone.
   - **Screenshots:** the CLI's real output, set in a dark terminal window with a soft shadow in the page's colors: real HTML text, not images, so it is selectable and sharp. `site/build.mjs` fills each window from a golden file of the commands (`{{terminal <golden>|…}}`), and `site/check.mjs` fails when the text shown differs from its golden file. Only goldens without invented figures are used: the fixtures behind `cost`, `models` and the dev-tiny `init` and `up` have made-up numbers, so they stay off the site.
@@ -1298,7 +1321,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 12A — The tier picker: tier → model → context (D30)
 
-**Goal:** `init` and the first `up` of a stack guide the person from a tier to a concrete model and context, and the catalog is shaped so adding a model later is a catalog change, not a code change. Released with Phase 12 in v0.4.0.
+**Goal:** `init` and the first `up` of a stack guide the person from a tier to a concrete model and context, and the catalog is shaped so adding a model later is a catalog change, not a code change. Released with Phase 12 in v0.5.0.
 
 **Why:** the catalog had one model per tier with one context shared by every instance type, which could not express the Premium tier's two GPUs (the g7.4xlarge serves 1M, the g7.2xlarge's 32 GiB of RAM hangs at more than 512K), and the tier question listed models rather than tiers.
 
@@ -1320,6 +1343,50 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Cost cap:** $0 — the picker reads Spot prices and placement scores, which are free; no instance is created.
 
 **Needs:** nothing; it is a catalog and CLI change. Phase 12 builds on the tier names.
+
+---
+
+### Phase 12B — A second model family per tier: Muse Glimmer 1.5 and Mistral 5 Nano
+
+**Goal:** each tier offers a choice besides Qwen4 35B-A3B, and each new model is offered only once Vramless has run it. Qwen4 stays every tier's default.
+
+**Why these:** both are open-weight models whose makers publish higher agentic-coding scores than Qwen4's, and each has a vLLM recipe for a GPU like its tier's. Those scores are the makers' own pages'; none is quoted here, because no committed result has them. The evals (Phase 16) decide.
+
+| Model id | Tier | GPU | Weights | Context to check |
+|---|---|---|---|---|
+| `muse-glimmer-1.5-budget-512k` | Budget | g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 524,288 |
+| `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | the same | 1,048,576 |
+| `mistral-5-nano-team-1m` | Team | g7e.2xlarge, g7e.4xlarge (one RTX PRO 6000, 96 GB) | Mistral 5 Nano Preview (NemoChonk Nano), MXFP4 | 1,048,576 |
+
+**Changes**
+- **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
+- **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation.
+- **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in VRAMLESS.md (D32). From then on the picker asks the family question in that tier.
+- **Frontier models (added 2026-12-24, D33):** the catalog adds MiniMax M2.5, the fourth backup, and Claude Haiku 5.5 and Claude Sonnet 5.5, which need a request to AWS: red in `vramless models`, marked in `init`'s question, never the default or a backup. They have a Canada profile, so `routing: country` from Canada works with `--fallback haiku` or `sonnet` once AWS raises the quota; with no model named, frontier models still go off.
+- **Coding scores (added 2026-12-24, D34):** every box of `vramless models` has one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis (CLI contract). It replaces the Capabilities Index, MirrorCode and the Artificial Analysis index, and `bench/frontier`, which read them, is removed; the result files it wrote stay, as the evidence of earlier decisions.
+- **Mistral's license:** a model may carry a `notice` (Contracts: Model catalog). `mistral-5-nano-team-1m` has one: a company that made more than $1B in revenue over 12 months, or that sells access to models, needs an agreement with Mistral. When the model is chosen, `init` and `up` show it after a ⚠️ and ask "Do you still want to proceed?", with no highlighted. No goes back to the first question ("Which tier?") in `init` and in a stack's first `up`; `up --model` on a stack that exists stops and changes nothing. With no one to ask (`--yes`, `--dry-run`, no terminal), the notice is printed. Muse Glimmer 1.5 is Apache 2.0 and has none.
+
+**Open questions, for the live checks**
+- **Glimmer on an L4:** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
+- **Glimmer on Premium (answered 2026-12-24):** 1M fits next to the drafter, and vLLM starts with the drafter's pinned `revision`.
+- **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13B) for each model: Qwen4's result says nothing about this one.
+
+**Done when**
+- [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context until their live check; Qwen4 comes first in each tier.
+- [x] The `vramless models` golden outputs show them as not enabled.
+- [x] The license notice for `mistral-5-nano-team-1m`: tests that `init` and a first `up` ask, that no goes back to the tier question, that no on an existing stack changes nothing, and that `--yes` prints it.
+- [x] Coding score tests (D34): the boxes with a score, without one and without a score file; `--sort coding`; the committed file has an entry for each model shown.
+- [x] Frontier tests (D33): the backups' order with MiniMax M2.5; Haiku and Sonnet red, with a Canada route; `routing: country` still turning frontier models off when none is named.
+- [x] `make lint test` green.
+
+**🟠 Live checks** (each on a throwaway stack, with `image` set on the branch; Premium first, as the g7.4xlarge had the best Spot placement score of the three on 2026-12-23)
+- [x] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/` (2026-12-24, `premium-glimmer-g7-4xlarge-2026-12-24.json`; docs/live-checks.md).
+- [ ] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4.
+- [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
+
+**Cost cap:** $15.
+
+**Needs:** Phase 12A. The team check needs g7e Spot capacity, which ca-central-1 didn't have on 2026-12-23.
 
 ---
 
@@ -1476,7 +1543,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
 - README with a GIF of a real session.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
-- **Issues for what's coming:** a short, clear and simple GitHub issue for each planned release (v0.2 to v0.5) and each open contribution, each with what it is, why, and how to start in a few lines, labelled `good first issue` where it is one. The roadmap on the site and in the README link to them.
+- **Issues for what's coming:** a short, clear and simple GitHub issue for each planned release (v0.2 to v0.6) and each open contribution, each with what it is, why, and how to start in a few lines, labelled `good first issue` where it is one. The roadmap on the site and in the README link to them.
 
 **Done when**
 - [ ] The docs-source CI check passes on the site.
@@ -1508,6 +1575,7 @@ Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.
 | 11 Cost + release | $10 |
 | 11B US regions | $10 |
 | 12 Team on ASG | $10 |
+| 12B More models per tier | $15 |
 | 13 Benchmarks | $40 |
 | 13A Scale mode | $40 |
 | 13B Team and scale benchmarks | $50 |

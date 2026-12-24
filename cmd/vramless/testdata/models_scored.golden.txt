@@ -1,21 +1,28 @@
 Stack dev · ca-central-1 · routing auto
 
 Budget:
-  MODEL                GPU                      CONTEXT    SPOT NOW
-  qwen4-35b-budget-1m  g6.4xlarge, gr6.4xlarge  1,048,576  -
+  MODEL                         GPU                      CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-budget-1m           g6.4xlarge, gr6.4xlarge  1,048,576     ##........ 20.0%         -
+  muse-glimmer-1.5-budget-512k  g6.4xlarge, gr6.4xlarge  not measured  ###....... 33.3%         not deployable yet
 
 Premium:
-  MODEL                   GPU         CONTEXT    SPOT NOW
-  qwen4-35b-premium-1m    g7.4xlarge  1,048,576  -
-  qwen4-35b-premium-512k  g7.2xlarge  524,288    -
+  MODEL                        GPU         CONTEXT    Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-premium-1m         g7.4xlarge  1,048,576  ##........ 20.0%         -
+  qwen4-35b-premium-512k       g7.2xlarge  524,288    ##........ 20.0%         -
+  muse-glimmer-1.5-premium-1m  g7.4xlarge  1,048,576  ###....... 33.3%         -
 
 Team:
-  MODEL              GPU                       CONTEXT    SPOT NOW
-  qwen4-35b-team-1m  g7e.2xlarge, g7e.4xlarge  1,048,576  -
+  MODEL                   GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-team-1m       g7e.2xlarge, g7e.4xlarge  1,048,576     ##........ 20.0%         -
+  mistral-5-nano-team-1m  g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet
+
+Terminal-Bench scores are of the models as released; Vramless runs compressed builds of them.
 
 Frontier (through OpenRouter):
-  MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  ZDR PROVIDERS
-  Amazon Ergo 1.0 (ergo, default)  open     ########.. 155.0  -       10    low   0.9 / 2.8          1
-  Kimi K3.1 (kimi-k3.1)            open     ########## 160.0  40      11.5  low   2 / 5              2
+  MODEL                            WEIGHTS  Terminal-Bench 4.1 (AA)  COST  $ IN / OUT PER 1M  ZDR PROVIDERS
+  Amazon Ergo 1.0 (ergo, default)  open     #####..... 45.5%         low   0.9 / 2.8          1
+  Claude Haiku 5.5 (haiku)         closed   not tested               -     -                  -
+  Claude Sonnet 5.5 (sonnet)       closed   not tested               -     -                  -
+  Kimi K3.1 (kimi-k3.1)            open     ########.. 80.0%         low   2 / 5              2
   
-  Sources: Epoch AI, CC BY 4.0 (score, coding) 2026-12-17 · Artificial Analysis (AA) 2026-12-15 · OpenRouter's zero-retention providers, now
+  Sources: Terminal-Bench 4.1 by Artificial Analysis (coding) 2026-12-16 · OpenRouter's zero-retention providers, now

@@ -140,6 +140,10 @@ func frontierOptions(ctx context.Context, cat *catalog.Catalog, c *awsx.Clients,
 			label += ", the default"
 		}
 		label += ")"
+		request := ""
+		if fb.OnBedrock() && !fb.OutOfBox() {
+			request = " · needs a request to AWS"
+		}
 		s := stack
 		s.Fallback = n
 		switch _, route, err := frontierRoute(cat, s); {
@@ -147,8 +151,11 @@ func frontierOptions(ctx context.Context, cat *catalog.Catalog, c *awsx.Clients,
 			label += " · no " + string(catalog.Country(stack.Region)) + " profile for routing: " + string(stack.Routing)
 		case c != nil:
 			if q := awsx.BedrockQuotaCheck(ctx, c.In(route.Region), fb.Name, route.QuotaCode); q.Problem != "" && !q.Warning {
-				label += " · needs a quota increase (" + route.QuotaCode + ")"
+				request = " · needs a quota increase (" + route.QuotaCode + ")"
 			}
+			label += request
+		default:
+			label += request
 		}
 		out = append(out, ui.Option{Label: label, Value: n})
 	}

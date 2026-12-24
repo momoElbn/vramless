@@ -13,6 +13,8 @@ vramless up                  # finds the stack, makes nothing new, starts the ga
 
 `up` on the second computer does not set the stack up again. It reads what the first one set up, plans against it, and only asks (and changes the stack for both computers) if what you chose here differs: a different model or idle timeout, for example. `vramless down` turns the GPU off for everyone. `vramless down --remove` deletes the stack from either computer, and the next `up` anywhere sets it up again.
 
+On a **team** stack (`vramless up --tier team`) several people share the GPU, so `vramless down` only disconnects your computer: the GPU stays on for the others and turns itself off when everyone is idle. `vramless team leave` gives up your place, and `vramless down --remove` deletes the stack for the whole team.
+
 A stack with no GPU (`gpu: "off"`) has no Terraform and no state, so it already works the same way on every computer: run `vramless init --gpu off` and `up` on each.
 
 ## How it works

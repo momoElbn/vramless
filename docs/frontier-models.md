@@ -16,16 +16,18 @@ Then it asks where frontier models run:
 
 | | Amazon Bedrock (recommended) | OpenRouter | Your own API |
 |---|---|---|---|
-| **What you need** | The AWS account Vramless already uses, with nothing to request from AWS: every model listed works on a new account. The default model is Amazon Ergo 1.0, with Kimi K2.5, GLM 5 and DeepSeek V3.2 as backups | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
+| **What you need** | The AWS account Vramless already uses, with nothing to request from AWS for the default model, Amazon Ergo 1.0, its backups (Kimi K2.5, GLM 5, DeepSeek V3.2 and MiniMax M2.5) or Kimi K3.1. Claude Haiku 5.5 and Sonnet 5.5 are listed too, marked red: a new account's quota for them is 0, so ask AWS to raise it first | An [OpenRouter](https://openrouter.ai) account with credits | Any OpenAI-compatible endpoint (HTTPS) and its key |
 | **Setup** | `init` checks the quota and, if you agree, makes one small billed call | `init` opens your browser: sign in, click *Authorize*. No key to copy. | `init` asks for the URL, the model, where it runs requests, and the key (not shown as you type) |
 | **Limits** | A new account's limits run out under steady use; the backups have their own and take over at once ([Kimi K3.1 alone](../bench/results/bedrock-agentic-2026-12-16.json), [with backups](../bench/results/bedrock-pool-2026-12-17.json)) | OpenRouter's, for each model; new accounts are limited for their first days | Your provider's |
 | **Who bills you** | AWS, on the same bill | OpenRouter, from prepaid credits: a second bill next to AWS | Your provider |
-| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; Ergo runs in US Regions, the backups in us-east-1 only; no listed model has a Canada route, so `routing: country` from Canada turns frontier models off | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
+| **Where requests go** | Bedrock in your account, which doesn't train on them or share them with the model's maker; Ergo runs in US Regions, the backups in us-east-1 only; only Claude Haiku 5.5 and Sonnet 5.5 have a Canada route, so `routing: country` from Canada turns frontier models off unless you name one of them (`--fallback haiku`) | Only to providers that keep nothing (zero data retention) and don't collect data: every request requires it, and fails rather than going elsewhere | Wherever your provider runs them, under its terms |
 | **Spending limits** | AWS Budgets | You can set a cap for the Vramless key on the authorize page (or prefill one: `init --spending-cap <USD>`) | Your provider's |
 
-**Backups (Bedrock).** When the frontier model refuses a request (its limit, or throttling), the gateway sends it at once to the next model in the stack's `backups`, Kimi K2.5, then GLM 5, then DeepSeek V3.2, and stays on the one that answered for a minute. Only when all of them refuse does it wait, at most 30 s, before the request waits for the GPU. `init --backups off` turns them off; `init --backups <models>` names others from `vramless models`, where backups are marked. Kimi K2.5 and GLM 5 are on Bedrock's Legacy list, with end of life on 2027-04-25.
+**Backups (Bedrock).** When the frontier model refuses a request (its limit, or throttling), the gateway sends it at once to the next model in the stack's `backups`, Kimi K2.5, then GLM 5, then DeepSeek V3.2, then MiniMax M2.5, and stays on the one that answered for a minute. Only when all of them refuse does it wait, at most 30 s, before the request waits for the GPU. `init --backups off` turns them off; `init --backups <models>` names others from `vramless models`, where backups are marked. Kimi K2.5 and GLM 5 are on Bedrock's Legacy list, with end of life on 2027-04-25.
 
-**`vramless models`** shows each frontier model with a green circle when your account can call it as it is (red when it needs a request to AWS, such as a quota of 0), a bar for Epoch AI's Capabilities Index (a general score, not coding alone), Epoch's MirrorCode coding score where Epoch has run the model, a cost level and the price per 1M tokens.
+**`vramless models`** shows each frontier model with a green circle when your account can call it as it is (red when it needs a request to AWS, such as a quota of 0), a coding score, a cost level and the price per 1M tokens.
+
+The GPU models in the boxes above it have the same score, so the two compare. It is of the models as released; Vramless runs compressed builds of them, which may do a little worse.
 
 Bedrock with its backups suits a developer's fallback. For a team, or hybrid mode all day, OpenRouter, your own API, or higher Bedrock limits from AWS may suit better.
 
@@ -34,12 +36,11 @@ The keys are stored only in SSM in your AWS account (`/vramless/<stack>/openrout
 On OpenRouter, also turn on **ZDR endpoints only** at [openrouter.ai/settings/privacy](https://openrouter.ai/settings/privacy): Vramless already asks for zero retention on every request, and this makes it the account's rule.
 
 Choose a model with `vramless models`. Its Frontier box shows, for each model:
-- a coding bar: [Epoch AI](https://epoch.ai/benchmarks)'s MirrorCode score, 0–100 (CC BY 4.0);
-- the Artificial Analysis Intelligence Index, a general score;
-- a cost level, low, medium or high: the model's price for a typical request as a multiple of the cheapest model listed (low under 2×, medium under 5×, high from 5×), weighed by your own last 30 days of use;
+- a coding score: Terminal-Bench 4.1, the share of its terminal tasks the model finished, as run by [Artificial Analysis](https://artificialanalysis.ai/evaluations/terminalbench-4-1), or "not tested" (the backups haven't been run on it);
+- a cost level, low, medium or high: the model's price for a typical request as a multiple of the cheapest model listed (on Bedrock, the cheapest that works on a new account; low under 2×, medium under 5×, high from 5×), weighed by your own last 30 days of use;
 - the price per 1M tokens.
 
-`--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the committed files in [bench/results/](../bench/results/).
+`--sort coding` and `--sort cost` reorder it, and `--provider` shows the other provider's box. The scores come from the newest `coding-<date>.json` in [bench/results/](../bench/results/).
 
 **Context size.** On a stack with no GPU (`gpu: "off"`), `context` and `max_output` in `~/.vramless/config.yaml` set the token limits opencode is told for the model, in place of the catalog's. A smaller `context` makes opencode compact a session sooner, and on a model billed per token that makes each request cheaper. Run `vramless up` after editing the file: it rewrites opencode's config.
 
@@ -54,7 +55,7 @@ stacks:
 
 Without these, a model whose card states no maximum output (Kimi K3.1) gets no limit in opencode's config, and opencode uses its own default. The gateway doesn't enforce the limits: they are what opencode plans around.
 
-**Images.** Not every model reads them. Kimi K3.1 and Kimi K2.5 do; Amazon Ergo 1.0, GLM 5 and DeepSeek V3.2 don't (their Bedrock model cards list no image input, read 2026-12-18). Bedrock refuses a whole request that carries an image to a model that can't read one, and opencode keeps the image in the conversation, so every later request would fail too. The gateway leaves the image out for those models and puts a note in its place, "an image was attached here, but this model can't read images", so the model can say so, and logs a warning. For work with screenshots, choose a model that reads them: `vramless init --gpu off --fallback kimi-k3.1`. The gateway doesn't pass documents either: send a PDF as text or as images. (Kimi K3.1's card also says Converse rejects PDF and HTML attachments.)
+**Images.** Not every model reads them. Kimi K3.1, Kimi K2.5, Claude Haiku 5.5 and Claude Sonnet 5.5 do; Amazon Ergo 1.0, GLM 5, DeepSeek V3.2 and MiniMax M2.5 don't (their Bedrock model cards list no image input, read 2026-12-18 and 2026-12-23). Bedrock refuses a whole request that carries an image to a model that can't read one, and opencode keeps the image in the conversation, so every later request would fail too. The gateway leaves the image out for those models and puts a note in its place, "an image was attached here, but this model can't read images", so the model can say so, and logs a warning. For work with screenshots, choose a model that reads them: `vramless init --gpu off --fallback kimi-k3.1`. The gateway doesn't pass documents either: send a PDF as text or as images. (Kimi K3.1's card also says Converse rejects PDF and HTML attachments.)
 
 When the frontier provider still refuses a request after the backups and the short retry (credits used up, the key's cap reached, a new account's limit, throttling), the request waits for the GPU instead of failing, and the provider gets a rest of up to its `Retry-After`. `vramless status` shows the month's OpenRouter spend, the key's cap, and each refusal with its fix.
 

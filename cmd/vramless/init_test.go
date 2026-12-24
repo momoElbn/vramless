@@ -98,7 +98,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, glm-5, kimi-k2.5, kimi-k3.1 or off"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, glm-5, haiku, kimi-k2.5, kimi-k3.1, minimax-m2.5, sonnet or off"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -178,19 +178,20 @@ func TestInitChecksTheFrontierModelsQuota(t *testing.T) {
 	contains(t, out, "(L-6DEC8A2E)", "processed in us-east-1, us-east-2, us-west-1 or us-west-2", "Without a fallback, requests wait for the GPU")
 	contains(t, h.configFile(), `fallback: "off"`)
 
-	// routing: country: no model has a Canada profile. Named, it is refused;
-	// otherwise frontier models go off, with the reason.
+	// routing: country: only models that need a request to AWS have a Canada
+	// profile. Another, named, is refused; with none named, frontier models go
+	// off, with the reason.
 	h = newHarness(t)
 	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: country\n")
 	out, err = h.init("", "--provider", "bedrock", "--fallback", "kimi-k3.1", "--idle-timeout", "15m", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA, where no frontier model on Bedrock has one") {
+	if err == nil || !strings.Contains(err.Error(), "fallback kimi-k3.1 has no ca inference profile, and routing: country keeps requests in CA (those that have one: haiku, sonnet)") {
 		t.Errorf("init with routing country: %v\n%s", err, out)
 	}
 	out, err = h.init("", "--provider", "bedrock", "--idle-timeout", "15m", "--yes")
 	if err != nil {
 		t.Fatalf("init with routing country: %v\n%s", err, out)
 	}
-	contains(t, out, "routing: country keeps requests in CA, and no frontier model on Bedrock has a ca profile, so frontier models are off.")
+	contains(t, out, "routing: country keeps requests in CA, and no frontier model that works on a new account has a ca profile, so frontier models are off.", "--fallback: haiku, sonnet.")
 	if cfg := h.configFile(); !strings.Contains(cfg, `fallback: "off"`) || strings.Contains(cfg, "backups") {
 		t.Errorf("routing country wrote:\n%s", cfg)
 	}
@@ -391,7 +392,7 @@ func TestInitGivesBedrockStacksBackups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, h.configFile(), "backups:\n      - kimi-k2.5\n      - glm-5\n      - deepseek-v3.2\n")
+	contains(t, h.configFile(), "backups:\n      - kimi-k2.5\n      - glm-5\n      - deepseek-v3.2\n      - minimax-m2.5\n")
 
 	for _, tc := range []struct {
 		args []string

@@ -38,6 +38,46 @@ models:
     max_concurrency: 16
     fallback: ergo
 
+  - id: mistral-5-nano-team-1m # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: team
+    family: mistral-5-nano
+    variant: 1M
+    instance_types: [g7e.2xlarge, g7e.4xlarge]
+    root_gb: 150
+    spot_allocation: price-capacity-optimized
+    # Mistral 5 Nano (Preview), published as NemoChonk Nano: a
+    # mixture-of-experts model in MXFP4. Its license isn't Apache 2.0: a
+    # company with more than $1B of yearly revenue, or one that sells access
+    # to models, needs an agreement with Mistral first (LICENSE.md, section 2).
+    hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
+    revision: 001e8a39c5a0559a4da5683056bcc5547f0a2a18
+    # image is left out, so the model can't be deployed, until the live check
+    # passes. The one to check (no vLLM release has the model yet; on
+    # Blackwell this build needs an NVIDIA driver R595 or newer):
+    # vllm/vllm-openai:nightly-c389fd6fa035d0f650b1ceb9e653d3a9dcbd1247@sha256:d4d8a98813b8d517e2fb826ca58ca73021be93c485b36428db15b956ae691cc3
+    served_name: vramless/mistral-5-nano
+    quant: MXFP4
+    # init and up show this when the model is chosen, and ask whether to go on.
+    notice: >-
+      Mistral 5 Nano has its own license: a company that made more than $1B in
+      revenue over 12 months, or that sells access to models, needs an
+      agreement with Mistral before using it.
+    # vLLM's recipe for one RTX PRO 6000, text only
+    # (recipes.vllm.ai/mistralai/NemoChonk-Nano-95B-A7B-Preview, 2026-12-23),
+    # reading the weights from S3. The sampling is the model card's: vLLM
+    # doesn't apply its min_p by itself. context and max_output are left out
+    # until bench/context has measured them.
+    args: [--tokenizer-mode, mistral, --config-format, mistral, --max-model-len, "1048576",
+                --max-num-seqs, "32",
+                --enable-auto-tool-choice, --tool-call-parser, mistral, --reasoning-parser, mistral,
+                --speculative-config, '{"method":"mtp","num_speculative_tokens":3}',
+                --override-generation-config, '{"temperature":1.0,"top_p":1.0,"min_p":0.005}',
+                --language-model-only,
+                --load-format, runai_streamer]
+    max_concurrency: 16
+    fallback: ergo
+
   - id: qwen4-35b-budget-1m # selected by --tier budget
     status: candidate
     tier: budget
@@ -93,6 +133,39 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured: bench/results/budget-strata-iq4-gemini-2026-12-17.json
     max_output: 32768
+    max_concurrency: 1
+
+  - id: muse-glimmer-1.5-budget-512k # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: budget
+    family: muse-glimmer-1.5
+    variant: 512K
+    instance_types: [g6.4xlarge, gr6.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # Meta's Muse Glimmer 1.5 30B (Apache 2.0): a dense model, so every
+    # weight is on the GPU and is used for every token. vLLM serves it, not
+    # Strata: vLLM documents this model at this context on a 24 GB card of
+    # the L4's generation (an RTX 4090), and Strata's Docker guide doesn't
+    # list it. The L4 runs the 4-bit weights without NVFP4 acceleration, and
+    # has a little less usable memory than that card.
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    # image is left out, so the model can't be deployed, until the live check
+    # passes. The one to check:
+    # vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    served_name: vramless/muse-glimmer-1.5-budget
+    quant: 4-bit NVFP4
+    # vLLM's preset "512K context, FP8 KV" for the RTX 4090
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), for one
+    # session and reading the weights from S3. No drafter: the recipe says it
+    # roughly halves the context. context and max_output are left out until
+    # the live check has measured them.
+    args: [--generation-config, auto, --max-model-len, "524288", --max-num-seqs, "1",
+                --kv-cache-dtype, fp8,
+                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
+                --language-model-only,
+                --load-format, runai_streamer]
     max_concurrency: 1
 
   - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context
@@ -153,6 +226,37 @@ models:
     max_output: 32768
     max_concurrency: 1
 
+  - id: muse-glimmer-1.5-premium-1m
+    status: candidate
+    tier: premium
+    family: muse-glimmer-1.5
+    variant: 1M
+    instance_types: [g7.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The same weights as muse-glimmer-1.5-budget-512k, on the RTX PRO 4500:
+    # a Blackwell GPU, which computes in NVFP4, with room for the drafter.
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    image: vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    served_name: vramless/muse-glimmer-1.5-premium
+    quant: 4-bit NVFP4
+    # vLLM's recipe for the NVFP4 weights on a Blackwell GPU
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), text
+    # only, for one session, with an 8-bit KV cache so that 1M tokens fit in
+    # 32 GB, and reading the weights from S3. vLLM fetches the DFlash2 drafter
+    # from Hugging Face at each start, at the revision named here. Measured
+    # on 2026-12-24 (bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json).
+    args: [--generation-config, auto, --max-model-len, "1048576", --max-num-seqs, "1",
+                --kv-cache-dtype, fp8,
+                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
+                --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
+                --language-model-only,
+                --load-format, runai_streamer]
+    context: 1048576
+    max_output: 32768
+    max_concurrency: 1
+
   # Local development only: the CPU backend of deploy/dev and the tests.
   # Not a tier the CLI offers (trial is not in the catalog's tiers), so
   # `init` never presents it.
@@ -172,10 +276,11 @@ models:
     max_output: 4096
 
 # The frontier models on Bedrock (VRAMLESS.md, D19, D23): the fallback and,
-# from Phase 10B, hybrid mode. Each is called through the Converse API. Only
-# models a new account can call out of the box are listed (out_of_box_checked:
-# the day one was called from a new account, with no quota request, form or
-# sales contact; bench/results/bedrock-out-of-box-2026-12-17.json).
+# from Phase 10B, hybrid mode. Each is called through the Converse API. The
+# default and the backups work on a new account (out_of_box_checked: the day
+# one was called from a new account, with no quota request, form or sales
+# contact; bench/results/bedrock-out-of-box-2026-12-17.json). Models without
+# it need a request to AWS and are shown red (D33).
 # - profiles: the system-defined inference profiles, keyed by the country all
 #   their Regions are in, or global. From ca-central-1 the us profile routes to
 #   ca-central-1, us-east-1, us-east-2 and us-west-2. The stack's routing picks
@@ -294,6 +399,62 @@ fallbacks:
     prices:
       us: { in: 0.62, out: 1.85 }
     price_date: 2026-12-17
+
+  minimax-m2.5:
+    # The cheapest that works on a new account; the last backup, by the index.
+    name: MiniMax M2.5
+    bedrock_model_id: minimax.minimax-m2.5
+    open_weights: true
+    no_images: true
+    backup: 4
+    out_of_box_checked: 2026-12-17
+    endpoint: converse
+    call_in: { us: us-east-1 }
+    quotas: { geo: L-359D5670 }
+    context: 196000
+    max_output: 8000
+    prices:
+      us: { in: 0.3, out: 1.2 }
+    price_date: 2026-12-24
+
+  # Models that need a request to AWS first (D33): no out_of_box_checked, so
+  # they show red, and are never the default or a backup. A new account's quota
+  # for both is 0 (bench/results/bedrock-new-account-2026-12-16.json). They are
+  # the only ones with a Canada profile. Haiku's prices are those of normal
+  # prompts: AWS charges more for long ones, which the cost report doesn't count.
+  haiku:
+    name: Claude Haiku 5.5
+    openrouter: anthropic/claude-haiku-5.5
+    openrouter_checked: 2026-12-16
+    bedrock_model_id: anthropic.claude-haiku-5-5
+    endpoint: converse
+    profiles: { ca: ca.anthropic.claude-haiku-5-5, us: us.anthropic.claude-haiku-5-5, global: global.anthropic.claude-haiku-5-5 }
+    quotas: { geo: L-47520EB7, global: L-F26CA8D1 }
+    context: 1000000
+    max_output: 128000
+    cache_points: true
+    prices:
+      ca: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
+      us: { in: 0.11, out: 0.55, cache_read: 0.011, cache_write: 0.1375 }
+      global: { in: 0.1, out: 0.5, cache_read: 0.01, cache_write: 0.125 }
+    price_date: 2026-12-24
+
+  sonnet:
+    name: Claude Sonnet 5.5
+    openrouter: anthropic/claude-sonnet-5.5
+    openrouter_checked: 2026-12-16
+    bedrock_model_id: anthropic.claude-sonnet-5-5
+    endpoint: converse
+    profiles: { ca: ca.anthropic.claude-sonnet-5-5, us: us.anthropic.claude-sonnet-5-5, global: global.anthropic.claude-sonnet-5-5 }
+    quotas: { geo: L-94A31E46, global: L-31AB82D0 }
+    context: 1000000
+    max_output: 128000
+    cache_points: true
+    prices:
+      ca: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }
+      us: { in: 2.2, out: 11, cache_read: 0.11, cache_write: 2.75 }
+      global: { in: 2, out: 10, cache_read: 0.1, cache_write: 2.5 }
+    price_date: 2026-12-24
 
 # Each model's instance_types are its own: a tier is a family's variant, and
 # the variant's types are what it was measured on. Root volumes: the GPU

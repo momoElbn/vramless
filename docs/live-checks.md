@@ -348,3 +348,25 @@ Findings:
 - Everyone who wasn't asked for a name joined as "member" on macOS and Linux. The default is the login name now.
 - `bench/team` replaced a conversation's last message instead of adding to it, which no coding agent does, and the engine then read the whole context again. Its conversations grow now; the thresholds weren't changed.
 - A teammate who opens a 1M context slows the others to about 11 tokens/s while it is read (49 s). Nothing limits that yet.
+
+## Phase 12B: Muse Glimmer 1.5 on the Premium tier (2026-12-24)
+
+- Result: **pass**. The model is enabled in the Premium tier at 1,048,576 tokens (D32).
+- Run by: Claude Code, at momoElbn's request, on a throwaway stack (`glimmer`), Spot, ca-central-1a, removed afterwards with `down --remove` (never `--purge`).
+- Files: [premium-glimmer-g7-4xlarge-2026-12-24.json](../bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json), [context-muse-glimmer-1.5-premium-1m-2026-12-24.json](../bench/results/context-muse-glimmer-1.5-premium-1m-2026-12-24.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Ready on a g7.4xlarge | pass | ready 555 s after launch, on a first boot |
+| Context | pass | vLLM's `/v1/models` says 1,048,576 |
+| Three opencode tasks (an edit across files, tests, a refactor) | pass | 39 tool calls, none failed; `go vet` and `go test` pass after each |
+| Speed | measured | 4885.0 to 4994.4 tokens/s reading an 18k-token prompt, 94.1 to 103.2 writing prose and 229.0 to 261.3 writing code |
+| Password found in 91,471 tokens | pass | first token after 25.175 s |
+| Password found in 247,793 tokens | pass | first token after 107.625 s |
+| Password found in 496,297 tokens | pass | first token after 340.627 s |
+| Password found in 946,714 tokens | pass | first token after 1078.3 s |
+| Nothing left running | pass | no instance, volume, VPC or security group of `glimmer` remains; `make cloud-leaks` still lists the `dev` and `team-check` stacks, and stale tag entries of `glimmer` |
+
+Findings:
+- The gateway's user service didn't start on this test rig: launchd doesn't pass on the `HOME` the rig had changed, so the service read the real config, which has no `glimmer` stack. `vramless serve` was run by hand instead. A normal setup isn't affected.
+- Reading slows as the prompt grows, so a prompt near 1M tokens takes minutes before its first token.

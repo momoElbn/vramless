@@ -12,7 +12,7 @@ const port = 4180;
 const base = `http://127.0.0.1:${port}`;
 const server = await serve(port);
 const browser = await chromium.launch(process.env.CHROME ? { channel: "chrome" } : {});
-const pages = ["/", "/product/", "/how-it-works/", "/privacy/", "/install/", "/open-source/", "/404.html"];
+const pages = ["/", "/product/", "/models/", "/how-it-works/", "/privacy/", "/install/", "/open-source/", "/404.html"];
 const viewports = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 let failed = 0;
 const test = async (name, fn) => {
@@ -66,6 +66,16 @@ await test("the phone menu closes on Escape and on a tap outside it", async () =
   await page.getByRole("button", { name: "Menu" }).click();
   await page.mouse.click(200, 760);
   assert.equal(await menu.isVisible(), false);
+  await ctx.close();
+});
+
+await test("the top bar stays on one line on a small tablet", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 740, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(base + "/models/");
+  const bar = await page.locator("#menu").evaluate((el) => ({ height: el.querySelector("ul").offsetHeight, right: document.querySelector(".nav-end").getBoundingClientRect().right }));
+  assert.ok(bar.height < 50, `the links wrap: ${bar.height}px high`);
+  assert.ok(bar.right <= 740, `the bar ends at ${bar.right}px`);
   await ctx.close();
 });
 

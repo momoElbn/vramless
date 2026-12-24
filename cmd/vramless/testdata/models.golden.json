@@ -15,7 +15,22 @@
       ],
       "context": 1048576,
       "spot_low": null,
-      "spot_high": null
+      "spot_high": null,
+      "coding": 20,
+      "coding_version": "Made up (max)"
+    },
+    {
+      "id": "muse-glimmer-1.5-budget-512k",
+      "enabled": false,
+      "instance_types": [
+        "g6.4xlarge",
+        "gr6.4xlarge"
+      ],
+      "context": 0,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": 33.3,
+      "coding_version": "Made up (max)"
     }
   ],
   "premium": [
@@ -27,7 +42,9 @@
       ],
       "context": 1048576,
       "spot_low": null,
-      "spot_high": null
+      "spot_high": null,
+      "coding": 20,
+      "coding_version": "Made up (max)"
     },
     {
       "id": "qwen4-35b-premium-512k",
@@ -37,7 +54,21 @@
       ],
       "context": 524288,
       "spot_low": null,
-      "spot_high": null
+      "spot_high": null,
+      "coding": 20,
+      "coding_version": "Made up (max)"
+    },
+    {
+      "id": "muse-glimmer-1.5-premium-1m",
+      "enabled": true,
+      "instance_types": [
+        "g7.4xlarge"
+      ],
+      "context": 1048576,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": 33.3,
+      "coding_version": "Made up (max)"
     }
   ],
   "team": [
@@ -50,7 +81,21 @@
       ],
       "context": 1048576,
       "spot_low": null,
-      "spot_high": null
+      "spot_high": null,
+      "coding": 20,
+      "coding_version": "Made up (max)"
+    },
+    {
+      "id": "mistral-5-nano-team-1m",
+      "enabled": false,
+      "instance_types": [
+        "g7e.2xlarge",
+        "g7e.4xlarge"
+      ],
+      "context": 0,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": null
     }
   ],
   "frontier": [
@@ -60,9 +105,8 @@
       "default": true,
       "open_weights": true,
       "out_of_box": true,
-      "capability": 155,
-      "score": 10,
-      "coding": null,
+      "coding": 45.5,
+      "coding_version": "Made up (max)",
       "cost_level": "",
       "profile": "",
       "price_in_per_1m": 0,
@@ -75,14 +119,53 @@
       "no_route": "no ca profile"
     },
     {
+      "name": "haiku",
+      "title": "Claude Haiku 5.5",
+      "default": false,
+      "open_weights": false,
+      "out_of_box": false,
+      "coding": null,
+      "cost_level": "low",
+      "profile": "ca.anthropic.claude-haiku-5-5",
+      "price_in_per_1m": 0.11,
+      "price_out_per_1m": 0.55,
+      "price_date": "2026-12-24",
+      "regions": [
+        "ca-central-1",
+        "ca-west-1"
+      ],
+      "any_region": false,
+      "quota_zero": true,
+      "quota_code": "L-47520EB7"
+    },
+    {
+      "name": "sonnet",
+      "title": "Claude Sonnet 5.5",
+      "default": false,
+      "open_weights": false,
+      "out_of_box": false,
+      "coding": null,
+      "cost_level": "high",
+      "profile": "ca.anthropic.claude-sonnet-5-5",
+      "price_in_per_1m": 2.2,
+      "price_out_per_1m": 11,
+      "price_date": "2026-12-24",
+      "regions": [
+        "ca-central-1",
+        "ca-west-1"
+      ],
+      "any_region": false,
+      "quota_zero": true,
+      "quota_code": "L-94A31E46"
+    },
+    {
       "name": "deepseek-v3.2",
       "title": "DeepSeek V3.2",
       "default": false,
       "open_weights": true,
       "out_of_box": true,
-      "capability": 140,
-      "score": 9.25,
-      "coding": null,
+      "coding": 30,
+      "coding_version": "Made up (max)",
       "cost_level": "",
       "profile": "",
       "price_in_per_1m": 0,
@@ -100,9 +183,7 @@
       "default": false,
       "open_weights": true,
       "out_of_box": true,
-      "capability": null,
-      "score": null,
-      "coding": 95.5,
+      "coding": null,
       "cost_level": "",
       "profile": "",
       "price_in_per_1m": 0,
@@ -120,8 +201,6 @@
       "default": false,
       "open_weights": true,
       "out_of_box": true,
-      "capability": 145,
-      "score": null,
       "coding": null,
       "cost_level": "",
       "profile": "",
@@ -140,9 +219,8 @@
       "default": false,
       "open_weights": true,
       "out_of_box": true,
-      "capability": 160,
-      "score": 11.5,
-      "coding": 40,
+      "coding": 80,
+      "coding_version": "Made up (max)",
       "cost_level": "",
       "profile": "",
       "price_in_per_1m": 0,
@@ -153,28 +231,32 @@
       "quota_zero": null,
       "quota_code": "",
       "no_route": "no ca profile"
+    },
+    {
+      "name": "minimax-m2.5",
+      "title": "MiniMax M2.5",
+      "default": false,
+      "open_weights": true,
+      "out_of_box": true,
+      "coding": null,
+      "cost_level": "",
+      "profile": "",
+      "price_in_per_1m": 0,
+      "price_out_per_1m": 0,
+      "price_date": "2026-12-24",
+      "regions": null,
+      "any_region": false,
+      "quota_zero": null,
+      "quota_code": "",
+      "no_route": "no ca profile"
     }
   ],
-  "scores": {
-    "source": "Artificial Analysis",
-    "index": "Intelligence Index",
-    "version": "5",
-    "date": "2026-12-15",
-    "url": "https://artificialanalysis.ai/api/v2/language/models/free"
-  },
-  "capability": {
-    "source": "Epoch AI",
-    "index": "Epoch Capabilities Index",
-    "version": "",
-    "date": "2026-12-17",
-    "url": "https://epoch.ai/data/benchmark_data.zip"
-  },
   "coding": {
-    "source": "Epoch AI",
-    "benchmark": "MirrorCode",
-    "license": "CC BY 4.0",
+    "source": "Artificial Analysis",
+    "benchmark": "Terminal-Bench 4.1",
+    "license": "Made up",
     "date": "2026-12-16",
-    "url": "https://epoch.ai/data/benchmark_data.zip"
+    "url": "https://example.com/scores"
   },
   "cost_basis": {
     "input_share": 0.5,

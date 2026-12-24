@@ -93,14 +93,35 @@ func pickGPUModel(ctx context.Context, ask *asker, clients *awsx.Clients, cat *c
 		if err != nil {
 			return "", err
 		}
-		if kept {
-			return model, nil
+		if !kept {
+			if chosen == backChoice {
+				continue // back to the variant question
+			}
+			model = chosen
 		}
-		if chosen == backChoice {
-			continue // back to the variant question
+		m, _ := cat.Find(model)
+		ok, err := confirmNotice(ask, m)
+		if err != nil {
+			return "", err
 		}
-		return chosen, nil
+		if !ok {
+			continue // back to the first question, the tier
+		}
+		return model, nil
 	}
+}
+
+// noticeText is a model's notice as init and up show it.
+func noticeText(m catalog.Model) string { return "⚠️  " + m.Notice }
+
+// confirmNotice shows the model's notice, when it has one, and asks whether
+// to go on. The highlighted answer is no: Enter doesn't accept a license.
+// Without someone to ask it goes on; the caller then prints the notice.
+func confirmNotice(ask *asker, m catalog.Model) (bool, error) {
+	if m.Notice == "" || !ask.interactive {
+		return true, nil
+	}
+	return ask.p.Confirm(ask.ctx, noticeText(m)+"\nDo you still want to proceed?", false)
 }
 
 // defTier is the tier the tier question starts on: the stack's model's tier

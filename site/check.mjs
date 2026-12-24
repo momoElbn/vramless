@@ -19,7 +19,7 @@ const pages = files.filter((f) => f.endsWith(".html"));
 const name = (f) => "/" + relative(dist, f).replaceAll("\\", "/").replace(/index\.html$/, ""); // "/" on Windows too
 
 // ---- required files and size budgets ------------------------------------------
-for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "how-it-works/index.html", "install/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png", "assets/opencode-handover.webp"]) {
+for (const f of ["index.html", "404.html", "privacy/index.html", "product/index.html", "models/index.html", "how-it-works/index.html", "install/index.html", "open-source/index.html", "sitemap.xml", "robots.txt", "assets/site.css", "assets/site.js", "assets/favicon.svg", "assets/logo.svg", "assets/og-image.png", "assets/opencode-handover.webp"]) {
   if (!existsSync(join(dist, f))) bad(f, "missing from the build");
 }
 const size = (f) => statSync(join(dist, f)).size;
@@ -127,6 +127,28 @@ else {
     if (p === "/" && !m) continue;
     const got = m ? commands(m[1]) : [];
     if (JSON.stringify(got) !== JSON.stringify(want)) bad(p, `the quickstart is ${JSON.stringify(got)}, the README's is ${JSON.stringify(want)}`);
+  }
+}
+
+// ---- the models page is the catalog's ------------------------------------------------
+{
+  const [gpu, frontier] = readFileSync(join(root, "models", "catalog.yaml"), "utf8").split(/^fallbacks:$/m);
+  const rows = [...(html.get("/models/") || "").matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+  const want = new Set();
+  const check = (id, entry, coming) => {
+    want.add(id);
+    const row = rows.find((r) => r.includes(`<code>${id}</code>`));
+    if (!row) return bad("/models/", `no row for ${id}, which the catalog has`);
+    if (coming !== row.includes(">Coming<")) bad("/models/", `${id} is ${coming ? "" : "not "}waiting for its live check in the catalog`);
+    const context = (entry.match(/^    context: (\d+)/m) || [])[1];
+    if (context && !row.includes(Number(context).toLocaleString("en-US"))) bad("/models/", `${id}'s context isn't the catalog's ${context}`);
+  };
+  for (const e of gpu.split(/^  - id: /m).slice(1)) if (!/^    tier: trial/m.test(e)) check(e.match(/^\S+/)[0], e, !/^    image:/m.test(e));
+  for (const e of (frontier || "").split(/^  (?=[a-z][\w.-]*:$)/m).slice(1)) check(e.match(/^[^:]+/)[0], e, false);
+  if (want.size < 2) bad("models/catalog.yaml", "no models read");
+  for (const r of rows) {
+    const id = (r.match(/<code>([^<]+)<\/code>/) || [])[1];
+    if (id && !want.has(id)) bad("/models/", `${id} isn't in the catalog`);
   }
 }
 

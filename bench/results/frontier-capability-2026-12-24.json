@@ -1,0 +1,43 @@
+{
+  "source": "Epoch AI",
+  "index": "Epoch Capabilities Index",
+  "version": "",
+  "url": "https://epoch.ai/data/benchmark_data.zip",
+  "date": "2026-12-24",
+  "license": "CC BY 4.0",
+  "citation": "Epoch AI, 'Capabilities & benchmarking'. Published online at epoch.ai. Retrieved from https://epoch.ai/benchmarks",
+  "models": {
+    "deepseek-v3.2": {
+      "score": 145.95,
+      "name": "DeepSeek-V3.2"
+    },
+    "ergo": {
+      "score": 157.22,
+      "name": "Amazon Ergo"
+    },
+    "glm-5": {
+      "score": 146.32,
+      "name": "GLM-5"
+    },
+    "haiku": {
+      "score": 160.05,
+      "name": "Claude Haiku 5.5"
+    },
+    "kimi-k2.5": {
+      "score": 148.48,
+      "name": "Kimi K2.5"
+    },
+    "kimi-k3.1": {
+      "score": 161.08,
+      "name": "Kimi K3.1 Pro"
+    },
+    "minimax-m2.5": {
+      "score": 145.65,
+      "name": "MiniMax-M2.5"
+    },
+    "sonnet": {
+      "score": 165.94,
+      "name": "Claude Sonnet 5.5"
+    }
+  }
+}
