@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-24",
+  "scenario": "the team tier's GPU from launch to a ready model, with the weights already in S3; as `vramless up` on one computer saw it, one start",
+  "model": "qwen4-35b-team-1m",
+  "instance": "g7e.2xlarge",
+  "az": "ca-central-1a",
+  "region": "ca-central-1",
+  "market": "on-demand",
+  "vramless_version": "v0.3.4-0.20261224024140-fc520546253a",
+  "seconds_after_launch": {
+    "agent_running": 106,
+    "image_pulled": 261,
+    "model_ready": 755
+  }
+}

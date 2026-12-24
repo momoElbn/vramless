@@ -80,6 +80,7 @@ type harness struct {
 	ip          string
 	agentSeen   []string     // Authorization headers of /v1 requests
 	planned     tf.Vars      // the last plan's variables
+	otherModule bool         // this computer's Terraform differs from what was applied
 	remotes     []*tf.Remote // where each workspace kept its state; nil: in the directory
 }
 
@@ -414,7 +415,7 @@ func (f *fakeTF) Plan(_ context.Context, v tf.Vars) (tf.Plan, error) {
 		if v.CreateBucket {
 			p.Create = append(p.Create, "aws_s3_bucket.models[0]")
 		}
-	case !reflect.DeepEqual(applied, v):
+	case !reflect.DeepEqual(applied, v) || f.h.otherModule:
 		p.Update = []string{"aws_launch_template.gpu"}
 	}
 	return p, nil

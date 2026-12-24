@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-23",
+  "region": "ca-central-1",
+  "kind": "estimate from AWS prices, not a bill",
+  "workload": "7 hours a day, 22 days a month, one session a day: the GPU runs the 7 hours without a break, plus the 15-minute idle timeout once a day",
+  "gpu_hours": 159.5,
+  "spot_price": "time-weighted average of the 7 days to 2026-12-23 (ec2 describe-spot-price-history, Linux/UNIX), averaged over the zones that offer the type",
+  "other_prices": {
+    "gp3_usd_per_gb_month": 0.088,
+    "public_ipv4_usd_per_hour": 0.005,
+    "s3_standard_usd_per_gb_month": 0.025
+  },
+  "left_out": [
+    "boot time (5 to 10 minutes a start)",
+    "logs",
+    "data transfer",
+    "requests answered by a frontier model",
+    "tax"
+  ],
+  "tiers": [
+    {
+      "tier": "budget (1M)",
+      "model": "qwen4-35b-budget-1m",
+      "instance": "gr6.4xlarge",
+      "spot_usd_per_hour_7d_average": 0.4653,
+      "spot_7d_min": 0.3777,
+      "spot_7d_max": 0.5678,
+      "on_demand_usd_per_hour": 1.709,
+      "month_usd": 78.62,
+      "month_usd_at_7d_min": 64.65,
+      "month_usd_at_7d_max": 94.97,
+      "month_usd_on_demand": 276.99,
+      "disk_ip_and_weights_usd": 4.4,
+      "decode_tokens_per_s": 103.7,
+      "speed_source": "bench/results/budget-strata-gr6-4xlarge-cuda13-2026-12-20.json"
+    },
+    {
+      "tier": "premium 512K",
+      "model": "qwen4-35b-premium-512k",
+      "instance": "g7.2xlarge",
+      "spot_usd_per_hour_7d_average": 1.3308,
+      "spot_7d_min": 1.2702,
+      "spot_7d_max": 1.3767,
+      "on_demand_usd_per_hour": 2.7981,
+      "month_usd": 216.67,
+      "month_usd_at_7d_min": 207.0,
+      "month_usd_at_7d_max": 223.99,
+      "month_usd_on_demand": 450.7,
+      "disk_ip_and_weights_usd": 4.4,
+      "decode_tokens_per_s": 245.7,
+      "speed_source": "bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json"
+    },
+    {
+      "tier": "premium 1M",
+      "model": "qwen4-35b-premium-1m",
+      "instance": "g7.4xlarge",
+      "spot_usd_per_hour_7d_average": 1.6593,
+      "spot_7d_min": 1.5189,
+      "spot_7d_max": 1.7925,
+      "on_demand_usd_per_hour": 3.3778,
+      "month_usd": 269.06,
+      "month_usd_at_7d_min": 246.67,
+      "month_usd_at_7d_max": 290.31,
+      "month_usd_on_demand": 543.16,
+      "disk_ip_and_weights_usd": 4.4,
+      "decode_tokens_per_s": 242.9,
+      "speed_source": "bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json"
+    },
+    {
+      "tier": "team (one GPU, all members)",
+      "model": "qwen4-35b-team-1m",
+      "instance": "g7e.2xlarge",
+      "spot_usd_per_hour_7d_average": 2.5706,
+      "spot_7d_min": 2.2784,
+      "spot_7d_max": 2.8213,
+      "on_demand_usd_per_hour": 5.07768,
+      "month_usd": 415.09,
+      "month_usd_at_7d_min": 368.49,
+      "month_usd_at_7d_max": 455.08,
+      "month_usd_on_demand": 814.97,
+      "disk_ip_and_weights_usd": 5.08
+    }
+  ]
+}

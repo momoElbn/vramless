@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,8 @@ import (
 	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/pricing"
@@ -110,6 +113,10 @@ type Cloud struct {
 	// BucketSettings are what was set on a bucket made through the S3 calls.
 	BucketSettings map[string]*BucketSettings
 
+	// Tables is the DynamoDB state: a table, then an item's partition key,
+	// then the item. The team store (Phase 12) is its only user.
+	Tables map[string]map[string]map[string]dynamodbtypes.AttributeValue
+
 	Offered []string           // instance types the region offers
 	VCPUs   map[string]int32   // of an instance type
 	Quotas  map[string]float64 // by quota code
@@ -177,6 +184,7 @@ func New(region string) *Cloud {
 		SecurityGroups: map[string]string{},
 		Buckets:        map[string]map[string]Object{},
 		BucketSettings: map[string]*BucketSettings{},
+		Tables:         map[string]map[string]map[string]dynamodbtypes.AttributeValue{},
 		Offered:        []string{"m7i.xlarge", "m6i.xlarge", "c7i.xlarge", "c6i.xlarge", "g7e.2xlarge", "g6.2xlarge", "g6.4xlarge", "g7.2xlarge", "g7.4xlarge"},
 		VCPUs: map[string]int32{
 			"m7i.xlarge": 4, "m6i.xlarge": 4, "c7i.xlarge": 4, "c6i.xlarge": 4, "g7e.2xlarge": 8, "g7e.4xlarge": 16, "g6.2xlarge": 8, "g6.4xlarge": 16, "g7.2xlarge": 8, "g7.4xlarge": 16,
@@ -261,7 +269,7 @@ func (c *Cloud) CIDRs() []string {
 // Clients returns the fake as awsx.Clients.
 func (c *Cloud) Clients() *awsx.Clients {
 	return &awsx.Clients{
-		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c, BedrockControl: c, Pricing: c,
+		Region: c.Region, STS: c, EC2: c, ASG: c, SSM: c, S3: c, Quotas: c, Logs: c, Bedrock: c, BedrockControl: c, Pricing: c, DynamoDB: c,
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -1183,4 +1191,231 @@ func (c *Cloud) FilterLogEvents(ctx context.Context, in *cloudwatchlogs.FilterLo
 		}
 	}
 	return out, nil
+}
+
+// --- DynamoDB ---
+
+// teamTable returns the named table's items by partition key, making it. The
+// lock is held.
+func (c *Cloud) teamTable(name string) map[string]map[string]dynamodbtypes.AttributeValue {
+	t, ok := c.Tables[name]
+	if !ok {
+		t = map[string]map[string]dynamodbtypes.AttributeValue{}
+		c.Tables[name] = t
+	}
+	return t
+}
+
+// ddPart extracts the "pk" of an item or key map.
+func ddPart(m map[string]dynamodbtypes.AttributeValue) string {
+	if v, ok := m["pk"]; ok {
+		if s, ok := v.(*dynamodbtypes.AttributeValueMemberS); ok {
+			return s.Value
+		}
+	}
+	return ""
+}
+
+func ddCopy(m map[string]dynamodbtypes.AttributeValue) map[string]dynamodbtypes.AttributeValue {
+	out := make(map[string]dynamodbtypes.AttributeValue, len(m))
+	maps.Copy(out, m)
+	return out
+}
+
+// ddCondition reports whether a condition holds for an item (nil when there is
+// none). It understands the attribute_exists / attribute_not_exists the team
+// store uses, with #name aliases resolved.
+func ddCondition(expr string, names map[string]string, item map[string]dynamodbtypes.AttributeValue) bool {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return true
+	}
+	resolve := func(s string) string {
+		s = strings.TrimSpace(s)
+		if real, ok := names[s]; ok {
+			return real
+		}
+		return s
+	}
+	if rest, ok := strings.CutPrefix(expr, "attribute_not_exists("); ok {
+		attr := resolve(strings.TrimSuffix(rest, ")"))
+		_, exists := item[attr]
+		return !exists
+	}
+	if rest, ok := strings.CutPrefix(expr, "attribute_exists("); ok {
+		attr := resolve(strings.TrimSuffix(rest, ")"))
+		_, exists := item[attr]
+		return exists
+	}
+	return true // anything else: let it through
+}
+
+// PutItem implements awsx.DynamoDB.
+func (c *Cloud) PutItem(ctx context.Context, in *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
+	table := aws.ToString(in.TableName)
+	done, err := c.begin(ctx, "PutItem", table, ddPart(in.Item))
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	t := c.teamTable(table)
+	pk := ddPart(in.Item)
+	if !ddCondition(aws.ToString(in.ConditionExpression), in.ExpressionAttributeNames, t[pk]) {
+		return nil, &dynamodbtypes.ConditionalCheckFailedException{Message: aws.String("conditional request failed")}
+	}
+	t[pk] = ddCopy(in.Item)
+	return &dynamodb.PutItemOutput{}, nil
+}
+
+// GetItem implements awsx.DynamoDB.
+func (c *Cloud) GetItem(ctx context.Context, in *dynamodb.GetItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	table := aws.ToString(in.TableName)
+	pk := ddPart(in.Key)
+	done, err := c.begin(ctx, "GetItem", table, pk)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	item, ok := c.teamTable(table)[pk]
+	if !ok {
+		return &dynamodb.GetItemOutput{}, nil
+	}
+	return &dynamodb.GetItemOutput{Item: ddCopy(item)}, nil
+}
+
+// DeleteItem implements awsx.DynamoDB.
+func (c *Cloud) DeleteItem(ctx context.Context, in *dynamodb.DeleteItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error) {
+	table := aws.ToString(in.TableName)
+	pk := ddPart(in.Key)
+	done, err := c.begin(ctx, "DeleteItem", table, pk)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	delete(c.teamTable(table), pk)
+	return &dynamodb.DeleteItemOutput{}, nil
+}
+
+// Scan implements awsx.DynamoDB for the begins_with(pk, :prefix) filter the
+// team store uses. It answers one item a page, as DynamoDB may answer any
+// number, so a caller that reads only the first page is caught.
+func (c *Cloud) Scan(ctx context.Context, in *dynamodb.ScanInput, _ ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error) {
+	table := aws.ToString(in.TableName)
+	done, err := c.begin(ctx, "Scan", table)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if f := aws.ToString(in.FilterExpression); f != "begins_with(pk, :prefix)" {
+		return nil, fmt.Errorf("awsfake: filter %q isn't faked", f)
+	}
+	prefix, _ := in.ExpressionAttributeValues[":prefix"].(*dynamodbtypes.AttributeValueMemberS)
+	t := c.teamTable(table)
+	keys := slices.Sorted(maps.Keys(t))
+	from := ddPart(in.ExclusiveStartKey)
+	i := slices.IndexFunc(keys, func(k string) bool { return k > from })
+	if i < 0 {
+		return &dynamodb.ScanOutput{}, nil
+	}
+	out := &dynamodb.ScanOutput{}
+	if strings.HasPrefix(keys[i], prefix.Value) {
+		out.Items = append(out.Items, ddCopy(t[keys[i]]))
+	}
+	if i < len(keys)-1 {
+		out.LastEvaluatedKey = map[string]dynamodbtypes.AttributeValue{"pk": t[keys[i]]["pk"]}
+	}
+	return out, nil
+}
+
+// ddReserved are the DynamoDB reserved words the team table's attributes could
+// use: an expression must name them through an alias.
+var ddReserved = []string{"context", "day", "state", "user", "name"}
+
+// ddCheckNames refuses an expression that names a reserved word, as DynamoDB
+// does.
+func ddCheckNames(expr string) error {
+	words := strings.FieldsFunc(expr, func(r rune) bool { return strings.ContainsRune(" ,=()", r) })
+	for _, w := range words {
+		if slices.Contains(ddReserved, strings.ToLower(w)) {
+			return fmt.Errorf("ValidationException: Invalid UpdateExpression: Attribute name is a reserved keyword; reserved keyword: %s", w)
+		}
+	}
+	return nil
+}
+
+// UpdateItem implements awsx.DynamoDB for the SET and ADD clauses the team
+// store uses.
+func (c *Cloud) UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
+	table := aws.ToString(in.TableName)
+	pk := ddPart(in.Key)
+	done, err := c.begin(ctx, "UpdateItem", table, pk)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if err := ddCheckNames(aws.ToString(in.UpdateExpression)); err != nil {
+		return nil, err
+	}
+	t := c.teamTable(table)
+	item, ok := t[pk]
+	if !ddCondition(aws.ToString(in.ConditionExpression), in.ExpressionAttributeNames, item) {
+		return nil, &dynamodbtypes.ConditionalCheckFailedException{Message: aws.String("conditional request failed")}
+	}
+	if !ok {
+		item = map[string]dynamodbtypes.AttributeValue{"pk": in.Key["pk"]}
+	}
+	names := in.ExpressionAttributeNames
+	values := in.ExpressionAttributeValues
+	resolveName := func(s string) string {
+		if real, ok := names[strings.TrimSpace(s)]; ok {
+			return real
+		}
+		return strings.TrimSpace(s)
+	}
+	value := func(placeholder string) dynamodbtypes.AttributeValue {
+		return values[strings.TrimSpace(placeholder)]
+	}
+	setClause, addClause, hasAdd := strings.Cut(aws.ToString(in.UpdateExpression), " ADD ")
+	setClause = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(setClause), "SET"))
+	for _, assign := range strings.Split(setClause, ",") {
+		name, ph, ok := strings.Cut(assign, "=")
+		if !ok {
+			continue
+		}
+		item[resolveName(name)] = value(ph)
+	}
+	if hasAdd {
+		addClause = strings.TrimSpace(addClause)
+		if addClause = strings.TrimPrefix(addClause, "ADD"); true {
+			for _, pair := range strings.Split(strings.TrimSpace(addClause), ",") {
+				name, ph, ok := strings.Cut(strings.TrimSpace(pair), " ")
+				if !ok {
+					continue
+				}
+				attr := resolveName(name)
+				var current int64
+				if existing, ok := item[attr]; ok {
+					if n, ok := existing.(*dynamodbtypes.AttributeValueMemberN); ok {
+						current = ddNumber(n.Value)
+					}
+				}
+				var delta int64
+				if v, ok := value(ph).(*dynamodbtypes.AttributeValueMemberN); ok {
+					delta = ddNumber(v.Value)
+				}
+				item[attr] = &dynamodbtypes.AttributeValueMemberN{Value: fmt.Sprint(current + delta)}
+			}
+		}
+	}
+	t[pk] = item
+	return &dynamodb.UpdateItemOutput{}, nil
+}
+
+// ddNumber parses a DynamoDB number attribute, 0 when it is not a number.
+func ddNumber(s string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }

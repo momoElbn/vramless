@@ -274,6 +274,42 @@ func TestSoloPlan(t *testing.T) {
 		}
 	})
 
+	t.Run("team table", func(t *testing.T) {
+		// A solo stack has no team table.
+		solo := m.plan(t, cpuVars(nil))
+		for _, r := range solo.ResourceChanges {
+			if r.Type == "aws_dynamodb_table" {
+				t.Errorf("%s planned although team is false", r.Address)
+			}
+		}
+		if got := solo.PlannedValues.Outputs["team_table"].Value; got != "" {
+			t.Errorf("solo output team_table = %v, want empty", got)
+		}
+
+		// A team stack adds it: on-demand, keyed by pk, tagged, and the output
+		// names it. No per-member IAM: the account is the trust boundary.
+		p := m.plan(t, cpuVars(map[string]any{"team": true}))
+		table := p.one(t, "aws_dynamodb_table")
+		if got := table["name"]; got != "vramless-dev-team" {
+			t.Errorf("table name = %v, want vramless-dev-team", got)
+		}
+		if got := table["billing_mode"]; got != "PAY_PER_REQUEST" {
+			t.Errorf("billing_mode = %v, want PAY_PER_REQUEST", got)
+		}
+		if got := table["hash_key"]; got != "pk" {
+			t.Errorf("hash_key = %v, want pk", got)
+		}
+		if got := p.PlannedValues.Outputs["team_table"].Value; got != "vramless-dev-team" {
+			t.Errorf("output team_table = %v, want vramless-dev-team", got)
+		}
+		for _, r := range p.ResourceChanges {
+			if r.Type == "aws_iam_user" || r.Type == "aws_iam_group" {
+				t.Errorf("%s: a team stack makes no per-member IAM", r.Address)
+			}
+		}
+		checkTags(t, p, "dev")
+	})
+
 	t.Run("rejected inputs", func(t *testing.T) {
 		for _, tc := range []struct {
 			name, variable string

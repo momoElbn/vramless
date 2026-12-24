@@ -11,6 +11,7 @@ The rest, for scripts and for looking under the hood:
   notify-test Show the gateway's two desktop notifications
   opencode    Connect opencode to the gateway
   serve       Run the OpenAI-compatible gateway in the foreground
+  team        Team-tier membership: change the context, leave, see the usage
   version     Print the version
 
 Run `vramless help <command>` for what a command takes.

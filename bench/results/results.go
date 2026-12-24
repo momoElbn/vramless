@@ -126,6 +126,53 @@ func NewestCoding() (*Coding, error) {
 	return newestCoding(files)
 }
 
+// TeamCapacityPrefix starts the name of the bench team-capacity result files:
+// team-capacity-<YYYY-MM-DD>.json, written by the Phase 13B team-capacity
+// scenario.
+const TeamCapacityPrefix = "team-capacity-"
+
+// TeamCapacity is one committed team-capacity result (Phase 13B): how many
+// context units the shared GPU's KV cache holds at once. A 512K session takes
+// one unit and a 1M session two (VRAMLESS.md, the team tier), so a budget of N
+// units holds N 512K sessions, N/2 1M sessions, or a mix that adds up to N.
+// Until such a result is committed, no number is claimed and nothing is
+// enforced: the repo's rule is that a number only appears with a committed
+// result behind it.
+type TeamCapacity struct {
+	// Date is YYYY-MM-DD the scenario ran, as its file name says.
+	Date string `json:"date"`
+	// Units is the budget in context units.
+	Units int `json:"units"`
+	// Model and Instance say what was measured, for the record.
+	Model    string `json:"model,omitempty"`
+	Instance string `json:"instance,omitempty"`
+}
+
+// NewestTeamCapacity returns the newest committed team-capacity result, or nil
+// when none is committed yet.
+func NewestTeamCapacity() (*TeamCapacity, error) {
+	names, err := fs.Glob(files, TeamCapacityPrefix+"*.json")
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	newest := slices.Max(names) // the date sorts as text
+	data, err := fs.ReadFile(files, newest)
+	if err != nil {
+		return nil, err
+	}
+	var tc TeamCapacity
+	if err := json.Unmarshal(data, &tc); err != nil {
+		return nil, fmt.Errorf("%s: %w", newest, err)
+	}
+	if want := strings.TrimSuffix(strings.TrimPrefix(path.Base(newest), TeamCapacityPrefix), ".json"); tc.Date != want {
+		return nil, fmt.Errorf("%s: date %q, want %q as its name says", newest, tc.Date, want)
+	}
+	if tc.Units <= 0 {
+		return nil, fmt.Errorf("%s: units %d, want a positive number", newest, tc.Units)
+	}
+	return &tc, nil
+}
+
 func newestCoding(fsys fs.FS) (*Coding, error) {
 	names, err := fs.Glob(fsys, CodingPrefix+"*.json")
 	if err != nil || len(names) == 0 {

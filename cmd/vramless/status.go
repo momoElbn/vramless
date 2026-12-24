@@ -10,7 +10,9 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,6 +22,7 @@ import (
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/stackstate"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
@@ -195,6 +198,7 @@ func runStatus(ctx context.Context, out io.Writer, load catalogLoader, env cloud
 	if err := today(ctx, u, env, load, r, row, &found); err != nil {
 		found.add("the usage database can't be read: "+err.Error(), "check ~/.vramless/usage.db")
 	}
+	teamStatus(ctx, u, env, out, clients, r, &found)
 
 	if len(found) > 0 {
 		fmt.Fprintln(out)
@@ -447,6 +451,60 @@ func today(ctx context.Context, u *ui.UI, env cloudEnv, load catalogLoader, r st
 		}
 	}
 	return nil
+}
+
+// teamStatus lists the team's members and what each has used today (UTC). It
+// runs only for a Team-tier stack with AWS clients; every member shows, active
+// or offline, so a teammate who stepped away is still visible. A table that
+// can't be read is a problem, not a crash.
+func teamStatus(ctx context.Context, u *ui.UI, env cloudEnv, out io.Writer, clients *awsx.Clients, r stackRef, found *problems) {
+	if !r.stack.IsTeam() || clients == nil {
+		return
+	}
+	store := team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(r.name))
+	defer store.Close()
+	members, err := store.ListMembers(ctx)
+	if err != nil {
+		found.add("the team table can't be read: "+err.Error(), "vramless up (it makes the table if it is missing)")
+		return
+	}
+	usage, err := store.Usage(ctx, team.Day(env.now()))
+	if err != nil {
+		found.add("the team's usage can't be read: "+err.Error(), "vramless up")
+		return
+	}
+	byUser := map[string]team.Usage{}
+	for _, row := range usage {
+		byUser[row.UserID] = row
+	}
+	// Active members first, then by username, so the table is stable.
+	slices.SortStableFunc(members, func(a, b team.Member) int {
+		if a.State != b.State {
+			if a.State == team.StateActive {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Username, b.Username)
+	})
+	active := 0
+	for _, m := range members {
+		if m.State == team.StateActive {
+			active++
+		}
+	}
+	fmt.Fprintln(out)
+	fmt.Fprintf(out, "%s\n", u.Bold(fmt.Sprintf("Team · %s, %s active · today (UTC):", plural(len(members), "member"), strconv.Itoa(active))))
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "USER\tUSERNAME\tCONTEXT\tSTATE\tREQUESTS\tINPUT\tOUTPUT")
+	for _, m := range members {
+		t := byUser[m.UserID]
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", m.UserID, m.Username, m.Context, m.State,
+			t.Requests, thousands(t.PromptTokens), thousands(t.CompletionTokens))
+	}
+	if err := w.Flush(); err != nil {
+		found.add("the team table can't be printed: "+err.Error(), "vramless up")
+	}
 }
 
 // hybridLine names the frontier model that answers opencode's plan agent.

@@ -18,6 +18,7 @@ import (
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/meter"
 	"github.com/momoElbn/vramless/internal/openrouter"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/version"
 )
 
@@ -242,4 +243,40 @@ func TestStatusShowsOpenRouter(t *testing.T) {
 	_ = store.Close()
 	contains(t, h.status(), "Spend:    OpenRouter: $0.00 this month (UTC) · credits: https://openrouter.ai/settings/credits",
 		"2 refused by it (credits 1, new account 1)", "OpenRouter limits a new account for its first days", "OpenRouter's credits are used up: 1 request(s) today waited for the GPU instead", "add credits at")
+}
+
+// status shows every member of a Team-tier stack and what each has used today,
+// so a teammate who stepped away is still visible.
+func TestStatusShowsTheTeam(t *testing.T) {
+	h := newHarness(t)
+	h.load = gpuCatalog(t)
+	writeConfig(t, h.home, `stacks:
+  dev:
+    model: qwen4-35b-team-1m
+    mode: team
+    team:
+      user: u_alice
+      username: alice
+      context: 1048576
+`)
+	// Seed the team table: this machine and a teammate, with some usage today.
+	store := team.NewDynamo(h.cloud.Clients().DynamoDB, awsx.TeamTableName("dev"))
+	for _, m := range []team.Member{
+		{UserID: "u_alice", Username: "alice", Context: team.Context1M},
+		{UserID: "u_bob", Username: "bob", Context: team.Context512K},
+	} {
+		if _, err := store.Join(t.Context(), m, team.Capacity{Measured: false}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.RecordUsage(t.Context(), "u_alice", 1000, 500); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordUsage(t.Context(), "u_bob", 200, 100); err != nil {
+		t.Fatal(err)
+	}
+	out := h.status()
+	contains(t, out, "Team · 2 members, 2 active", "alice", "bob", "1M", "512K", "active", "u_alice", "u_bob")
+	// The usage columns show what each has used today.
+	contains(t, out, "1,000", "200")
 }

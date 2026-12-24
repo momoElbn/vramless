@@ -8,8 +8,8 @@
 models:
   - id: qwen4-35b-team-1m
     status: candidate
-    tier: team   # the 96 GB GPU for several people at once (Phase 12);
-                 # a solo stack serves it until team mode exists
+    tier: team   # the 96 GB GPU shared by several people at once (Phase 12):
+                 # one vLLM server, each member reserves a context slot
     family: qwen4-35b
     variant: 1M
     legacy_ids: [qwen4-35b]

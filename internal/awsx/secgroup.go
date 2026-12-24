@@ -112,21 +112,45 @@ func OwnerCIDRs(ctx context.Context, c EC2, group string) ([]string, error) {
 // authorizes the new rule first and then revokes the old ones, so the owner is
 // never locked out in between. It reports whether anything changed.
 func AllowOnly(ctx context.Context, c EC2, group string, ip netip.Addr, tags map[string]string) (changed bool, err error) {
-	cidr := netip.PrefixFrom(ip, 32).String()
+	_, changed, err = AllowAll(ctx, c, group, func(context.Context) ([]netip.Addr, error) { return []netip.Addr{ip}, nil }, tags)
+	return changed, err
+}
+
+// AllowAll makes the addresses want returns, each as a /32, the only ones the
+// group lets in on port 443, the new rules first as in AllowOnly. It returns
+// the addresses it added and whether anything changed.
+//
+// want is called after the rules are read, never before. Several computers
+// share a team's group (Phase 12), and each writes its address where want
+// reads it before it adds its rule: a rule that was read is then either wanted
+// or old, and a teammate who joins meanwhile isn't locked out.
+func AllowAll(ctx context.Context, c EC2, group string, want func(context.Context) ([]netip.Addr, error), tags map[string]string) (added []netip.Addr, changed bool, err error) {
 	rules, err := ownerRules(ctx, c, group)
 	if err != nil {
-		return false, err
+		return nil, false, err
+	}
+	addrs, err := want(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	have, wanted := map[string]bool{}, map[string]bool{}
+	for _, a := range addrs {
+		wanted[netip.PrefixFrom(a, 32).String()] = true
 	}
 	var stale []string
-	have := false
 	for _, r := range rules {
-		if aws.ToString(r.CidrIpv4) == cidr {
-			have = true
-		} else {
+		cidr := aws.ToString(r.CidrIpv4)
+		have[cidr] = true
+		if !wanted[cidr] {
 			stale = append(stale, aws.ToString(r.SecurityGroupRuleId))
 		}
 	}
-	if !have {
+	for _, a := range addrs {
+		cidr := netip.PrefixFrom(a, 32).String()
+		if have[cidr] {
+			continue
+		}
+		have[cidr] = true // two teammates can share an address
 		spec := ec2types.TagSpecification{ResourceType: ec2types.ResourceTypeSecurityGroupRule}
 		for _, k := range slices.Sorted(maps.Keys(tags)) {
 			spec.Tags = append(spec.Tags, ec2types.Tag{Key: aws.String(k), Value: aws.String(tags[k])})
@@ -142,9 +166,9 @@ func AllowOnly(ctx context.Context, c EC2, group string, ip netip.Addr, tags map
 			TagSpecifications: []ec2types.TagSpecification{spec},
 		})
 		if err != nil && !hasCode(err, "InvalidPermission.Duplicate") {
-			return false, fmt.Errorf("allow %s in %s: %w", cidr, group, err)
+			return added, changed, fmt.Errorf("allow %s in %s: %w", cidr, group, err)
 		}
-		changed = true
+		added, changed = append(added, a), true
 	}
 	if len(stale) > 0 {
 		_, err := c.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
@@ -152,11 +176,11 @@ func AllowOnly(ctx context.Context, c EC2, group string, ip netip.Addr, tags map
 			SecurityGroupRuleIds: stale,
 		})
 		if err != nil && !hasCode(err, "InvalidSecurityGroupRuleId.NotFound") {
-			return changed, fmt.Errorf("remove the old address from %s: %w", group, err)
+			return added, changed, fmt.Errorf("remove the old address from %s: %w", group, err)
 		}
 		changed = true
 	}
-	return changed, nil
+	return added, changed, nil
 }
 
 // Updater keeps the security group open to this machine's current public
@@ -173,32 +197,43 @@ type Updater struct {
 	// OnChange, when set, is called after the rule was moved to a new
 	// address: this machine is on another network.
 	OnChange func()
+	// Allowed, set on a team stack, returns every address the group lets in,
+	// given this machine's: the teammates' too (Phase 12). The rules are then
+	// checked every time, not only when this machine's address changes, as
+	// other computers change them as well.
+	Allowed func(ctx context.Context, own netip.Addr) ([]netip.Addr, error)
 
 	last netip.Addr
 }
 
 // Sync checks the address once and updates the rule when it changed since the
-// last successful check.
+// last successful check; with Allowed, it checks the rules each time.
 func (u *Updater) Sync(ctx context.Context) error {
 	ip, err := u.IP(ctx)
 	if err != nil {
 		return err
 	}
-	if ip == u.last {
+	if ip == u.last && u.Allowed == nil {
 		return nil
 	}
 	group, err := SecurityGroup(ctx, u.EC2, u.Stack)
 	if err != nil {
 		return err
 	}
-	changed, err := AllowOnly(ctx, u.EC2, group, ip, u.Tags)
+	added, changed, err := AllowAll(ctx, u.EC2, group, func(ctx context.Context) ([]netip.Addr, error) {
+		if u.Allowed == nil {
+			return []netip.Addr{ip}, nil
+		}
+		return u.Allowed(ctx, ip)
+	}, u.Tags)
 	if err != nil {
 		return err
 	}
+	moved := ip != u.last || slices.Contains(added, ip)
 	u.last = ip
 	if changed {
 		u.Logger.Info("security group updated", slog.String("group", group), slog.String("cidr", ip.String()+"/32"))
-		if u.OnChange != nil {
+		if moved && u.OnChange != nil { // not for a teammate's address
 			u.OnChange()
 		}
 	}

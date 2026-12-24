@@ -30,6 +30,7 @@ import (
 	"github.com/momoElbn/vramless/internal/notify"
 	"github.com/momoElbn/vramless/internal/openrouter"
 	"github.com/momoElbn/vramless/internal/router"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/telemetry"
 	"github.com/momoElbn/vramless/internal/version"
 	"github.com/momoElbn/vramless/internal/wake"
@@ -179,6 +180,19 @@ request.`,
 				return fmt.Errorf("usage database: %w", err)
 			}
 			defer usage.Close()
+			// Team mode (Phase 12): when this machine has joined a team, record
+			// its requests to the team's table as this member's usage too, and
+			// keep the membership alive. The agent and the GPU are unchanged:
+			// this is the only thing a shared stack adds to the gateway.
+			var teamStore team.Store
+			if !local && stack.IsTeam() && stack.Team != nil && clients != nil {
+				teamStore = team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(stackName))
+				defer teamStore.Close()
+			}
+			var recorder api.Recorder = usage
+			if teamStore != nil {
+				recorder = &teamMeter{inner: usage, store: teamStore, user: stack.Team.User, logger: logger}
+			}
 			switch {
 			case !local && noGPU:
 				// The frontier model answers everything: the router gets it
@@ -268,7 +282,7 @@ request.`,
 				SessionGap: time.Duration(stack.SessionGap),
 				Stack:      stackName,
 				Version:    version.Get().Version,
-				Meter:      usage,
+				Meter:      recorder,
 				Metrics:    telemetry.NewMetrics(),
 				Tracer:     tracer,
 				OnFallback: handover.FallbackUsed,
@@ -310,13 +324,45 @@ request.`,
 					// network's address.
 					OnChange: gpu.NetworkChanged,
 				}
+				if teamStore != nil {
+					updater.Allowed = teamAddresses(teamStore, stack.Team.User, env.now)
+				}
 				var wg sync.WaitGroup
 				defer wg.Wait()
 				defer stop()
 				wg.Add(3)
 				go func() { defer wg.Done(); gpu.Run(ctx) }()
 				go func() { defer wg.Done(); handover.Watch(ctx, gpu) }()
-				go func() { defer wg.Done(); updater.Run(ctx) }()
+				go func() {
+					defer wg.Done()
+					if teamStore == nil && onATeam(ctx, clients, stack.Region, stackName) {
+						logger.Warn("the stack is a team's and this computer isn't on it: run `vramless up --tier team`", slog.String("stack", stackName))
+						return
+					}
+					updater.Run(ctx)
+				}()
+			}
+			// The team side of the gateway (Phase 12): keep this member's
+			// membership alive, and tell the person when a team GPU appears in
+			// their account. Both are best effort and never block serving.
+			if teamStore != nil || clients != nil {
+				var wg sync.WaitGroup
+				defer wg.Wait()
+				defer stop() // also when serving fails, or the wait never ends
+				if teamStore != nil {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						runTeamHeartbeat(ctx, teamStore, stack.Team.User, logger, teamHeartbeatInterval)
+					}()
+				}
+				if clients != nil && !stack.IsTeam() {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						runTeamInvites(ctx, clients, stack.Region, stackName, notify.New(env.goos, env.notifyRun), logger, teamInviteInterval)
+					}()
+				}
 			}
 			return serveHTTP(ctx, ln, h, logger, shutdownGrace)
 		},

@@ -190,7 +190,7 @@ func tierTitle(t catalog.Tier) string {
 	case catalog.TierPremium:
 		return "Premium · a faster GPU, more Spot capacity"
 	case catalog.TierTeam:
-		return "Team · preview · one GPU for several people (solo until Phase 12)"
+		return "Team · one GPU shared by several people, each with their own context"
 	}
 	return string(t)
 }

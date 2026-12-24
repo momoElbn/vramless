@@ -181,7 +181,9 @@ await test("the fallback section explains the handover and shows the notificatio
 	// The same spotlight and lift as the cards.
 	const shot = section.locator(".desktop-shot");
 	await shot.hover({ position: { x: 60, y: 60 } });
-	await page.waitForTimeout(350);
+	// The end of the transition, however slow the machine.
+	await shot.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+	await page.waitForFunction((el) => getComputedStyle(el, "::after").opacity === "1", await shot.elementHandle());
 	const hover = await shot.evaluate((el) => ({
 		shadow: getComputedStyle(el).boxShadow,
 		spot: getComputedStyle(el, "::after").opacity,

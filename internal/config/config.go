@@ -143,10 +143,30 @@ type Stack struct {
 	Gateway    Gateway   `yaml:"gateway"`
 	Telemetry  Telemetry `yaml:"telemetry"`
 	SessionGap Duration  `yaml:"session_gap"`
+	// Team is this machine's copy of the member's identity on a Team-tier
+	// stack (Phase 12): the generated user id, the chosen username and the
+	// reserved context. The shared truth is the team's DynamoDB table; this
+	// is cached so the gateway and opencode need no AWS call to start. It is
+	// set by `vramless up --tier team` and `vramless team`, never hand-edited
+	// to change membership.
+	Team *Team `yaml:"team,omitempty"`
+}
+
+// Team is a member's identity on a Team-tier stack (Phase 12).
+type Team struct {
+	// User is the generated, immutable user id.
+	User string `yaml:"user"`
+	// Username is the display name the member chose.
+	Username string `yaml:"username"`
+	// Context is the reserved context in tokens (524288 or 1048576).
+	Context int `yaml:"context"`
 }
 
 // NoGPU reports a frontier-only stack (gpu: off).
 func (s Stack) NoGPU() bool { return s.GPU == GPUOff }
+
+// IsTeam reports whether the stack is a Team-tier stack (Phase 12).
+func (s Stack) IsTeam() bool { return s.Mode == ModeTeam }
 
 // Gateway configures the local OpenAI-compatible gateway.
 type Gateway struct {
@@ -409,6 +429,14 @@ func (s Stack) Validate() error {
 		}
 		if s.Hybrid != HybridOff {
 			errs = append(errs, errors.New("gpu off: hybrid mode splits work between a GPU and a frontier model; with no GPU, set hybrid to off"))
+		}
+	}
+	if s.Team != nil {
+		if s.Team.User == "" {
+			errs = append(errs, errors.New("team.user is empty: run `vramless up --tier team` to join"))
+		}
+		if s.Team.Context != 524288 && s.Team.Context != 1048576 {
+			errs = append(errs, fmt.Errorf("team.context %d: want 524288 (512K) or 1048576 (1M)", s.Team.Context))
 		}
 	}
 	if err := validateListen(s.Gateway.Listen); err != nil {

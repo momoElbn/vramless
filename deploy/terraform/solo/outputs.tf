@@ -27,3 +27,8 @@ output "zones" {
   description = "The zones the group launches in: those of the stack's subnets that offer at least one instance type of the profile."
   value       = local.instance_zones
 }
+
+output "team_table" {
+  description = "The DynamoDB team table of a Team-tier stack; empty for a solo stack."
+  value       = var.team ? aws_dynamodb_table.team[0].name : ""
+}

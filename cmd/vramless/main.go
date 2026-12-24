@@ -59,7 +59,7 @@ func buildRoot(load catalogLoader, env cloudEnv) *cobra.Command {
 	everyday := []*cobra.Command{newInitCmd(load, env), newUpCmd(load, env), newDownCmd(env), newStatusCmd(load, env)}
 	others := []*cobra.Command{
 		newLogsCmd(env), newServeCmd(load, new(net.ListenConfig).Listen, env), newModelsCmd(load, scoreLoaders{capability: results.NewestCapability, aa: results.NewestFrontier, coding: results.NewestCoding}, env),
-		newCostCmd(load, time.Now, env.frontier.openRouter, env), newOpencodeCmd(load, env.opencodeEnv), newVersionCmd(), newNotifyTestCmd(env),
+		newCostCmd(load, time.Now, env.frontier.openRouter, env), newOpencodeCmd(load, env.opencodeEnv), newVersionCmd(), newNotifyTestCmd(env), newTeamCmd(env),
 	}
 	for _, c := range others {
 		c.Hidden = true
