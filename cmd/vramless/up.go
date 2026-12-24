@@ -95,6 +95,8 @@ type upOptions struct {
 	chaos               bool
 	yes, noCode, dryRun bool
 	verbose             bool
+	// teamUpdate lets up change what a team's GPU runs, for everyone (Phase 12).
+	teamUpdate bool
 	// onCapacity says what to do when AWS has no Spot capacity for the GPU:
 	// wait, premium (the premium tier) or stop. Empty asks on a terminal and
 	// waits otherwise.
@@ -141,6 +143,7 @@ opencode ` + opencode.AgentModelsSince.String() + ` or later; an older one uses 
 	f.StringVar(&o.stack, "stack", "", "stack to bring up (default VRAMLESS_STACK, else dev)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team (see vramless models)")
+	f.BoolVar(&o.teamUpdate, "team-update", false, "change the team's shared GPU to this computer's settings and Vramless version, for every member; refused while a teammate is connected")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU (the fallback's name picks the model)")
 	f.StringVar(&o.onCapacity, "on-capacity", "", "when AWS has no Spot capacity for the GPU: wait, premium (switch to the premium tier) or stop (default: ask on a terminal, else wait)")
 	f.StringVar(&o.fallback, "fallback", "", "frontier model that answers while the GPU is off (see `vramless models`), your API's name, or off")
@@ -181,6 +184,9 @@ type deployment struct {
 	// frontierOnly is a stack with no GPU (Phase 10D): model, profile and
 	// hybrid are unset, and frontier is the model that answers everything.
 	frontierOnly bool
+	// shared is the setup a team already runs with, which this up uses as it
+	// is; nil for a solo stack, a new team, and --team-update (Phase 12).
+	shared *tf.Vars
 	// chaos adds the FIS experiment template that interrupts the Spot
 	// instance (--chaos).
 	chaos bool
@@ -191,6 +197,19 @@ type deployment struct {
 	// onCapacity is asked once, when AWS fails to start the GPU: "wait",
 	// "premium" or "stop".
 	onCapacity func() (string, error)
+}
+
+// setSolo makes a team's stack one person's in the config. The membership
+// stays there: settleTeam refuses the up when the team exists, and --tier team
+// then resumes it.
+func (d *deployment) setSolo() {
+	if !d.stack.IsTeam() {
+		return
+	}
+	s := d.cfg.Stacks[d.name]
+	s.Mode, d.stack.Mode = config.ModeSolo, config.ModeSolo
+	d.cfg.Stacks[d.name] = s
+	d.configChanged = true
 }
 
 func (d deployment) gpu() bool { return !d.frontierOnly && d.model.Tier != catalog.TierTrial }
@@ -296,6 +315,7 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if d.stack.NoGPU() {
 		// No GPU model, profile or hybrid: the fallback's model answers all.
 		d.frontierOnly = true
+		d.setSolo()
 		d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack)
 		return d, err
 	}
@@ -305,15 +325,11 @@ func prepare(load catalogLoader, env cloudEnv, o upOptions, out io.Writer) (depl
 	if !d.model.Enabled() {
 		return d, fmt.Errorf("model %s can't be deployed yet: its weights and image aren't pinned in this release; use `vramless up --tier budget` meanwhile", d.model.ID)
 	}
-	// The team tier is a shared stack whatever path chose the model: --tier
-	// team, the config, or init. Sync the stack's mode with the model so the
-	// team commands and the gateway see a team stack (Phase 12).
-	if d.model.Tier == catalog.TierTeam && d.stack.Mode != config.ModeTeam {
-		s := d.cfg.Stacks[d.name]
-		s.Mode = config.ModeTeam
-		d.cfg.Stacks[d.name] = s
-		d.stack.Mode = config.ModeTeam
-		d.configChanged = true
+	// A stack is a team's because someone asked for it (--tier team, or the
+	// tier question), not because of its model: one person can have the 96 GB
+	// GPU alone, as before Phase 12. The other tiers have no team.
+	if d.model.Tier != catalog.TierTeam {
+		d.setSolo()
 	}
 	if d.frontier, d.route, d.backups, d.via, err = resolveFallback(d.catalog, d.cfg, d.stack); err != nil {
 		return d, err
@@ -487,8 +503,19 @@ func (d deployment) vars(bucket string, createBucket bool, agentSHA string) tf.V
 		CreateBucket:    createBucket,
 		EnableChaos:     d.chaos,
 		// The team tier adds the stack's DynamoDB team table (Phase 12).
-		Team: d.model.Tier == catalog.TierTeam,
+		Team: d.stack.IsTeam(),
 	}
+}
+
+// planVars are the Terraform inputs up plans with: the deployment's, or the
+// ones a team already runs with, so that joining it changes nothing.
+func (d deployment) planVars(bucket string, createBucket bool, agentSHA string) tf.Vars {
+	if d.shared == nil {
+		return d.vars(bucket, createBucket, agentSHA)
+	}
+	v := *d.shared
+	v.CreateBucket = createBucket
+	return v
 }
 
 // chaosNote says how to start the FIS experiment --chaos created.
@@ -669,6 +696,11 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if err := checkSameTarget(d, account); err != nil {
 		return err
 	}
+	// A stack that is a team's in the account is the team's here too, with
+	// the settings it runs with.
+	if err := settleTeam(ctx, u, clients, account, &d, o); err != nil {
+		return err
+	}
 	// A team tier joins the account's team, or creates it when there is none
 	// (Phase 12). A team under another name is refused, naming the command
 	// that joins it.
@@ -740,9 +772,17 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	if agentErr == nil {
 		agentSHA = awsx.SHA256(agentData)
 	}
-	plan, err := runner.Plan(ctx, d.vars(bucket.Name, inState || !exists, agentSHA))
+	plan, err := runner.Plan(ctx, d.planVars(bucket.Name, inState || !exists, agentSHA))
 	if err != nil {
 		return fmt.Errorf("%w (Terraform's output is in %s)", err, tf.LogPath(d.dir))
+	}
+
+	if d.shared != nil && plan.Changes() && !unfinished(plan) {
+		// The settings are the team's, so what differs is this version's
+		// Terraform. Applying it could replace the GPU under a teammate, and
+		// theirs would then change it back.
+		u.Notef("The team's GPU was set up by Vramless %s and keeps that setup; this computer has %s · `vramless up --team-update` updates it for everyone", d.shared.VramlessVersion, releaseVersion())
+		plan = tf.Plan{}
 	}
 
 	groupName := awsx.GroupName(d.name)
@@ -764,6 +804,9 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		if mirrored, err = weightsMirrored(ctx, bucket, d.model); err != nil {
 			return err
 		}
+	}
+	if d.shared != nil && !mirrored && running && !o.dryRun {
+		return fmt.Errorf("the weights of team %s are still being copied, from the computer that set it up: run `vramless up` again in a few minutes. If that computer stopped, `vramless up --team-update` starts the copy again", d.name)
 	}
 	planning.Hide()
 	printPlan(u.Details(), plan)
@@ -806,6 +849,8 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 		switch {
 		case fresh:
 			question = say("Set it up and start the instance?", "Create this and start the instance?")
+		case plan.Changes() && o.teamUpdate:
+			question = "Update the team's GPU and start it? This changes it for every member."
 		case plan.Changes():
 			question = say("Update the AWS setup and start the instance?", "Create this and start the instance?")
 		}
@@ -849,7 +894,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			if runner, err = env.terraform(ctx, d.home, d.name, &r, u.Details()); err != nil {
 				return err
 			}
-			if _, err = runner.Plan(ctx, d.vars(bucket.Name, inState || !exists, agentSHA)); err != nil {
+			if _, err = runner.Plan(ctx, d.planVars(bucket.Name, inState || !exists, agentSHA)); err != nil {
 				return fmt.Errorf("%w (Terraform's output is in %s)", err, tf.LogPath(d.dir))
 			}
 		}
@@ -884,33 +929,33 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	for k, v := range tags {
 		tagging.Set(k, v)
 	}
-	agentKey := "agent/" + releaseVersion() + "/vramless-agent"
-	uploaded, err := bucket.Upload(ctx, agentKey, agentData, tagging.Encode())
-	if err != nil {
-		return err
-	}
-	if uploaded {
-		u.Detailf("Uploaded the agent to s3://%s/%s", bucket.Name, agentKey)
-	}
-
-	sg, err := awsx.SecurityGroup(ctx, clients.EC2, d.name)
-	if err != nil {
-		return err
-	}
-	ip, err := env.publicIP(ctx)
-	if err != nil {
-		return err
-	}
-	changed, err := awsx.AllowOnly(ctx, clients.EC2, sg, ip, tags)
-	if err != nil {
-		return err
-	}
-	if changed {
-		u.Detailf("Port 443 is open to %s/32 only.", ip)
+	// A team's instance checks its agent against the recorded checksum: only
+	// that very agent may be written where it looks.
+	if d.shared == nil || d.shared.VramlessVersion == releaseVersion() && d.shared.AgentSHA256 == agentSHA {
+		agentKey := "agent/" + releaseVersion() + "/vramless-agent"
+		uploaded, err := bucket.Upload(ctx, agentKey, agentData, tagging.Encode())
+		if err != nil {
+			return err
+		}
+		if uploaded {
+			u.Detailf("Uploaded the agent to s3://%s/%s", bucket.Name, agentKey)
+		}
 	}
 
-	if err := replaceOutdated(ctx, u, env, clients, groupName); err != nil {
+	if err := openPort(ctx, u, env, clients, d); err != nil {
 		return err
+	}
+
+	var others []string // teammates on the GPU now
+	if d.shared != nil {
+		if others, err = activeTeammates(ctx, clients, d); err != nil {
+			return err
+		}
+	}
+	if len(others) == 0 {
+		if err := replaceOutdated(ctx, u, env, clients, groupName); err != nil {
+			return err
+		}
 	}
 	if mirrorFirst {
 		if err := mirrorWeights(ctx, u, env, clients, bucket, d); err != nil {
@@ -928,7 +973,7 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 	// the member's limit is what opencode plans around and the slot they hold
 	// (Phase 12).
 	opencodeModel := d.model
-	if d.model.Tier == catalog.TierTeam && teamCtx > 0 {
+	if teamCtx > 0 {
 		opencodeModel.Context = int(teamCtx)
 		opencodeModel.MaxOutput = catalog.MaxOutputFor(int(teamCtx))
 	}
@@ -971,6 +1016,10 @@ func runUp(ctx context.Context, cmd *cobra.Command, load catalogLoader, env clou
 			next := o
 			next.model, next.tier, next.onCapacity = sw.model, "", "wait" // once
 			return runUp(ctx, cmd, load, env, next)
+		case errors.Is(err, errStopWaiting) && len(others) > 0:
+			u.Linef("")
+			u.Donef("Stopped waiting. The team's GPU still starts when AWS has capacity, for %s, and turns itself off when idle.", strings.Join(others, ", "))
+			return nil
 		case errors.Is(err, errStopWaiting):
 			if err := turnOff(ctx, env, clients, d.name); err != nil {
 				return err
@@ -1179,6 +1228,10 @@ func printSteps(out io.Writer, d deployment, mirrored bool, services service.Man
 		"terraform apply",
 		"upload vramless-agent to the models bucket",
 		"open port 443 to this machine's public address only",
+	}
+	if d.stack.IsTeam() {
+		steps[3] = "open port 443 to the team members' public addresses only"
+		steps = slices.Insert(steps, 2, "join the team, or reconnect to it")
 	}
 	if d.gpu() && !mirrored {
 		steps = append(steps, "copy the model's weights into the bucket on a short-lived CPU instance")

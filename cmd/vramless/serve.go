@@ -324,13 +324,23 @@ request.`,
 					// network's address.
 					OnChange: gpu.NetworkChanged,
 				}
+				if teamStore != nil {
+					updater.Allowed = teamAddresses(teamStore, stack.Team.User, env.now)
+				}
 				var wg sync.WaitGroup
 				defer wg.Wait()
 				defer stop()
 				wg.Add(3)
 				go func() { defer wg.Done(); gpu.Run(ctx) }()
 				go func() { defer wg.Done(); handover.Watch(ctx, gpu) }()
-				go func() { defer wg.Done(); updater.Run(ctx) }()
+				go func() {
+					defer wg.Done()
+					if teamStore == nil && onATeam(ctx, clients, stack.Region, stackName) {
+						logger.Warn("the stack is a team's and this computer isn't on it: run `vramless up --tier team`", slog.String("stack", stackName))
+						return
+					}
+					updater.Run(ctx)
+				}()
 			}
 			// The team side of the gateway (Phase 12): keep this member's
 			// membership alive, and tell the person when a team GPU appears in
@@ -338,6 +348,7 @@ request.`,
 			if teamStore != nil || clients != nil {
 				var wg sync.WaitGroup
 				defer wg.Wait()
+				defer stop() // also when serving fails, or the wait never ends
 				if teamStore != nil {
 					wg.Add(1)
 					go func() {
@@ -346,13 +357,11 @@ request.`,
 					}()
 				}
 				if clients != nil && !stack.IsTeam() {
-					if account, aerr := awsx.Account(ctx, clients.STS); aerr == nil {
-						invite := newTeamInvite(clients, account, stack.Region, stackName, notify.New(env.goos, env.notifyRun), logger)
-						wg.Add(1)
-						go func() { defer wg.Done(); invite.run(ctx, teamInviteInterval) }()
-					} else {
-						logger.Warn("look up the account for team invitations", slog.String("error", aerr.Error()))
-					}
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						runTeamInvites(ctx, clients, stack.Region, stackName, notify.New(env.goos, env.notifyRun), logger, teamInviteInterval)
+					}()
 				}
 			}
 			return serveHTTP(ctx, ln, h, logger, shutdownGrace)

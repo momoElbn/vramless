@@ -72,7 +72,16 @@ func runUpFrontierOnly(ctx context.Context, cmd *cobra.Command, env cloudEnv, o 
 	if err := reportAccount(u, check, []awsx.Check{cred}); err != nil {
 		return err
 	}
-	_ = account
+	if o.teamUpdate {
+		return errors.New("--team-update changes a team's GPU, and this stack has none")
+	}
+	// A frontier-only stack needs no S3, so not being able to look isn't a
+	// reason to stop.
+	if rec, err := recordedVars(ctx, clients, account, d.stack.Region, d.name); err != nil {
+		u.Detailf("whether the stack is a team's could not be looked for: %v", err)
+	} else if rec != nil && rec.Team {
+		return notYoursAlone(d.name)
+	}
 	frontierCheck(ctx, u, clients, d)
 
 	// A GPU left from before: on, it bills, so up says so and stops.
