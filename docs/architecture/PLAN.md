@@ -1291,7 +1291,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Two-computer tests on the fake AWS: members on two networks are both let in, and a removed rule comes back; joining with other settings, another version or another agent leaves the GPU as it is; `--team-update` is refused while a teammate is connected; another tier, `--gpu off` or a solo config is refused on a team's stack; `down` never turns off a team's GPU, also after `leave`, and `--remove` always says it deletes the team; one person's stack on the team tier's model stays solo.
 - [x] Terraform validates and plans with `team = true` (the table, no per-member IAM); `make lint test` green.
 
-**🟠 Live check:** two laptops on different networks join the same stack with `up --tier team` and code at the same time. `vramless status` and `team usage` show both. The GPU turns off only after both are idle. `team leave` on one frees its context for the next member.
+**🟠 Live check**
+- [x] Two laptops on different networks join the same stack with `up --tier team` and code at the same time. `vramless status` and `team usage` show both. The GPU turns off only after both are idle. `team leave` on one frees its context for the next member. (2026-12-24, a MacBook and a Linux machine in another region: docs/live-checks.md)
 
 **Cost cap:** $10.
 
