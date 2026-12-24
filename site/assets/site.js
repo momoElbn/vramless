@@ -14,34 +14,7 @@
     }
   }
 
-  // Blocks, meters and terminals react when they scroll into view.
-  const ease = (t) => 1 - Math.pow(1 - t, 4);
-  const countUp = (el) => {
-    if (el.dataset.counted) return; // a section and the card in it both come into view
-    el.dataset.counted = "1";
-    el.style.setProperty("min-width", `${el.getBoundingClientRect().width}px`); // the box doesn't change size while it counts
-    const final = el.textContent;
-    const tokens = [...final.matchAll(/\d[\d,]*(?:\.\d+)?/g)];
-    if (!tokens.length) return;
-    const start = performance.now();
-    const duration = 1400;
-    const frame = (now) => {
-      const t = Math.min((now - start) / duration, 1);
-      let out = "";
-      let at = 0;
-      for (const m of tokens) {
-        const target = parseFloat(m[0].replace(/,/g, ""));
-        const decimals = (m[0].split(".")[1] || "").length;
-        let v = (target * ease(t)).toFixed(decimals);
-        if (m[0].includes(",")) v = Number(v).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-        out += final.slice(at, m.index) + v;
-        at = m.index + m[0].length;
-      }
-      el.textContent = t < 1 ? out + final.slice(at) : final;
-      if (t < 1) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  };
+  // Blocks and terminals react when they scroll into view.
   const enter = (el) => {
     el.classList.add("in");
     if (el.classList.contains("terminal")) {
@@ -50,7 +23,6 @@
       el.classList.add("go");
       setTimeout(() => el.classList.add("done"), lines * 55 + 200);
     }
-    if (!reduce) $$(".stat .big span, .stat .foot span[data-source]", el).forEach(countUp);
     if (el.matches("[data-tour]")) tour(el);
   };
 
@@ -70,7 +42,7 @@
     });
     setTimeout(() => cards.forEach((c) => c.classList.toggle("lit", c === rest)), 500 + cards.length * 1100);
   };
-  const items = $$(".reveal, .meter, .terminal, [data-tour]");
+  const items = $$(".reveal, .terminal, [data-tour]");
   if (reduce || !("IntersectionObserver" in window)) {
     items.forEach((el) => el.classList.add("in"));
     $$("[data-tour]").forEach(tour);

@@ -307,7 +307,7 @@ func joinTeam(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 		return 0, nil
 	}
 	store := team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(d.name))
-	cap := currentCapacity()
+	cap := currentCapacity(d.model.ID)
 	var mem config.Team
 	switch {
 	case d.member != nil:

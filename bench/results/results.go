@@ -50,51 +50,62 @@ func NewestCoding() (*Coding, error) {
 	return newestCoding(files)
 }
 
-// TeamCapacityPrefix starts the name of the bench team-capacity result files:
-// team-capacity-<YYYY-MM-DD>.json, written by the Phase 13B team-capacity
-// scenario.
+// TeamCapacityPrefix starts the name of the bench team-capacity result files,
+// written by the Phase 13B team-capacity scenario:
+// team-capacity-<model id>-<YYYY-MM-DD>.json. The first one, of
+// qwen4-35b-team-1m, has no model in its name.
 const TeamCapacityPrefix = "team-capacity-"
 
 // TeamCapacity is one committed team-capacity result (Phase 13B): how many
-// context units the shared GPU's KV cache holds at once. A 512K session takes
-// one unit and a 1M session two (VRAMLESS.md, the team tier), so a budget of N
-// units holds N 512K sessions, N/2 1M sessions, or a mix that adds up to N.
-// Until such a result is committed, no number is claimed and nothing is
-// enforced: the repo's rule is that a number only appears with a committed
-// result behind it.
+// context units the shared GPU holds at once with one model. A 512K session
+// takes one unit and a 1M session two (VRAMLESS.md, the team tier), so a budget
+// of N units holds N 512K sessions, N/2 1M sessions, or a mix that adds up to
+// N. Until such a result is committed for a model, no number is claimed and
+// nothing is enforced for it: the repo's rule is that a number only appears
+// with a committed result behind it.
 type TeamCapacity struct {
 	// Date is YYYY-MM-DD the scenario ran, as its file name says.
 	Date string `json:"date"`
 	// Units is the budget in context units.
 	Units int `json:"units"`
-	// Model and Instance say what was measured, for the record.
-	Model    string `json:"model,omitempty"`
+	// Model is the catalog id measured; Instance is where, for the record.
+	Model    string `json:"model"`
 	Instance string `json:"instance,omitempty"`
 }
 
-// NewestTeamCapacity returns the newest committed team-capacity result, or nil
-// when none is committed yet.
-func NewestTeamCapacity() (*TeamCapacity, error) {
-	names, err := fs.Glob(files, TeamCapacityPrefix+"*.json")
-	if err != nil || len(names) == 0 {
-		return nil, err
-	}
-	newest := slices.Max(names) // the date sorts as text
-	data, err := fs.ReadFile(files, newest)
+// NewestTeamCapacity returns the newest committed team-capacity result of a
+// model, or nil when it has none yet: another model's says nothing about it.
+func NewestTeamCapacity(model string) (*TeamCapacity, error) {
+	return newestTeamCapacity(files, model)
+}
+
+func newestTeamCapacity(fsys fs.FS, model string) (*TeamCapacity, error) {
+	names, err := fs.Glob(fsys, TeamCapacityPrefix+"*.json")
 	if err != nil {
 		return nil, err
 	}
-	var tc TeamCapacity
-	if err := json.Unmarshal(data, &tc); err != nil {
-		return nil, fmt.Errorf("%s: %w", newest, err)
+	var newest *TeamCapacity
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return nil, err
+		}
+		var tc TeamCapacity
+		if err := json.Unmarshal(data, &tc); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		named := strings.TrimSuffix(strings.TrimPrefix(name, TeamCapacityPrefix), ".json")
+		if tc.Date == "" || named != tc.Date && named != tc.Model+"-"+tc.Date {
+			return nil, fmt.Errorf("%s: model %q and date %q aren't those of its name", name, tc.Model, tc.Date)
+		}
+		if tc.Units <= 0 || tc.Model == "" {
+			return nil, fmt.Errorf("%s: units %d for model %q, want a positive number and a model", name, tc.Units, tc.Model)
+		}
+		if tc.Model == model && (newest == nil || tc.Date > newest.Date) {
+			newest = &tc
+		}
 	}
-	if want := strings.TrimSuffix(strings.TrimPrefix(path.Base(newest), TeamCapacityPrefix), ".json"); tc.Date != want {
-		return nil, fmt.Errorf("%s: date %q, want %q as its name says", newest, tc.Date, want)
-	}
-	if tc.Units <= 0 {
-		return nil, fmt.Errorf("%s: units %d, want a positive number", newest, tc.Units)
-	}
-	return &tc, nil
+	return newest, nil
 }
 
 func newestCoding(fsys fs.FS) (*Coding, error) {

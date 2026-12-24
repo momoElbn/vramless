@@ -18,7 +18,7 @@ import (
 // fill takes the team's GPU until only left units are free. Alice holds 1M.
 func fill(t *testing.T, h *harness, left int) {
 	t.Helper()
-	capacity := currentCapacity()
+	capacity := currentCapacity("qwen4-35b-team-1m")
 	for i := range capacity.Units - team.Context1M.Units() - left {
 		m := team.Member{UserID: fmt.Sprintf("m%d", i), Username: fmt.Sprintf("m%d", i), Context: team.Context512K}
 		if res, err := teamStore(h).Join(t.Context(), m, capacity); err != nil || !res.Admitted {
@@ -213,7 +213,7 @@ func TestJoiningATeamUnderAnotherName(t *testing.T) {
 func TestAMemberWhosePlaceWasTaken(t *testing.T) {
 	alice, bob := aliceAndBob(t)
 	goOffline(alice, time.Hour)
-	capacity := currentCapacity()
+	capacity := currentCapacity("qwen4-35b-team-1m")
 	for i := range capacity.Units - 1 {
 		m := team.Member{UserID: fmt.Sprintf("m%d", i), Username: fmt.Sprintf("m%d", i), Context: team.Context512K}
 		if res, err := teamStore(bob).Join(t.Context(), m, capacity); err != nil || !res.Admitted {

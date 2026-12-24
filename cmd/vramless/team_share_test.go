@@ -425,7 +425,7 @@ func TestTeamInvitesRetryTheAccount(t *testing.T) {
 // told what fits; one who disconnects makes room.
 func TestJoiningAFullTeamIsRefused(t *testing.T) {
 	alice, bob := aliceAndBob(t) // alice reserves 1M
-	capacity := currentCapacity()
+	capacity := currentCapacity("qwen4-35b-team-1m")
 	if !capacity.Measured {
 		t.Fatal("no measured capacity")
 	}

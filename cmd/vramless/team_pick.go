@@ -112,7 +112,7 @@ func (g *teamGPU) holds(m config.Team) bool {
 	if slices.ContainsFunc(g.members, func(t team.Member) bool { return t.UserID == m.User && t.State == team.StateActive }) {
 		return true
 	}
-	return team.Fits(g.members, m.User, currentCapacity()).Has(team.Context(m.Context))
+	return team.Fits(g.members, m.User, currentCapacity(g.model.ID)).Has(team.Context(m.Context))
 }
 
 // joinQuestions asks a person whether to join the team and with which context.
@@ -124,7 +124,7 @@ func joinQuestions(ask *asker, env cloudEnv, clients *awsx.Clients, cat *catalog
 	if mine != nil {
 		mem = *mine
 	}
-	fits := team.Fits(g.members, mem.User, currentCapacity())
+	fits := team.Fits(g.members, mem.User, currentCapacity(g.model.ID))
 	if !fits.Fits512K {
 		to, err := askFull(ask, cat, g, back, quotaNotes(ask.ctx, clients, cat))
 		return nil, to, err
@@ -469,7 +469,7 @@ func askTeam(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, clients *a
 		if mine != nil {
 			return false, nil
 		}
-		d.member, err = askMembership(ask, env, team.Fits(nil, "", currentCapacity()), config.Team{Context: int(team.Context1M)}, stop)
+		d.member, err = askMembership(ask, env, team.Fits(nil, "", currentCapacity(d.model.ID)), config.Team{Context: int(team.Context1M)}, stop)
 		if err == nil && d.member == nil {
 			err = ui.ErrCancelled
 		}

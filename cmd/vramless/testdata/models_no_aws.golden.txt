@@ -16,9 +16,10 @@ Premium:
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
 Team:
-  MODEL                   GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
-  qwen4-35b-team-1m       g7e.2xlarge, g7e.4xlarge  1,048,576     ##........ 20.0%         -
-  mistral-5-nano-team-1m  g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet
+  MODEL                     GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-team-1m         g7e.2xlarge, g7e.4xlarge  1,048,576     ##........ 20.0%         -
+  mistral-5-nano-team-1m    g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet
+  muse-glimmer-1.5-team-1m  g7e.2xlarge, g7e.4xlarge  not measured  ###....... 33.3%         not deployable yet
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
