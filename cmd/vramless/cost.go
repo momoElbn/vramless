@@ -200,11 +200,13 @@ func frontierPrices(ctx context.Context, load catalogLoader, cfg *config.Config,
 			if err != nil {
 				return prices, err
 			}
+			// The retired models too: they answered requests before (D36).
+			prices.Backups = map[string]meter.Prices{}
+			for n, r := range cat.Retired {
+				prices.Backups[n] = meter.Prices{Fallback: n, Profile: "retired", InPer1M: r.Prices.In, OutPer1M: r.Prices.Out}
+			}
 			if bs, err := backupRoutes(cat, stack); err == nil {
 				for _, b := range bs {
-					if prices.Backups == nil {
-						prices.Backups = map[string]meter.Prices{}
-					}
 					prices.Backups[b.Name] = bedrockPrices(b.Name, b.Route)
 				}
 			}

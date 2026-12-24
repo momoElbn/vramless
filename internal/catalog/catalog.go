@@ -129,6 +129,17 @@ const FallbackOff = "off"
 type Catalog struct {
 	Models    []Model             `yaml:"models"`
 	Fallbacks map[string]Fallback `yaml:"fallbacks"`
+	// Retired are the frontier models Vramless offered until AWS announced
+	// their end of life on Bedrock (D36), by the name configs have.
+	Retired map[string]Retired `yaml:"retired"`
+}
+
+// Retired is a frontier model that is no longer offered. Its prices are for
+// the cost report of the requests it answered.
+type Retired struct {
+	Name      string `yaml:"name"`
+	EndOfLife string `yaml:"end_of_life"` // YYYY-MM-DD, from its Bedrock model card
+	Prices    Prices `yaml:"prices"`
 }
 
 // Find returns the model with the given id, or the variant that lists it in

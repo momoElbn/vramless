@@ -19,6 +19,9 @@ import (
 func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, catalog.Route, error) {
 	fb, ok := cat.Fallbacks[stack.Fallback]
 	if !ok {
+		if err := retiredError(cat, stack.Fallback); err != nil {
+			return fb, catalog.Route{}, fmt.Errorf("fallback %w, such as `vramless up --fallback %s`", err, cat.DefaultFallback())
+		}
 		return fb, catalog.Route{}, fmt.Errorf("fallback %q is not in the catalog: use %s or off", stack.Fallback, fallbackNames(cat))
 	}
 	route, err := fb.Route(stack.Region, stack.Routing)
@@ -38,6 +41,16 @@ func frontierRoute(cat *catalog.Catalog, stack config.Stack) (catalog.Fallback, 
 	return fb, route, err
 }
 
+// retiredError says that AWS retires a model from Bedrock, so Vramless no
+// longer offers it (D36); nil for any other name.
+func retiredError(cat *catalog.Catalog, name string) error {
+	r, ok := cat.Retired[name]
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("%s: AWS retires %s from Bedrock on %s, so Vramless no longer offers it; choose another (%s)", name, r.Name, r.EndOfLife, fallbackNames(cat))
+}
+
 // backup is one of a stack's backups and the route its routing picks.
 type backup struct {
 	Name     string
@@ -46,10 +59,15 @@ type backup struct {
 }
 
 // backupRoutes returns the stack's backups (D22) and their routes. A backup
-// the catalog doesn't have, or that its routing can't reach, is refused.
+// the catalog doesn't have, or that its routing can't reach, is refused. One
+// that AWS retires is skipped: an older version wrote it, and the others do its
+// work.
 func backupRoutes(cat *catalog.Catalog, stack config.Stack) ([]backup, error) {
 	var out []backup
 	for _, name := range stack.Backups {
+		if _, ok := cat.Retired[name]; ok {
+			continue
+		}
 		s := stack
 		s.Fallback = name
 		fb, route, err := frontierRoute(cat, s)

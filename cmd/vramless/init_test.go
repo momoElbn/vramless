@@ -98,7 +98,7 @@ func TestInitRefusesWhatItCantUse(t *testing.T) {
 	}{
 		{[]string{"--model", "nope", "--yes"}, "--model nope"},
 		{[]string{"--model", "qwen4-35b", "--yes"}, "--model qwen4-35b"}, // not pinned yet in this catalog
-		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, glm-5, haiku, kimi-k2.5, kimi-k3.1, minimax-m2.5, sonnet or off"},
+		{[]string{"--fallback", "gpt", "--yes"}, "--fallback gpt: use deepseek-v3.2, ergo, haiku, kimi-k3.1, minimax-m2.5, sonnet or off"},
 		{[]string{"--idle-timeout", "15", "--yes"}, "write a duration with a unit"},
 		{[]string{"--idle-timeout", "10s", "--yes"}, "at least 1m"},
 	} {
@@ -391,13 +391,13 @@ func TestInitGivesBedrockStacksBackups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	contains(t, h.configFile(), "backups:\n      - kimi-k2.5\n      - glm-5\n      - deepseek-v3.2\n      - minimax-m2.5\n")
+	contains(t, h.configFile(), "backups:\n      - deepseek-v3.2\n      - minimax-m2.5\n")
 
 	for _, tc := range []struct {
 		args []string
 		want string // in the config, or "" for no backups
 	}{
-		{[]string{"--backups", "kimi-k2.5"}, "backups:\n      - kimi-k2.5\n"},
+		{[]string{"--backups", "minimax-m2.5"}, "backups:\n      - minimax-m2.5\n"},
 		{[]string{"--backups", "off"}, ""},
 	} {
 		h := newHarness(t)
@@ -413,13 +413,13 @@ func TestInitGivesBedrockStacksBackups(t *testing.T) {
 	// refused.
 	h = newHarness(t)
 	writeConfig(t, h.home, "stacks:\n  dev:\n    routing: global\n")
-	if _, err := h.init("", "--provider", "bedrock", "--fallback", "ergo", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback glm-5") {
+	if _, err := h.init("", "--provider", "bedrock", "--fallback", "ergo", "--idle-timeout", "15m", "--backups", "deepseek-v3.2"); err == nil || !strings.Contains(err.Error(), "--backups: backups: fallback deepseek-v3.2") {
 		t.Errorf("a backup routing global can't reach: %v", err)
 	}
 
 	// OpenRouter has no backups, and asking for one is refused.
 	h = newHarness(t)
-	if _, err := h.init("", "--provider", "openrouter", "--fallback", "off", "--idle-timeout", "15m", "--backups", "glm-5"); err == nil || !strings.Contains(err.Error(), "need --provider bedrock") {
+	if _, err := h.init("", "--provider", "openrouter", "--fallback", "off", "--idle-timeout", "15m", "--backups", "deepseek-v3.2"); err == nil || !strings.Contains(err.Error(), "need --provider bedrock") {
 		t.Errorf("backups with OpenRouter: %v", err)
 	}
 }

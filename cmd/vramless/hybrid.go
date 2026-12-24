@@ -55,6 +55,9 @@ func resolveHybrid(cat *catalog.Catalog, cfg *config.Config, stack config.Stack)
 	}
 	fb, ok := cat.Fallbacks[name]
 	if !ok {
+		if err := retiredError(cat, name); err != nil {
+			return frontierUse{}, fmt.Errorf("hybrid %w, such as `vramless up --hybrid %s`", err, cat.DefaultFallback())
+		}
 		return frontierUse{}, fmt.Errorf("hybrid %q is not a frontier model of the catalog or an API of yours: use %s, an API's name, or off", name, fallbackNames(cat))
 	}
 	if stack.Provider == config.ProviderOpenRouter {

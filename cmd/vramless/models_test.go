@@ -64,12 +64,12 @@ func TestModelsListEmbeddedCatalog(t *testing.T) {
 }
 
 // madeUpScores are not Artificial Analysis's: the boxes only show them.
-// glm-5 and mistral-5-nano are unscored.
+// minimax-m2.5 and mistral-5-nano are unscored.
 func madeUpScores() (*results.Coding, error) {
 	score := func(v float64) results.CodingScore { return results.CodingScore{Score: &v, Version: "Made up (max)"} }
 	return &results.Coding{
 		Source: "Artificial Analysis", Benchmark: "Terminal-Bench 4.1", License: "Made up", Date: "2026-12-16", URL: "https://example.com/scores",
-		Models: map[string]results.CodingScore{"kimi-k3.1": score(80), "ergo": score(45.5), "deepseek-v3.2": score(30), "glm-5": {},
+		Models: map[string]results.CodingScore{"kimi-k3.1": score(80), "ergo": score(45.5), "deepseek-v3.2": score(30), "minimax-m2.5": {},
 			"qwen4-35b": score(20), "muse-glimmer-1.5": score(33.3), "mistral-5-nano": {}},
 	}, nil
 }
@@ -102,8 +102,8 @@ func TestModelsBoxes(t *testing.T) {
 
 	// Sorted by coding: the best first, the unscored last.
 	out = h.models(madeUpScores, "--sort", "coding")
-	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo, default)"), strings.Index(out, "GLM 5 (glm-5)"); i < 0 || i > j || j > k {
-		t.Errorf("--sort coding doesn't put Kimi K3.1 (80), then Ergo (45.5), ..., then GLM 5 (unscored):\n%s", out)
+	if i, j, k := strings.Index(out, "Kimi K3.1 (kimi-k3.1)"), strings.Index(out, "Amazon Ergo 1.0 (ergo, default)"), strings.Index(out, "MiniMax M2.5 (minimax-m2.5)"); i < 0 || i > j || j > k {
+		t.Errorf("--sort coding doesn't put Kimi K3.1 (80), then Ergo (45.5), ..., then MiniMax M2.5 (unscored):\n%s", out)
 	}
 	// Sorted by cost: the cheapest first.
 	out = h.models(madeUpScores, "--sort", "cost")
@@ -245,6 +245,9 @@ func TestCommittedCodingCoversTheCatalog(t *testing.T) {
 		}
 	}
 	for name := range c.Models {
+		if _, ok := cat.Retired[name]; ok {
+			continue // scored before AWS retired it
+		}
 		if !shown[name] {
 			t.Errorf("%s isn't a model the boxes show", name)
 		}

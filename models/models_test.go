@@ -57,7 +57,7 @@ func TestCatalogContents(t *testing.T) {
 	}
 	// Each has its model card's context and at least one priced profile, and
 	// all but the Claude models work on a new account (D23, D33).
-	want := []string{"deepseek-v3.2", "ergo", "glm-5", "haiku", "kimi-k2.5", "kimi-k3.1", "minimax-m2.5", "sonnet"}
+	want := []string{"deepseek-v3.2", "ergo", "haiku", "kimi-k3.1", "minimax-m2.5", "sonnet"}
 	if got := slices.Sorted(maps.Keys(c.Fallbacks)); !slices.Equal(got, want) {
 		t.Errorf("fallbacks = %v, want %v", got, want)
 	}
@@ -72,7 +72,7 @@ func TestCatalogContents(t *testing.T) {
 	}
 	// The backups, strongest first: each on demand in us-east-1 under
 	// routing auto, and not reached under routing country.
-	if got, want := c.Backups(), []string{"kimi-k2.5", "glm-5", "deepseek-v3.2", "minimax-m2.5"}; !slices.Equal(got, want) {
+	if got, want := c.Backups(), []string{"deepseek-v3.2", "minimax-m2.5"}; !slices.Equal(got, want) {
 		t.Errorf("backups = %v, want %v", got, want)
 	}
 	for _, name := range c.Backups() {

@@ -53,6 +53,16 @@ func (c *Catalog) Validate(evalResults fs.FS) error {
 		}
 	}
 
+	for _, name := range slices.Sorted(maps.Keys(c.Retired)) {
+		r := c.Retired[name]
+		if _, ok := c.Fallbacks[name]; ok {
+			add("retired %s: it is also a fallback", name)
+		}
+		if _, err := time.Parse(time.DateOnly, r.EndOfLife); err != nil || r.Name == "" || !r.Prices.Known() {
+			add("retired %s: it needs a name, an end_of_life (YYYY-MM-DD) and prices", name)
+		}
+	}
+
 	ranks := map[int]string{}
 	for _, name := range slices.Sorted(maps.Keys(c.Fallbacks)) {
 		if r := c.Fallbacks[name].Backup; r > 0 {

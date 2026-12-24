@@ -198,6 +198,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 		_, inCat := cat.Fallbacks[v]
 		_, isAPI := cfg.APIs[v]
 		if v != "" && !inCat && !isAPI && v != config.FallbackOff && (o.provider != choiceAPI || v != o.apiName) {
+			if err := retiredError(cat, v); err != nil {
+				return fmt.Errorf("%s %w", flag, err)
+			}
 			return fmt.Errorf("%s %s: use %s or off", flag, v, fallbackNames(cat))
 		}
 	}
