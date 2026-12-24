@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -417,4 +418,35 @@ func TestTeamInvitesRetryTheAccount(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// With the measured capacity, a member the GPU has no room for is refused and
+// told what fits; one who disconnects makes room.
+func TestJoiningAFullTeamIsRefused(t *testing.T) {
+	alice, bob := aliceAndBob(t) // alice reserves 1M
+	capacity := currentCapacity()
+	if !capacity.Measured {
+		t.Fatal("no measured capacity")
+	}
+	store := teamStore(alice)
+	fill := func(name string, c team.Context) {
+		if res, err := store.Join(t.Context(), team.Member{UserID: name, Username: name, Context: c}, capacity); err != nil || !res.Admitted {
+			t.Fatalf("%s: %+v, %v", name, res, err)
+		}
+	}
+	left := capacity.Units - team.Context1M.Units()
+	for ; left > 1; left-- {
+		fill(fmt.Sprintf("m%d", left), team.Context512K)
+	}
+	out, err := on(bob).up("--tier", "team", "--yes") // asks for 1M; half of it is left
+	if err == nil || !strings.Contains(err.Error(), "still take 512K") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	fill("last", team.Context512K)
+	out, err = on(bob).up("--tier", "team", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "vramless down") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	goOffline(alice, time.Hour)
+	contains(t, on(bob).mustUp("--tier", "team", "--yes"), "Joined team dev as bob")
 }

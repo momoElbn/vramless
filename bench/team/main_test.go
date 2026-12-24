@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/momoElbn/vramless/bench/internal/live"
@@ -81,5 +84,42 @@ func TestRoomLastsUntilTheLastSession(t *testing.T) {
 		if left := room(n, most) - questions*turnTokens; left != headroom {
 			t.Errorf("session %d: %d tokens left at the end, want %d", n, left, headroom)
 		}
+	}
+}
+
+func TestSpeed(t *testing.T) {
+	got := speed([]live.Turn{{TTFTS: 1, DecodeTokensPerS: 90}, {TTFTS: 5, DecodeTokensPerS: 30}, {TTFTS: 2, DecodeTokensPerS: 60}})
+	if want := (Speed{Turns: 3, TTFTP50S: 2, TTFTP95S: 5, TTFTMaxS: 5, DecodeP50: 60, DecodeMin: 30}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	if got := speed(nil); got != (Speed{}) {
+		t.Errorf("no turns: %+v", got)
+	}
+}
+
+func TestKeepAskingStopsAndReportsAFailure(t *testing.T) {
+	stop := make(chan struct{})
+	var asked atomic.Int32
+	turns, err := keepAsking(t.Context(), 3, func(context.Context, int) (live.Turn, error) {
+		if asked.Add(1) == 9 {
+			close(stop)
+		}
+		return live.Turn{}, nil
+	}, stop)
+	if err != nil || len(turns) < 9 || len(turns) != int(asked.Load()) {
+		t.Errorf("%d turns of %d questions, %v", len(turns), asked.Load(), err)
+	}
+	broken := errors.New("broken")
+	if _, err := keepAsking(t.Context(), 1, func(context.Context, int) (live.Turn, error) { return live.Turn{}, broken }, make(chan struct{})); !errors.Is(err, broken) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTable(t *testing.T) {
+	if !table([]byte("var t = []int{101, 202, 303, 404, 505, 606}")) {
+		t.Error("a list of numbers isn't a table")
+	}
+	if table([]byte("func add(a, b int) int { return a + b } // the sum of the two\n")) {
+		t.Error("code is a table")
 	}
 }
