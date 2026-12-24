@@ -32,7 +32,7 @@ Steps:
   4. open port 443 to this machine's public address only
   5. copy the model's weights into the bucket on a short-lived CPU instance
   6. add the vramless provider to opencode's config
-  7. install and start the gateway (~/.config/systemd/user/vramless-gateway-dev.service)
+  7. install and start the gateway ($HOME/.config/systemd/user/vramless-gateway-dev.service)
   8. wake the instance and wait for the model
 
 Dry run: nothing was created, started or changed in AWS.

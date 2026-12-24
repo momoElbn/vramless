@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -149,5 +151,7 @@ func TestAStackInTheUS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	golden(t, "up_us_dry_run.golden.txt", strings.ReplaceAll(out, h.home, "~"))
+	// A path under the home directory is written with the separators the golden file uses.
+	out = regexp.MustCompile(`\$HOME[^\s)]*`).ReplaceAllStringFunc(strings.ReplaceAll(out, h.home, "$HOME"), filepath.ToSlash)
+	golden(t, "up_us_dry_run.golden.txt", out)
 }
