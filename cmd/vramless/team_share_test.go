@@ -35,10 +35,12 @@ func copiesWeights(h *harness) {
 	}
 }
 
-// on makes the process this computer's: the config is found through HOME.
+// on makes the process this computer's: the config is found
+// through the home directory.
 func on(h *harness) *harness {
 	h.t.Helper()
 	h.t.Setenv("HOME", h.home)
+	h.t.Setenv("USERPROFILE", h.home) // Windows
 	return h
 }
 
