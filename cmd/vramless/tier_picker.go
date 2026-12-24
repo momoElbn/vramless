@@ -13,7 +13,9 @@ import (
 
 	"github.com/momoElbn/vramless/internal/awsx"
 	"github.com/momoElbn/vramless/internal/catalog"
+	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/pricing"
+	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/ui"
 )
 
@@ -55,60 +57,144 @@ func prefetchVariantInfo(ctx context.Context, clients *awsx.Clients, models []ca
 	return out
 }
 
+// picker is what the questions need to know: the stack they are for, and the
+// account, which may have a team.
+type picker struct {
+	env     cloudEnv
+	clients *awsx.Clients
+	account string
+	cat     *catalog.Catalog
+	cfg     *config.Config
+	name    string
+	stack   config.Stack
+	def     string // the model the questions start on, or gpuOffChoice
+	alone   bool   // the stack is set up, for one person
+}
+
+// gpuPick is what the questions decided.
+type gpuPick struct {
+	model string // the catalog model's id, or gpuOffChoice for no GPU
+	// member is the place reserved on a team; nil on the other tiers, and for
+	// a person who keeps the team tier's GPU for themselves.
+	member *config.Team
+	team   string   // the stack of the team to join; "" for a new one
+	gpu    *teamGPU // the team to join
+}
+
 // pickGPUModel asks which GPU model to serve: the tier, then the model
-// family, then the context variant. Each question after the tier can go back
-// to the one before it. It returns the catalog model's id, or gpuOffChoice
-// for a stack with no GPU. def is the stack's current model, pre-selected
-// where it is still deployable.
-func pickGPUModel(ctx context.Context, ask *asker, clients *awsx.Clients, cat *catalog.Catalog, def string) (string, error) {
-	deployable := deployableModels(cat)
-	info := prefetchVariantInfo(ctx, clients, deployable)
-	defModel, _ := cat.Find(def)
-	tier := defTier(cat, def, defModel)
+// family, then the context variant. The team tier asks instead whether to join
+// the account's team, or which model a new one shares, and then which context
+// this person reserves. Each question after the tier can go back.
+func pickGPUModel(ctx context.Context, u *ui.UI, ask *asker, q picker) (gpuPick, error) {
+	cat := q.cat
+	info := prefetchVariantInfo(ctx, q.clients, deployableModels(cat))
+	defModel, _ := cat.Find(q.def)
+	tier := defTier(cat, q.def, defModel)
+	next := "" // a tier chosen elsewhere than at the tier question
 	for {
-		t, err := chooseTier(ask, cat, tier)
-		if err != nil {
-			return "", err
+		t := next
+		next = ""
+		if t == "" {
+			var err error
+			if t, err = chooseTier(ask, cat, tier); err != nil {
+				return gpuPick{}, err
+			}
 		}
 		if t == gpuOffChoice {
-			return gpuOffChoice, nil
+			return gpuPick{model: gpuOffChoice}, nil
 		}
-		family := defFamily(cat, catalog.Tier(t), defModel)
-		family, err = chooseFamily(ask, cat, catalog.Tier(t), family, info)
+		isTeam := t == string(catalog.TierTeam) && ask.interactive
+		if isTeam {
+			g, err := findTeam(ctx, q.clients, q.account, q.stack.Region, cat, q.name)
+			if err != nil {
+				return gpuPick{}, err
+			}
+			if g != nil {
+				member, to, err := joinQuestions(ask, q.env, cat, g, q.cfg.Stacks[g.stack].Team, g.stack == q.name, backChoice)
+				if err != nil {
+					return gpuPick{}, err
+				}
+				if member == nil {
+					if to != backChoice {
+						next = to
+					}
+					continue
+				}
+				if ok, err := confirmNotice(ask, g.model); err != nil {
+					return gpuPick{}, err
+				} else if !ok {
+					continue
+				}
+				return gpuPick{model: g.model.ID, member: member, team: g.stack, gpu: g}, nil
+			}
+		}
+
+		var model string
+		var err error
+		if isTeam {
+			model, err = chooseTeamModel(ask, cat, defModel.ID, info)
+		} else {
+			model, err = chooseTierModel(ask, cat, catalog.Tier(t), defModel, info)
+		}
 		if err != nil {
-			return "", err
-		}
-		if family == backChoice {
-			continue // back to the tier question
-		}
-		variant := defVariant(cat, catalog.Tier(t), family, defModel)
-		model, err := chooseVariant(ask, cat, catalog.Tier(t), family, variant, info)
-		if err != nil {
-			return "", err
+			return gpuPick{}, err
 		}
 		if model == backChoice {
-			continue // back to the family question
+			continue // back to the tier question
 		}
 		kept, chosen, err := confirmAvailability(ctx, ask, cat, model, info)
 		if err != nil {
-			return "", err
+			return gpuPick{}, err
 		}
 		if !kept {
-			if chosen == backChoice {
-				continue // back to the variant question
-			}
 			model = chosen
 		}
 		m, _ := cat.Find(model)
+		if m.Tier == catalog.TierTeam && !isTeam && ask.interactive {
+			next = string(catalog.TierTeam) // it has questions of its own
+			continue
+		}
 		ok, err := confirmNotice(ask, m)
 		if err != nil {
-			return "", err
+			return gpuPick{}, err
 		}
 		if !ok {
 			continue // back to the first question, the tier
 		}
-		return model, nil
+		if m.Tier != catalog.TierTeam || !ask.interactive {
+			return gpuPick{model: model}, nil
+		}
+		if q.alone && m.ID == defModel.ID {
+			// One person's 96 GB GPU from before the team tier isn't shared
+			// by pressing Enter.
+			share, err := ask.p.Confirm(ctx, fmt.Sprintf("Stack %s is yours alone today. Share its GPU with a team?", q.name), false)
+			if err != nil {
+				return gpuPick{}, err
+			}
+			if !share {
+				return gpuPick{model: model}, nil
+			}
+		}
+		member, err := askMembership(ask, q.env, team.Fits(nil, "", currentCapacity()), config.Team{Context: int(team.Context1M)}, backChoice)
+		if err != nil {
+			return gpuPick{}, err
+		}
+		if member == nil {
+			next = string(catalog.TierTeam) // back to the team's model
+			continue
+		}
+		return gpuPick{model: model, member: member}, nil
 	}
+}
+
+// chooseTierModel asks for one of the tier's models: its family, then its
+// context variant.
+func chooseTierModel(ask *asker, cat *catalog.Catalog, tier catalog.Tier, defModel catalog.Model, info map[string]variantInfo) (string, error) {
+	family, err := chooseFamily(ask, cat, tier, defFamily(cat, tier, defModel), info)
+	if err != nil || family == backChoice {
+		return family, err
+	}
+	return chooseVariant(ask, cat, tier, family, defVariant(cat, tier, family, defModel), info)
 }
 
 // noticeText is a model's notice as init and up show it.

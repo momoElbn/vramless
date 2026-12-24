@@ -201,6 +201,14 @@ type Store interface {
 // Day returns the UTC day key for a time.
 func Day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
+// Fits reports which context sizes fit next to a team's members, setting aside
+// user's own reservation. It reserves nothing: Join and ChangeContext check
+// again.
+func Fits(members []Member, user string, cap Capacity) Result { return admit(members, user, cap) }
+
+// Has reports whether the context fits.
+func (r Result) Has(c Context) bool { return admits(r, c) }
+
 // admit computes which context sizes fit alongside the active members, except
 // exclude, whose own reservation is set aside (a context change releases it in
 // the same step, so it must not count against the member moving).

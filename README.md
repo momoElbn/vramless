@@ -248,8 +248,7 @@ It is v0.5: early software, tested on a real account (see the live checks in <a 
 | **v0.2** | Windows, with Scoop and WinGet |
 | **v0.3** | US regions |
 | **v0.5** (now) | Team mode, and more models |
-| v0.6 | Scale mode |
-| v1.0 | The official launch, with every figure on the site tied to a benchmark file |
+| v1.0 | Scale mode and the official launch, with every figure on the site tied to a benchmark file |
 
 The detail is in [PLAN.md](PLAN.md), one phase per pull request.
 

@@ -325,9 +325,10 @@ func TestAnOldSoloStackStaysSolo(t *testing.T) {
 	}
 	wantRules(t, h, testIP)
 
-	// init with its own answers again (Team is where the question starts).
+	// init with its own answers again (Team is where the question starts):
+	// sharing is a question, and Enter is no.
 	h.env.terminal = func(io.Reader) bool { return true }
-	out, err := h.init("1\n1\n4\n")
+	out, err := h.init("1\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

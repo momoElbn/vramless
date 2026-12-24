@@ -236,12 +236,11 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	h := newHarness(t)
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.load = gpuCatalog(t)
-	// The tier (1: Team, the only GPU tier this catalog has), the context
-	// (1: the tier's one variant — the question is asked even so, as every
-	// tier's models are chosen the same way), no frontier model (4). The
-	// family question skips itself: the tier has one family. The idle
-	// timeout isn't asked: a new stack keeps its 15 minutes.
-	out, err := h.init("1\n1\n4\n")
+	// The tier (1: Team, the only GPU tier this catalog has), the model (1),
+	// the context to reserve (2: 512K), the username (Enter), no frontier
+	// model (4). The idle timeout isn't asked: a new stack keeps its 15
+	// minutes.
+	out, err := h.init("1\n1\n2\n\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -251,7 +250,7 @@ func TestInitOnATerminalAsksEachQuestion(t *testing.T) {
 	if strings.Contains(out, "How long may the GPU idle") {
 		t.Errorf("init asks about the idle timeout:\n%s", out)
 	}
-	contains(t, h.configFile(), "model: qwen4-35b-team-1m", "mode: team", `fallback: "off"`, "idle_timeout: 15m")
+	contains(t, h.configFile(), "model: qwen4-35b-team-1m", "mode: team", "username: member", "context: 524288", `fallback: "off"`, "idle_timeout: 15m")
 }
 
 // The tier says whose stack it is: Team is a team's, the others one person's.

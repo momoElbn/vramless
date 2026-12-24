@@ -14,18 +14,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	dynamodbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/momoElbn/vramless/internal/awsx"
-	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/team"
 	"github.com/momoElbn/vramless/internal/tf"
@@ -149,13 +146,10 @@ func settleTeam(ctx context.Context, u *ui.UI, clients *awsx.Clients, account st
 	}
 
 	const explicit = "for everyone on the team: add --team-update to do that"
-	i := slices.IndexFunc(d.catalog.Models, func(m catalog.Model) bool {
-		return m.Tier == catalog.TierTeam && servedName(m) == rec.ServedName
-	})
-	if i < 0 {
-		return fmt.Errorf("team %s serves %s, set up by Vramless %s, and this version (%s) doesn't have that model: update Vramless, then run `vramless up` again", d.name, rec.ServedName, rec.VramlessVersion, releaseVersion())
+	model, ok := teamModel(d.catalog, rec)
+	if !ok {
+		return unknownTeamModel(d.name, rec)
 	}
-	model := d.catalog.Models[i]
 	switch {
 	case o.model != "" && d.model.ID != model.ID:
 		return fmt.Errorf("team %s serves %s; --model %s would change it %s", d.name, model.ID, o.model, explicit)
@@ -213,23 +207,15 @@ func unfinished(p tf.Plan) bool {
 
 // activeTeammates names the other members whose gateway is running now.
 func activeTeammates(ctx context.Context, clients *awsx.Clients, d deployment) ([]string, error) {
-	store := team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(d.name))
-	members, err := store.ListMembers(ctx)
-	var noTable *dynamodbtypes.ResourceNotFoundException
-	if errors.As(err, &noTable) {
-		return nil, nil // the up that made the team stopped before its table
-	}
+	members, err := teamMembers(ctx, clients, d.name)
 	if err != nil {
 		return nil, err
 	}
-	var out []string
-	for _, m := range members {
-		if m.State == team.StateActive && (d.stack.Team == nil || m.UserID != d.stack.Team.User) {
-			out = append(out, m.Username)
-		}
+	user := ""
+	if d.stack.Team != nil {
+		user = d.stack.Team.User
 	}
-	slices.Sort(out)
-	return out, nil
+	return (&teamGPU{members: members}).connected(user), nil
 }
 
 // teamAddresses records the address this member is on and returns every
@@ -314,50 +300,55 @@ func checkTeamDiscovery(ctx context.Context, u *ui.UI, clients *awsx.Clients, ac
 // context, and returns the context opencode should be told. It is called after
 // the stack's Terraform has run, so the team table exists. A non-team stack is
 // a no-op.
-func joinTeam(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d *deployment, o upOptions, in io.Reader, out io.Writer) (team.Context, error) {
+func joinTeam(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients, d *deployment) (team.Context, error) {
 	if !d.stack.IsTeam() {
 		return 0, nil
 	}
 	store := team.NewDynamo(clients.DynamoDB, awsx.TeamTableName(d.name))
 	cap := currentCapacity()
-	interactive := env.terminal(in) && !o.yes
-	ask := &asker{ctx: ctx, p: env.ask(in, out), interactive: interactive}
-
-	mem := config.Team{}
-	if d.stack.Team != nil {
+	var mem config.Team
+	switch {
+	case d.member != nil:
+		mem = *d.member // the answers of the team questions
+	case d.stack.Team != nil:
 		mem = *d.stack.Team
-		// Resume: the member is already recorded; keep their context.
-		if _, err := store.GetMember(ctx, mem.User); err != nil {
-			if !errors.Is(err, team.ErrNotFound) {
-				return 0, err
-			}
-			mem = config.Team{} // the table lost them (a rebuilt team): rejoin
-		}
-	}
-	if mem.User == "" {
-		var err error
-		mem, err = askMember(ctx, ask, env)
-		if err != nil {
-			return 0, err
-		}
+	default:
 		id, err := newUserID()
 		if err != nil {
 			return 0, err
 		}
-		mem.User = id
-		res, err := store.Join(ctx, team.Member{UserID: id, Username: mem.Username, Context: team.Context(mem.Context)}, cap)
+		mem = config.Team{User: id, Username: defaultUsername(env), Context: int(team.Context1M)}
+	}
+	want := team.Context(mem.Context)
+	known, err := store.GetMember(ctx, mem.User)
+	switch {
+	case errors.Is(err, team.ErrNotFound): // new, or the team was rebuilt
+		res, err := store.Join(ctx, team.Member{UserID: mem.User, Username: mem.Username, Context: want}, cap)
 		if err != nil {
 			return 0, err
 		}
 		if !res.Admitted {
-			return 0, joinRefused(u, team.Context(mem.Context), res)
+			return 0, joinRefused(u, want, res)
 		}
-		u.Donef("Joined team %s as %s · %s context", d.name, mem.Username, team.Context(mem.Context))
-	} else {
+		u.Donef("Joined team %s as %s · %s context", d.name, mem.Username, want)
+	case err != nil:
+		return 0, err
+	default:
+		// A member who was away has released their place, and may find it
+		// taken; one who is connected keeps theirs.
+		if known.State != team.StateActive || known.Context != want {
+			res, err := store.ChangeContext(ctx, mem.User, want, cap)
+			if err != nil {
+				return 0, err
+			}
+			if !res.Admitted {
+				return 0, joinRefused(u, want, res)
+			}
+		}
 		if err := store.Heartbeat(ctx, mem.User); err != nil {
 			return 0, err
 		}
-		u.Donef("Welcome back to team %s, %s · %s context", d.name, mem.Username, team.Context(mem.Context))
+		u.Donef("Welcome back to team %s, %s · %s context", d.name, mem.Username, want)
 	}
 	// Remember the membership on this machine, so the gateway, opencode and
 	// the team commands know who they are without another AWS call.
@@ -369,40 +360,6 @@ func joinTeam(ctx context.Context, u *ui.UI, env cloudEnv, clients *awsx.Clients
 		return 0, err
 	}
 	return team.Context(mem.Context), nil
-}
-
-// askMember asks the username and the context a new member reserves. Off a
-// terminal, or with --yes, it takes the defaults without asking: the operating
-// system's user name and the full 1M context.
-func askMember(ctx context.Context, ask *asker, env cloudEnv) (config.Team, error) {
-	defUser := env.login
-	if defUser == "" {
-		defUser = "member"
-	}
-	if !ask.interactive {
-		return config.Team{Username: defUser, Context: int(team.Context1M)}, nil
-	}
-	username, err := ask.p.Input(ctx, "Your username on the team", defUser, func(s string) error {
-		if strings.TrimSpace(s) == "" {
-			return errors.New("a username cannot be empty")
-		}
-		return nil
-	})
-	if err != nil {
-		return config.Team{}, err
-	}
-	ctxChoice, err := ask.selectOne("Which context do you want to reserve?", []ui.Option{
-		{Label: "1M · the full context", Value: "1m"},
-		{Label: "512K · half of it, leaves room for more teammates", Value: "512k"},
-	}, "1m")
-	if err != nil {
-		return config.Team{}, err
-	}
-	c, err := team.ParseContext(ctxChoice)
-	if err != nil {
-		return config.Team{}, err
-	}
-	return config.Team{Username: strings.TrimSpace(username), Context: int(c)}, nil
 }
 
 // joinRefused explains that the chosen context does not fit, offering the ones

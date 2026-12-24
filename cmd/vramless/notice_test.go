@@ -47,9 +47,9 @@ func noticeHarness(t *testing.T, terminal bool) *harness {
 }
 
 func TestInitNotice(t *testing.T) {
-	// Team, Mistral, its context, yes; no frontier model.
+	// Team, Mistral, yes, the context, the username; no frontier model.
 	h := noticeHarness(t, true)
-	out, err := h.init("1\n2\n1\ny\n4\n")
+	out, err := h.init("1\n2\ny\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -58,7 +58,7 @@ func TestInitNotice(t *testing.T) {
 
 	// Enter is no: back to the tier question, then Qwen4, which has no notice.
 	h = noticeHarness(t, true)
-	out, err = h.init("1\n2\n1\n\n1\n1\n1\n4\n")
+	out, err = h.init("1\n2\n\n1\n1\n1\n\n4\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -69,7 +69,7 @@ func TestInitNotice(t *testing.T) {
 
 	// Named by --model, and refused: the questions start from the first.
 	h = noticeHarness(t, true)
-	out, err = h.init("n\n1\n1\n1\n4\n", "--model", noticeModel)
+	out, err = h.init("n\n1\n1\n1\n\n4\n", "--model", noticeModel)
 	if err != nil {
 		t.Fatalf("init --model: %v\n%s", err, out)
 	}
