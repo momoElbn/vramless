@@ -249,6 +249,15 @@ thead th { border-top: 0; font-size: 13px; color: var(--faint); text-transform: 
 tbody th { font-weight: 600; white-space: nowrap; }
 td { color: var(--muted); }
 td strong { color: var(--ink); }
+/* the models page: one table a tier, with the same columns in each */
+.tier + .tier { margin-top: clamp(40px, 6vw, 64px); }
+.tier h3 { font-size: clamp(26px, 3vw, 32px); }
+.tier > p { margin: 8px 0 20px; color: var(--muted); }
+.tier table { table-layout: fixed; }
+.tier thead th:first-child { width: 29%; }
+.tier thead th:last-child { width: 27%; }
+.tier tbody th { white-space: normal; }
+@media (max-width: 1100px) { .tier td > code { white-space: normal; overflow-wrap: anywhere; } }
 .yes { color: var(--yes); font-weight: 600; }
 .no { color: var(--no); font-weight: 600; }
 

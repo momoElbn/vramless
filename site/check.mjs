@@ -135,11 +135,15 @@ else {
   const catalog = readFileSync(join(root, "models", "catalog.yaml"), "utf8");
   const [gpu, frontier] = catalog.split(/^(?:retired|fallbacks):$/m).filter((_, i) => i !== 1);
   const rows = [...(html.get("/models/") || "").matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+  // each GPU model sits in its own tier's block
+  const tiers = new Map((html.get("/models/") || "").split(/<div class="tier" id="/).slice(1).map((b) => [b.match(/^[^"]+/)[0], b.split("</table>")[0]]));
   const want = new Set();
   const check = (id, entry, coming) => {
     want.add(id);
     const row = rows.find((r) => r.includes(`<code>${id}</code>`));
     if (!row) return bad("/models/", `no row for ${id}, which the catalog has`);
+    const tier = (entry.match(/^    tier: (\w+)/m) || [])[1];
+    if (tier && !tiers.get(tier)?.includes(`<code>${id}</code>`)) bad("/models/", `${id} isn't under the ${tier} tier`);
     if (coming !== row.includes(">Coming<")) bad("/models/", `${id} is ${coming ? "" : "not "}waiting for its live check in the catalog`);
     const context = (entry.match(/^    context: (\d+)/m) || [])[1];
     if (context && !row.includes(Number(context).toLocaleString("en-US"))) bad("/models/", `${id}'s context isn't the catalog's ${context}`);
