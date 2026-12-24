@@ -132,7 +132,8 @@ else {
 
 // ---- the models page is the catalog's ------------------------------------------------
 {
-  const [gpu, frontier] = readFileSync(join(root, "models", "catalog.yaml"), "utf8").split(/^fallbacks:$/m);
+  const catalog = readFileSync(join(root, "models", "catalog.yaml"), "utf8");
+  const [gpu, frontier] = catalog.split(/^(?:retired|fallbacks):$/m).filter((_, i) => i !== 1);
   const rows = [...(html.get("/models/") || "").matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
   const want = new Set();
   const check = (id, entry, coming) => {
@@ -145,6 +146,9 @@ else {
   };
   for (const e of gpu.split(/^  - id: /m).slice(1)) if (!/^    tier: trial/m.test(e)) check(e.match(/^\S+/)[0], e, !/^    image:/m.test(e));
   for (const e of (frontier || "").split(/^  (?=[a-z][\w.-]*:$)/m).slice(1)) check(e.match(/^[^:]+/)[0], e, false);
+  const gone = [...catalog.matchAll(/^  ([a-z][\w.-]*): \{ name: ([^,]+), end_of_life:/gm)];
+  for (const [page, src] of html) for (const [, , n] of gone) if (new RegExp(`${n.replaceAll(".", "\\.")}(?![.\\d])`).test(strip(src))) bad(page, `names ${n}, which AWS retires from Bedrock`);
+  if (!gone.length) bad("models/catalog.yaml", "no retired models read");
   if (want.size < 2) bad("models/catalog.yaml", "no models read");
   for (const r of rows) {
     const id = (r.match(/<code>([^<]+)<\/code>/) || [])[1];

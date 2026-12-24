@@ -308,6 +308,14 @@ models:
     context: 32768   # the model's own maximum; opencode's first prompt doesn't fit in 8192
     max_output: 4096
 
+# Frontier models Vramless offered and removed because AWS retires them from
+# Bedrock (VRAMLESS.md, D36): the Legacy models of their Bedrock cards, with the
+# card's end of life. They can't be chosen. A stack that still lists one as a
+# backup skips it, and `vramless cost` prices the requests it answered.
+retired:
+  kimi-k2.5: { name: Kimi K2.5, end_of_life: 2027-04-25, prices: { in: 0.6, out: 3 } }
+  glm-5: { name: GLM 5, end_of_life: 2027-04-25, prices: { in: 1, out: 3.2 } }
+
 # The frontier models on Bedrock (VRAMLESS.md, D19, D23): the fallback and,
 # from Phase 10B, hybrid mode. Each is called through the Converse API. The
 # default and the backups work on a new account (out_of_box_checked: the day
@@ -328,12 +336,12 @@ models:
 #   "US CRIS" and "Global CRIS" rows).
 # - no_images: the model's Bedrock card lists no image input (read 2026-12-18),
 #   so the gateway leaves an image out of a request and says so in the text;
-#   Bedrock would refuse the whole request. Kimi K3.1 and K2.5 read images.
+#   Bedrock would refuse the whole request. Kimi K3.1 reads images.
 # - retention: zero when the card says Bedrock keeps nothing.
 # - quotas: the Service Quotas codes of the model's tokens-per-minute quotas in
 #   the Region called: geo for its ca and us profiles or its on-demand calls,
 #   global for its global profile.
-# - backup: 1, 2, 3: a new Bedrock stack lists it under backups (D22), in that
+# - backup: 1, 2: a new Bedrock stack lists it under backups (D22), in that
 #   order, the strongest first by Epoch's Capabilities Index
 #   (bench/results/frontier-capability-*).
 fallbacks:
@@ -384,45 +392,12 @@ fallbacks:
 
   # Backups (D22): they answer when the fallback is busy, each with a limit of
   # its own. No profile reaches them: each is called on demand in us-east-1.
-  # Kimi K2.5 and GLM 5 are Legacy on Bedrock, with end of life on 2027-04-25:
-  # replace them before then.
-  kimi-k2.5:
-    name: Kimi K2.5
-    bedrock_model_id: moonshotai.kimi-k2.5
-    open_weights: true
-    backup: 1
-    out_of_box_checked: 2026-12-17
-    endpoint: converse
-    call_in: { us: us-east-1 }
-    quotas: { geo: L-B8D04761 }
-    context: 256000
-    max_output: 16000
-    prices:
-      us: { in: 0.6, out: 3 }
-    price_date: 2026-12-16
-
-  glm-5:
-    name: GLM 5
-    bedrock_model_id: zai.glm-5
-    open_weights: true
-    no_images: true
-    backup: 2
-    out_of_box_checked: 2026-12-17
-    endpoint: converse
-    call_in: { us: us-east-1 }
-    quotas: { geo: L-99316427 }
-    context: 200000
-    max_output: 128000
-    prices:
-      us: { in: 1, out: 3.2 }
-    price_date: 2026-12-16
-
   deepseek-v3.2:
     name: DeepSeek V3.2
     bedrock_model_id: deepseek.v3.2
     open_weights: true
     no_images: true
-    backup: 3
+    backup: 1
     out_of_box_checked: 2026-12-17
     endpoint: converse
     call_in: { us: us-east-1 }
@@ -439,7 +414,7 @@ fallbacks:
     bedrock_model_id: minimax.minimax-m2.5
     open_weights: true
     no_images: true
-    backup: 4
+    backup: 2
     out_of_box_checked: 2026-12-17
     endpoint: converse
     call_in: { us: us-east-1 }

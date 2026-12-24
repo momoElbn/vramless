@@ -37,7 +37,7 @@ func TestFrontierRoute(t *testing.T) {
 		{"ergo", catalog.RoutingGlobal, "global.amazon.ergo-1.0", ""},
 		{"kimi-k3.1", catalog.RoutingAuto, "us.moonshotai.kimi-k3.1", ""},
 		{"kimi-k3.1", catalog.RoutingGlobal, "global.moonshotai.kimi-k3.1", ""},
-		{"glm-5", catalog.RoutingAuto, "zai.glm-5", ""},
+		{"deepseek-v3.2", catalog.RoutingAuto, "deepseek.v3.2", ""},
 		{"haiku", catalog.RoutingAuto, "ca.anthropic.claude-haiku-5-5", ""},
 		{"sonnet", catalog.RoutingCountry, "ca.anthropic.claude-sonnet-5-5", ""},
 		{"minimax-m2.5", catalog.RoutingAuto, "minimax.minimax-m2.5", ""},
@@ -127,10 +127,10 @@ func TestFrontierStatementRegions(t *testing.T) {
 	}
 	cloud := awsfake.New("ca-central-1")
 	for name, want := range map[string]string{
-		"ergo/global": "processed in any AWS Region Bedrock serves it in, worldwide (a global profile)",
-		"kimi-k3.1":   "processed in ca-central-1, us-east-1, us-east-2 or us-west-2",
-		"ergo":        "processed in us-east-1, us-east-2, us-west-1 or us-west-2",
-		"glm-5":       "processed in us-east-1 only (called on demand, without an inference profile)",
+		"ergo/global":   "processed in any AWS Region Bedrock serves it in, worldwide (a global profile)",
+		"kimi-k3.1":     "processed in ca-central-1, us-east-1, us-east-2 or us-west-2",
+		"ergo":          "processed in us-east-1, us-east-2, us-west-1 or us-west-2",
+		"deepseek-v3.2": "processed in us-east-1 only (called on demand, without an inference profile)",
 	} {
 		routing := catalog.RoutingAuto
 		name, global := strings.CutSuffix(name, "/global")
@@ -156,14 +156,14 @@ func TestFrontierBackendWithBackups(t *testing.T) {
 	cloud := awsfake.New("ca-central-1")
 	logger := slog.New(slog.DiscardHandler)
 	s := stackWith("kimi-k3.1", catalog.RoutingAuto)
-	s.Backups = []string{"kimi-k2.5", "glm-5"}
+	s.Backups = []string{"deepseek-v3.2", "minimax-m2.5"}
 	b, name, err := frontierBackend(ctx, models.Load, &config.Config{}, "dev", s, cloud.Clients(), logger)
 	if err != nil || name != "bedrock" {
 		t.Fatalf("backend: %v, %s, %v", b, name, err)
 	}
 	p, ok := b.(*pool.Pool)
-	if !ok || !slices.Equal(p.Names(), []string{"kimi-k3.1", "kimi-k2.5", "glm-5"}) {
-		t.Fatalf("backend = %T %v, want a pool of kimi-k3.1, kimi-k2.5, glm-5", b, b)
+	if !ok || !slices.Equal(p.Names(), []string{"kimi-k3.1", "deepseek-v3.2", "minimax-m2.5"}) {
+		t.Fatalf("backend = %T %v, want a pool of kimi-k3.1, deepseek-v3.2, minimax-m2.5", b, b)
 	}
 
 	s.Backups = []string{"nova-9"}
@@ -175,14 +175,14 @@ func TestFrontierBackendWithBackups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Backups = []string{"kimi-k2.5", "glm-5"}
+	s.Backups = []string{"deepseek-v3.2", "minimax-m2.5"}
 	bs, err := backupRoutes(cat, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
 	backupStatement(ui.New(&out, ui.Env{}), cat.Fallbacks["kimi-k3.1"], bs)
-	contains(t, out.String(), "When Kimi K3.1 is busy, the next request goes to Kimi K2.5 (kimi-k2.5, processed in us-east-1 only), then GLM 5 (glm-5, processed in us-east-1 only).")
+	contains(t, out.String(), "When Kimi K3.1 is busy, the next request goes to DeepSeek V3.2 (deepseek-v3.2, processed in us-east-1 only), then MiniMax M2.5 (minimax-m2.5, processed in us-east-1 only).")
 	out.Reset()
 	backupStatement(ui.New(&out, ui.Env{}), cat.Fallbacks["kimi-k3.1"], nil)
 	contains(t, out.String(), "the gateway retries it for up to 30s, then the request waits for the GPU")

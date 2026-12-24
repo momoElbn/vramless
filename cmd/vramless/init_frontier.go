@@ -114,6 +114,12 @@ func (p frontierPlan) frontierModels() []string {
 func chooseFrontier(ctx context.Context, in io.Reader, u *ui.UI, ask *asker, env cloudEnv, cat *catalog.Catalog, clients *awsx.Clients,
 	cfg *config.Config, name string, stack config.Stack, o initOptions, terminal bool) (frontierPlan, error) {
 	plan := frontierPlan{fallback: stack.Fallback, hybrid: stack.Hybrid, provider: stack.Provider}
+	for _, n := range []*string{&plan.fallback, &plan.hybrid} {
+		if r, ok := cat.Retired[*n]; ok {
+			u.Notef("AWS retires %s from Bedrock on %s: %s takes its place", r.Name, r.EndOfLife, cat.Fallbacks[cat.DefaultFallback()].Name)
+			*n = cat.DefaultFallback()
+		}
+	}
 	if o.fallback != "" {
 		plan.fallback = o.fallback
 	}
@@ -225,6 +231,11 @@ func chooseBackups(cat *catalog.Catalog, stack config.Stack, plan frontierPlan, 
 	for _, n := range strings.Split(flag, ",") {
 		if n = strings.TrimSpace(n); n != "" {
 			names = append(names, n)
+		}
+	}
+	for _, n := range names {
+		if err := retiredError(cat, n); err != nil {
+			return nil, fmt.Errorf("--backups %w", err)
 		}
 	}
 	s := stack
