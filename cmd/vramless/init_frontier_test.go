@@ -68,7 +68,7 @@ func TestInitConnectsOpenRouterByPastingTheCode(t *testing.T) {
 	h.env.frontier.openRouter = openrouter.Client{Site: or.srv.URL}
 	// Fallback and hybrid, OpenRouter, the pasted code, the fallback (the
 	// default), the hybrid (3: Kimi K3.1), the idle timeout.
-	out, err := h.init("2\n2\nthe-code\n\n3\n15m\n")
+	out, err := h.init("\n2\n2\nthe-code\n\n3\n15m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -148,7 +148,7 @@ func TestInitWithYourOwnAPI(t *testing.T) {
 	h.env.terminal = func(io.Reader) bool { return true }
 	h.env.frontier.apiHTTP = api.Client()
 	// Fallback, own API, name, URL, model, location, key, idle timeout.
-	out, err := h.init("1\n3\nmy-qwen\n" + api.URL + "/v1/\nqwen4-max\nSingapore\nsk-mine\n15m\n")
+	out, err := h.init("\n1\n3\nmy-qwen\n" + api.URL + "/v1/\nqwen4-max\nSingapore\nsk-mine\n15m\n")
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}

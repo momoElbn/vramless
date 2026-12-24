@@ -179,7 +179,7 @@ Always know where you stand:
 | **Team** | One GPU shared by a group: 5 people at 1M context or 10 at 512K, all with full contexts ([measured](bench/results/team-capacity-2026-12-24.json)) | `vramless up --tier team` |
 | **Scale** | A pool of GPUs behind a load balancer for a department | *Coming* |
 
-The default model is Qwen4 35B-A3B at FP8. `--tier budget` serves the same model at 4-bit on a cheaper GPU, `--tier premium` on a faster one, `--tier team` on the 96 GB GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
+The default model is Qwen4 35B-A3B at FP8. `--tier budget` serves the same model at 4-bit on a cheaper GPU, `--tier premium` on a faster one, `--tier team` on the 96 GB GPU. `vramless models` lists the GPU models and the frontier models, with their prices and benchmark scores. `vramless scores` compares Canada and three US regions: how likely AWS is to have each GPU, its price, and your quota. Frontier models run on Amazon Bedrock in your account by default, with OpenRouter or your own OpenAI-compatible API as options: see [Frontier models](docs/frontier-models.md).
 
 <br>
 
@@ -257,6 +257,7 @@ The detail is in [PLAN.md](PLAN.md), one phase per pull request.
 ## Documentation
 
 - [Frontier models](docs/frontier-models.md): fallback and hybrid, Bedrock, OpenRouter and your own API, and the backups.
+- [Regions](docs/regions.md): Canada or the US, how to compare them with `vramless scores`, and keeping data in Canada.
 - [More than one computer](docs/multiple-computers.md): use one stack from a MacBook and a Windows PC, or any computers signed in to the same AWS account.
 - [Development](docs/development.md): building, testing and trying a build on AWS, or on a laptop with no cloud account.
 - [VRAMLESS.md](VRAMLESS.md): what the product is, who it is for, and why it is designed this way.

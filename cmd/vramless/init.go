@@ -15,11 +15,13 @@ import (
 	"github.com/momoElbn/vramless/internal/catalog"
 	"github.com/momoElbn/vramless/internal/config"
 	"github.com/momoElbn/vramless/internal/opencode"
+	"github.com/momoElbn/vramless/internal/tf"
 	"github.com/momoElbn/vramless/internal/ui"
 	"github.com/momoElbn/vramless/internal/version"
 )
 
 type initOptions struct {
+	region                              string
 	stack, model, fallback, idleTimeout string
 	// The frontier models (Phase 10A): where they run, the hybrid model,
 	// and the person's own API.
@@ -77,6 +79,7 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.stack, "stack", "", "stack to set up (default VRAMLESS_STACK, else dev)")
+	f.StringVar(&o.region, "region", "", "AWS region of the stack: "+strings.Join(config.Regions, ", ")+" (see vramless scores)")
 	f.StringVar(&o.model, "model", "", "catalog model to serve (see vramless models list)")
 	f.StringVar(&o.tier, "tier", "", "catalog tier to serve: budget, premium or team")
 	f.StringVar(&o.gpu, "gpu", "", "on or off: off serves a frontier model only, with no GPU and nothing in AWS but the gateway's key")
@@ -94,6 +97,46 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 	f.StringVar(&o.idleTimeout, "idle-timeout", "", "how long the GPU idles before it turns off, such as 15m (default 15m, not asked)")
 	f.BoolVarP(&o.yes, "yes", "y", false, "take the default of every question, and allow the Bedrock call")
 	return cmd
+}
+
+// chooseRegion sets the stack's Region: --region, or the first question of a
+// stack that isn't set up yet. A stack that exists in AWS stays where it is.
+func chooseRegion(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, cat *catalog.Catalog, path, name string, stack *config.Stack, o initOptions) error {
+	if o.region == "" {
+		if !ask.interactive || o.gpu == string(config.GPUOff) || config.Configured(path, name) || env.getenv(config.EnvRegion) != "" {
+			return nil
+		}
+		clients, err := env.awsClients(ctx, stack.Region)
+		if err != nil {
+			return err
+		}
+		if account, _ := awsx.Credentials(ctx, clients, false); account == "" {
+			return nil // the checks say so next
+		}
+		region, err := askRegion(ctx, u, ask, env, cat, stack.Region)
+		if err != nil {
+			return err
+		}
+		stack.Region = region
+		u.Linef("")
+		return nil
+	}
+	if err := checkRegion(o.region); err != nil {
+		return err
+	}
+	home, err := env.home()
+	if err != nil {
+		return fmt.Errorf("find home directory: %w", err)
+	}
+	deployed, _, err := tf.Deployed(tf.StackDir(home, name))
+	if err != nil {
+		return err
+	}
+	if deployed.Region != "" && deployed.Region != o.region {
+		return fmt.Errorf("stack %s is set up in %s, and a stack can't move: use another name (`vramless init --stack <name> --region %s`), or delete this one first with `vramless down --remove`", name, deployed.Region, o.region)
+	}
+	stack.Region = o.region
+	return nil
 }
 
 // quotaCheck is the name of the Spot quota check, which a GPU model needs and a
@@ -171,6 +214,9 @@ func runInit(ctx context.Context, in io.Reader, out io.Writer, load catalogLoade
 	say := sayer(u)
 	defer u.Stop()
 	u.Headline(version.Get().Short())
+	if err := chooseRegion(ctx, u, &asker{ctx: ctx, p: env.ask(in, out), interactive: terminal && !o.yes}, env, cat, path, name, &stack, o); err != nil {
+		return err
+	}
 	if u.Pretty() {
 		u.Notef("Setting up stack %s · %s", name, stack.Region)
 		u.Linef("")

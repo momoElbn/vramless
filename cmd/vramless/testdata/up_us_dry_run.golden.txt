@@ -1,0 +1,38 @@
+Stack dev in us-east-1, model qwen4-35b-premium-1m
+
+Checking the account:
+  ok    AWS credentials: account ********9012
+  ok    instance types in us-east-1: g7.4xlarge
+  ok    Spot vCPU quota (G and VT instances): 32 vCPUs, 16 needed
+Frontier model: Amazon Ergo 1.0 (ergo) through us.amazon.ergo-1.0, processed in us-east-1, us-east-2, us-west-1 or us-west-2.
+Bedrock doesn't use its requests to train any model or share them with its maker. `--fallback off` keeps every request on the GPU.
+Amazon Ergo 1.0's model card says Bedrock keeps none of its requests.
+When Amazon Ergo 1.0 is busy, the gateway retries it for up to 30s, then the request waits for the GPU.
+
+Planning the AWS setup (terraform plan)...
+Plan: 3 to create, 0 to change, 0 to delete
+  + aws_autoscaling_group.gpu
+  + aws_s3_bucket.models[0]
+  + aws_security_group.gpu
+
+What AWS bills:
+  while it runs: a Spot g7.4xlarge, its 120 GiB disk and public IPv4 address
+  while it's off: the weights in S3 and the logs
+  No estimate: AWS has no current Spot price for these instance types
+  
+  It turns itself off after 15m without a request, and after 12h at the latest.
+  The first start copies UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf, UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf, MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf of unsloth/Qwen4-35B-A3B-GGUF from Hugging Face into your bucket.
+  Each start copies the model from the bucket to the instance's disk, where Strata reads it.
+  While the GPU is off or busy, Amazon Ergo 1.0 answers through Bedrock, per token: $1.1 in, $3.3 out per 1M (catalog, 2026-12-17).
+
+Steps:
+  1. make the API key in SSM, if it has none
+  2. terraform apply
+  3. upload vramless-agent to the models bucket
+  4. open port 443 to this machine's public address only
+  5. copy the model's weights into the bucket on a short-lived CPU instance
+  6. add the vramless provider to opencode's config
+  7. install and start the gateway ($HOME/.config/systemd/user/vramless-gateway-dev.service)
+  8. wake the instance and wait for the model
+
+Dry run: nothing was created, started or changed in AWS.

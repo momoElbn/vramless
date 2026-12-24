@@ -76,7 +76,7 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless init [--stack dev] [--region ca-central-1] [--model qwen4-35b] [--tier budget|premium|team] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
 vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
 vramless status [--stack dev]
@@ -130,6 +130,7 @@ vramless opencode configure [--project]   # only the config step of `up`; the lo
 vramless cost [--since 7d] [--by session|day|model] [--json]
 vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stack's CloudWatch log group
 vramless models list
+vramless scores [--json]             # the regions side by side: each tier's GPUs with their Spot score and price, and the Spot quota (Phase 11B)
 vramless bench <scenario>
 vramless image build                # pre-baked AMI
 vramless team context <512k|1m>|leave|usage [--since <dur>] [--json]   # team mode: change the reserved context, leave, see each member's usage (join is `up --tier team`)
@@ -1137,16 +1138,20 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Goal:** a stack in us-east-1, us-east-2 or us-west-2 works like one in ca-central-1, with its frontier models routed through US profiles. Canada stays the default.
 
 **Changes**
+- **`vramless scores` (added 2026-12-24):** for each tier's GPU types, AWS's Spot placement score (1 to 10, of the region's best zone) and the Spot price now in each of the four regions, then the account's Spot quota for G and VT instances there: enough for which tiers, what has been asked, and the console link to ask. `--json` has the same. All regions go in one call per GPU type, as AWS limits how many different score requests an account makes in 24 hours. It reads only.
+- **`init` asks where the GPU runs**, first, for a stack that isn't set up yet, with each tier's best score per region and a line when the quota there is too small for any tier. Canada stays the default. It isn't asked with `--region`, `--yes`, `--gpu off`, `VRAMLESS_REGION` or no terminal. A stack that exists in AWS can't change region: `init --region` refuses, and names the ways out.
+- **Every zone:** the stack's network takes every zone of the region (up to six), not the first three, as Spot capacity for a GPU is often in one zone only. A stack made before keeps its subnets.
 - `init` and `--region` accept the three US regions next to ca-central-1; any other region is refused with the list.
 - The stack's country comes from its region (`ca` or `us`), so `routing: auto` and `country` take a US stack's `us` profiles, and a Canadian stack's routing is unchanged.
-- The catalog's GPU profiles say where their types differ by region (`instance_types` per region where needed, read from the offerings as in Phase 6); the preflight's checks and the cost box already take the stack's region.
+- The catalog's GPU profiles are the same everywhere: all six GPU types of the tiers are offered in the four regions (EC2's offerings, checked 2026-12-24). The preflight's checks and the cost box take the stack's region.
 - The catalog may add Bedrock models offered only in US regions, with the regions they are in, each with its model card and a coding score like the others.
 - VRAMLESS.md and the docs list the supported regions, and the regions each frontier model's requests may be processed in from each.
 
 **Done when**
-- [ ] Config and catalog tests: the region list, each region's country, a GPU profile's types per region, and a frontier model refused in a region it isn't in.
-- [ ] Routing tests: a US stack takes `us` profiles under `auto` and `country`.
-- [ ] `up --dry-run` and `vramless models` golden output for a stack in us-east-1.
+- [x] Tests of the region list, each region's country, `init`'s question and `--region`, and a stack that can't move.
+- [x] `vramless scores` golden outputs, plain and JSON.
+- [x] Routing tests: a US stack takes `us` profiles under `auto` and `country`.
+- [x] `up --dry-run` and `vramless models` golden output for a stack in us-east-1.
 
 **🟠 Live checks**
 - [ ] `up` in a US region serves the default model and answers opencode, with the fallback through a `us` profile. Spot placement scores and launches for the region are in `bench/results/spot-<region>-<date>.json`.

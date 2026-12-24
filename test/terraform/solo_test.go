@@ -80,8 +80,8 @@ func TestSoloPlan(t *testing.T) {
 			}
 		}
 
-		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d"}) {
-			t.Errorf("zones = %v, want the three subnets' zones", got)
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d", "ca-central-1e"}) {
+			t.Errorf("zones = %v, want every subnet's zone", got)
 		}
 
 		script, files := userData(t, p)
@@ -114,11 +114,11 @@ func TestSoloPlan(t *testing.T) {
 			"engine_args":    []string{"--alias", "vramless/budget", "--model", "/models/Q4/m-00001-of-00002.gguf"},
 			"model_files":    []string{"Q4/*"},
 		}))
-		// g6 is in all three zones, gr6 and g4dn in two: the group uses the
-		// three, and each zone launches the types it has.
+		// g6 is in all four zones, gr6 and g4dn not: the group uses the
+		// four, and each zone launches the types it has.
 		checkMixedZonesGroup(t, p, []string{"g6.4xlarge", "g6.2xlarge", "gr6.4xlarge", "g4dn.4xlarge"})
-		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d"}) {
-			t.Errorf("zones = %v, want the three subnets' zones", got)
+		if got := p.PlannedValues.Outputs["zones"].Value; !slices.Equal(toStrings(got), []string{"ca-central-1a", "ca-central-1b", "ca-central-1d", "ca-central-1e"}) {
+			t.Errorf("zones = %v, want every subnet's zone", got)
 		}
 		if lt := p.one(t, "aws_launch_template"); lt["instance_type"] != nil {
 			t.Errorf("the launch template names %v: the group chooses the type", lt["instance_type"])
@@ -420,7 +420,7 @@ func checkNetwork(t *testing.T, p *plan) {
 	for _, s := range p.managed("aws_subnet") {
 		zones[s.Change.After["availability_zone"]] = s.Change.After["cidr_block"]
 	}
-	want := map[any]any{"ca-central-1a": "10.42.0.0/24", "ca-central-1b": "10.42.1.0/24", "ca-central-1d": "10.42.2.0/24"}
+	want := map[any]any{"ca-central-1a": "10.42.0.0/24", "ca-central-1b": "10.42.1.0/24", "ca-central-1d": "10.42.2.0/24", "ca-central-1e": "10.42.3.0/24"}
 	if !maps.Equal(zones, want) {
 		t.Errorf("subnets = %v, want %v", zones, want)
 	}

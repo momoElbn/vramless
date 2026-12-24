@@ -80,6 +80,11 @@ const (
 // HybridOff turns hybrid mode off.
 const HybridOff = "off"
 
+// Regions are the AWS Regions Vramless offers and is tested against, the
+// default first (Phase 11B). A stack whose config names another by hand still
+// loads.
+var Regions = []string{"ca-central-1", "us-east-1", "us-east-2", "us-west-2"}
+
 // ErrStackNotFound is returned when the selected stack isn't in the file.
 var ErrStackNotFound = errors.New("stack not found")
 
