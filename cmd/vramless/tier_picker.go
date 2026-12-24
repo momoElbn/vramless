@@ -175,7 +175,7 @@ func pickGPUModel(ctx context.Context, u *ui.UI, ask *asker, q picker) (gpuPick,
 				return gpuPick{model: model}, nil
 			}
 		}
-		member, err := askMembership(ask, q.env, team.Fits(nil, "", currentCapacity()), config.Team{Context: int(team.Context1M)}, backChoice)
+		member, err := askMembership(ask, q.env, team.Fits(nil, "", currentCapacity(m.ID)), config.Team{Context: int(team.Context1M)}, backChoice)
 		if err != nil {
 			return gpuPick{}, err
 		}

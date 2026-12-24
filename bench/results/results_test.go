@@ -1,6 +1,7 @@
 package results
 
 import (
+	"fmt"
 	"testing"
 	"testing/fstest"
 )
@@ -31,14 +32,42 @@ func TestNewestCoding(t *testing.T) {
 	}
 }
 
-// The committed team-capacity result is what admission enforces, so it has to
-// be read, and to say what was measured.
-func TestNewestTeamCapacity(t *testing.T) {
-	tc, err := NewestTeamCapacity()
+// The committed team-capacity results are what admission enforces, so each has
+// to be read, and to say what was measured.
+func TestCommittedTeamCapacity(t *testing.T) {
+	tc, err := NewestTeamCapacity("qwen4-35b-team-1m")
 	if err != nil || tc == nil {
 		t.Fatalf("team capacity = %v, %v", tc, err)
 	}
-	if tc.Units <= 0 || tc.Model == "" || tc.Instance == "" {
+	if tc.Units <= 0 || tc.Instance == "" {
 		t.Errorf("team capacity = %+v", tc)
+	}
+	if tc, err := NewestTeamCapacity("a-model-nobody-measured"); tc != nil || err != nil {
+		t.Errorf("an unmeasured model has %+v, %v", tc, err)
+	}
+}
+
+func TestTeamCapacityIsTheModelsNewest(t *testing.T) {
+	file := func(model, date string, units int) *fstest.MapFile {
+		return &fstest.MapFile{Data: fmt.Appendf(nil, `{"model":%q,"date":%q,"units":%d}`, model, date, units)}
+	}
+	fsys := fstest.MapFS{
+		"team-capacity-2026-12-24.json":   file("a", "2026-12-24", 10),
+		"team-capacity-a-2026-12-26.json": file("a", "2026-12-26", 8),
+		"team-capacity-b-2026-12-25.json": file("b", "2026-12-25", 4),
+	}
+	for model, want := range map[string]int{"a": 8, "b": 4} {
+		if tc, err := newestTeamCapacity(fsys, model); err != nil || tc == nil || tc.Units != want {
+			t.Errorf("%s: %+v, %v, want %d units", model, tc, err, want)
+		}
+	}
+	for name, f := range map[string]*fstest.MapFile{
+		"team-capacity-2026-12-27.json":   file("a", "2026-12-26", 8), // another date
+		"team-capacity-b-2026-12-27.json": file("a", "2026-12-27", 8), // another model
+		"team-capacity-a-2026-12-28.json": file("a", "2026-12-28", 0),
+	} {
+		if _, err := newestTeamCapacity(fstest.MapFS{name: f}, "a"); err == nil {
+			t.Errorf("%s: no error", name)
+		}
 	}
 }

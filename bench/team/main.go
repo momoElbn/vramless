@@ -18,7 +18,7 @@
 // The stack must be up with the model ready (`vramless up --tier team
 // --no-code`). It changes nothing in AWS. Run it from the repository's root:
 //
-//	go run ./bench/team -stack team -price 2.8 -market spot -out bench/results/team-capacity-<date>.json
+//	go run ./bench/team -stack team -price 2.8 -market spot -out bench/results/team-capacity-<model id>-<date>.json
 package main
 
 import (

@@ -141,6 +141,7 @@ func TestPhase12BModels(t *testing.T) {
 	}{
 		"muse-glimmer-1.5-budget-512k": {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288", false},
 		"muse-glimmer-1.5-premium-1m":  {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
+		"muse-glimmer-1.5-team-1m":     {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
 		"mistral-5-nano-team-1m":       {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
 	}
 	first := map[catalog.Tier]string{}

@@ -139,11 +139,11 @@ func openTeam(ctx context.Context, env cloudEnv, flag string) (teamMember, error
 	return tm, nil
 }
 
-// currentCapacity is the team's measured context budget: from the newest
-// committed team-capacity result, or unmeasured when there is none, so nothing
-// is enforced and no number is claimed (the repo's rule for numbers).
-func currentCapacity() team.Capacity {
-	tc, err := results.NewestTeamCapacity()
+// currentCapacity is the measured context budget of a team on that model: from
+// its newest committed team-capacity result, or unmeasured when it has none, so
+// nothing is enforced and no number is claimed (the repo's rule for numbers).
+func currentCapacity(model string) team.Capacity {
+	tc, err := results.NewestTeamCapacity(model)
 	if err != nil || tc == nil {
 		return team.Capacity{Measured: false}
 	}
@@ -165,7 +165,7 @@ func runTeamContext(ctx context.Context, cmd *cobra.Command, env cloudEnv, stack
 		fmt.Fprintf(out, "You already reserve the %s context.\n", want)
 		return nil
 	}
-	res, err := tm.store.ChangeContext(ctx, tm.mem.User, want, currentCapacity())
+	res, err := tm.store.ChangeContext(ctx, tm.mem.User, want, currentCapacity(tm.ref.stack.Model))
 	if err != nil {
 		return err
 	}
