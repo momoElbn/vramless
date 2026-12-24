@@ -237,7 +237,7 @@ func TestModelsJSONAndRouting(t *testing.T) {
 			t.Errorf("%s: profile %q, on demand %q, ready %v with routing country", r.Name, r.Profile, r.OnDemand, r.ready())
 		}
 	}
-	if !v.AWS || v.Frontier[0].Name != "ergo" || !v.Frontier[0].Default || len(v.Team) == 0 || len(v.Budget) != 1 {
+	if !v.AWS || v.Frontier[0].Name != "ergo" || !v.Frontier[0].Default || len(v.Team) == 0 || len(v.Budget) != 2 {
 		t.Errorf("view = %+v", v)
 	}
 }

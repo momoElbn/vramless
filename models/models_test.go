@@ -123,6 +123,54 @@ func TestTiers(t *testing.T) {
 	}
 }
 
+// TestPhase12BModelsWait pins the models of Phase 12B: their weights and
+// hardware are chosen, but none can be deployed, or claims a context, before
+// its live check. Each comes after its tier's Qwen4 model, which stays the
+// tier's default.
+func TestPhase12BModelsWait(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := map[string]struct {
+		tier    catalog.Tier
+		types   []string
+		context string
+	}{
+		"muse-glimmer-1.5-budget-512k": {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288"},
+		"muse-glimmer-1.5-premium-1m":  {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576"},
+		"mistral-5-nano-team-1m":       {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576"},
+	}
+	first := map[catalog.Tier]string{}
+	for _, m := range c.Models {
+		if first[m.Tier] == "" {
+			first[m.Tier] = m.Family
+		}
+	}
+	for id, w := range want {
+		m, ok := c.Find(id)
+		if !ok {
+			t.Errorf("model %s is missing", id)
+			continue
+		}
+		if m.Tier != w.tier || !slices.Equal(m.InstanceTypes, w.types) {
+			t.Errorf("%s: tier %s on %q, want %s on %q", id, m.Tier, m.InstanceTypes, w.tier, w.types)
+		}
+		if m.HFRepo == "" || m.Revision == "" {
+			t.Errorf("%s: its weights are not pinned", id)
+		}
+		if m.Enabled() || m.Context != 0 || m.MaxOutput != 0 {
+			t.Errorf("%s: enabled %t, context %d, max_output %d; want none before its live check", id, m.Enabled(), m.Context, m.MaxOutput)
+		}
+		if i := slices.Index(m.Args, m.ContextArg()); i < 0 || i+1 >= len(m.Args) || m.Args[i+1] != w.context {
+			t.Errorf("%s: want %s %s, got %q", id, m.ContextArg(), w.context, m.Args)
+		}
+		if first[w.tier] != "qwen4-35b" {
+			t.Errorf("tier %s starts with %s, want its default qwen4-35b", w.tier, first[w.tier])
+		}
+	}
+}
+
 // TestDevTinyContextMatchesTheLocalBackend keeps the three places that size
 // dev-tiny in step. opencode is told the catalog's context, so the server it
 // reaches, deployed or local, has to be started with that much.

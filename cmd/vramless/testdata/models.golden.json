@@ -16,6 +16,17 @@
       "context": 1048576,
       "spot_low": null,
       "spot_high": null
+    },
+    {
+      "id": "muse-glimmer-1.5-budget-512k",
+      "enabled": false,
+      "instance_types": [
+        "g6.4xlarge",
+        "gr6.4xlarge"
+      ],
+      "context": 0,
+      "spot_low": null,
+      "spot_high": null
     }
   ],
   "premium": [
@@ -38,6 +49,16 @@
       "context": 524288,
       "spot_low": null,
       "spot_high": null
+    },
+    {
+      "id": "muse-glimmer-1.5-premium-1m",
+      "enabled": false,
+      "instance_types": [
+        "g7.4xlarge"
+      ],
+      "context": 0,
+      "spot_low": null,
+      "spot_high": null
     }
   ],
   "team": [
@@ -49,6 +70,17 @@
         "g7e.4xlarge"
       ],
       "context": 1048576,
+      "spot_low": null,
+      "spot_high": null
+    },
+    {
+      "id": "mistral-5-nano-team-1m",
+      "enabled": false,
+      "instance_types": [
+        "g7e.2xlarge",
+        "g7e.4xlarge"
+      ],
+      "context": 0,
       "spot_low": null,
       "spot_high": null
     }

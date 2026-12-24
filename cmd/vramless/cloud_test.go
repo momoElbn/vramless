@@ -508,6 +508,9 @@ func gpuCatalog(t *testing.T) catalogLoader {
 		for _, m := range c.Models {
 			switch m.Tier {
 			case catalog.TierTeam:
+				if m.Family != "qwen4-35b" {
+					continue
+				}
 				m.HFRepo = "Qwen/Test-35B-FP8"
 				m.Revision = strings.Repeat("c", 40)
 				m.Image = "vllm/vllm-openai:v0.35.0@sha256:" + strings.Repeat("d", 64)

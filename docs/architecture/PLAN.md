@@ -250,6 +250,22 @@ models:
     variant: 512K
     instance_types: [g7.2xlarge]
     ...
+  # Phase 12B's models: weights pinned, image, context and max_output left out
+  # until the live check, so none can be deployed yet.
+  - id: muse-glimmer-1.5-budget-512k       # budget: [g6.4xlarge, gr6.4xlarge]
+    family: muse-glimmer-1.5
+    variant: 512K
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    ...
+  - id: muse-glimmer-1.5-premium-1m        # premium: [g7.4xlarge], the same weights
+    family: muse-glimmer-1.5
+    variant: 1M
+    ...
+  - id: mistral-5-nano-team-1m             # team: [g7e.2xlarge, g7e.4xlarge]
+    family: mistral-5-nano
+    variant: 1M
+    hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
+    ...
   - id: dev-tiny                          # local development only, not a tier the CLI offers
     tier: trial
     family: dev-tiny
@@ -311,7 +327,7 @@ Validation rules:
 
 Other rules:
 - Values shown as `<…>` are left out of the file until the phase that pins or measures them.
-- A model is **enabled** (deployable) once `hf_repo`, `revision` and `image` are all set. `vramless models list` shows the others as not enabled.
+- A model is **enabled** (deployable) once `hf_repo`, `revision` and `image` are all set. `vramless models list` shows the others as not enabled. A model that waits for its live check leaves `image` out, with the image to check in a comment; its `instance_types` are then the ones it will be measured on (Phase 12B).
 - Defaults: `status: candidate`, `max_concurrency: 1`. Unknown keys are errors.
 - The CLI embeds the catalog (`models/models.go`). Installed binaries have no `evals/`, so the stable-evidence rule runs in CI (`go test ./models`).
 
@@ -1320,6 +1336,46 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
+### Phase 12B — A second model family per tier: Muse Glimmer 1.5 and Mistral 5 Nano
+
+**Goal:** each tier offers a choice besides Qwen4 35B-A3B, and each new model is offered only once Vramless has run it. Qwen4 stays every tier's default.
+
+**Why these:** both are open-weight models whose makers publish higher agentic-coding scores than Qwen4's, and each has a vLLM recipe for a GPU like its tier's. Those scores are the makers' own pages'; none is quoted here, because no committed result has them. The evals (Phase 16) decide.
+
+| Model id | Tier | GPU | Weights | Context to check |
+|---|---|---|---|---|
+| `muse-glimmer-1.5-budget-512k` | Budget | g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 524,288 |
+| `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | the same | 1,048,576 |
+| `mistral-5-nano-team-1m` | Team | g7e.2xlarge, g7e.4xlarge (one RTX PRO 6000, 96 GB) | Mistral 5 Nano Preview (NemoChonk Nano), MXFP4 | 1,048,576 |
+
+**Changes**
+- **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
+- **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation.
+- **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in VRAMLESS.md (D32). From then on the picker asks the family question in that tier.
+- **Mistral's license:** before `mistral-5-nano-team-1m` is enabled, `init` and `up` say, when it is chosen, that a company with more than $1B of yearly revenue, or one that sells access to models, needs an agreement with Mistral. Muse Glimmer 1.5 is Apache 2.0 and needs no notice.
+
+**Open questions, for the live checks**
+- **Glimmer on an L4:** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
+- **Glimmer on Premium:** whether 1M fits next to the drafter, and whether vLLM takes the drafter's pinned `revision`.
+- **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13B) for each model: Qwen4's result says nothing about this one.
+
+**Done when**
+- [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context; Qwen4 comes first in each tier.
+- [x] The `vramless models` golden outputs show them as not enabled.
+- [ ] The license notice for `mistral-5-nano-team-1m`, with a test, before the model is enabled.
+- [x] `make lint test` green.
+
+**🟠 Live checks** (each on a throwaway stack, with `image` set on the branch; Premium first, as the g7.4xlarge had the best Spot placement score of the three on 2026-12-23)
+- [ ] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/`.
+- [ ] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4.
+- [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
+
+**Cost cap:** $15.
+
+**Needs:** Phase 12A. The team check needs g7e Spot capacity, which ca-central-1 didn't have on 2026-12-23.
+
+---
+
 ### Phase 13 — Benchmarks
 
 **Goal:** reproducible performance and cost numbers.
@@ -1503,6 +1559,7 @@ Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.
 | 11 Cost + release | $10 |
 | 11B US regions | $10 |
 | 12 Team on ASG | $10 |
+| 12B More models per tier | $15 |
 | 13 Benchmarks | $40 |
 | 13A Scale mode | $40 |
 | 13B Team and scale benchmarks | $50 |

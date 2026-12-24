@@ -1,17 +1,20 @@
 Stack dev · ca-central-1 · routing auto
 
 Budget:
-  MODEL                GPU                      CONTEXT    SPOT NOW
-  qwen4-35b-budget-1m  g6.4xlarge, gr6.4xlarge  1,048,576  -
+  MODEL                         GPU                      CONTEXT       SPOT NOW
+  qwen4-35b-budget-1m           g6.4xlarge, gr6.4xlarge  1,048,576     -
+  muse-glimmer-1.5-budget-512k  g6.4xlarge, gr6.4xlarge  not measured  not deployable yet
 
 Premium:
-  MODEL                   GPU         CONTEXT    SPOT NOW
-  qwen4-35b-premium-1m    g7.4xlarge  1,048,576  -
-  qwen4-35b-premium-512k  g7.2xlarge  524,288    -
+  MODEL                        GPU         CONTEXT       SPOT NOW
+  qwen4-35b-premium-1m         g7.4xlarge  1,048,576     -
+  qwen4-35b-premium-512k       g7.2xlarge  524,288       -
+  muse-glimmer-1.5-premium-1m  g7.4xlarge  not measured  not deployable yet
 
 Team:
-  MODEL              GPU                       CONTEXT    SPOT NOW
-  qwen4-35b-team-1m  g7e.2xlarge, g7e.4xlarge  1,048,576  -
+  MODEL                   GPU                       CONTEXT       SPOT NOW
+  qwen4-35b-team-1m       g7e.2xlarge, g7e.4xlarge  1,048,576     -
+  mistral-5-nano-team-1m  g7e.2xlarge, g7e.4xlarge  not measured  not deployable yet
 
 Frontier (through OpenRouter):
   MODEL                            WEIGHTS  SCORE (ECI)       CODING  AA    COST  $ IN / OUT PER 1M  ZDR PROVIDERS

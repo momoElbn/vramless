@@ -38,6 +38,41 @@ models:
     max_concurrency: 16
     fallback: ergo
 
+  - id: mistral-5-nano-team-1m # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: team
+    family: mistral-5-nano
+    variant: 1M
+    instance_types: [g7e.2xlarge, g7e.4xlarge]
+    root_gb: 150
+    spot_allocation: price-capacity-optimized
+    # Mistral 5 Nano (Preview), published as NemoChonk Nano: a
+    # mixture-of-experts model in MXFP4. Its license isn't Apache 2.0: a
+    # company with more than $1B of yearly revenue, or one that sells access
+    # to models, needs an agreement with Mistral first (LICENSE.md, section 2).
+    hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
+    revision: 001e8a39c5a0559a4da5683056bcc5547f0a2a18
+    # image is left out, so the model can't be deployed, until the live check
+    # passes. The one to check (no vLLM release has the model yet; on
+    # Blackwell this build needs an NVIDIA driver R595 or newer):
+    # vllm/vllm-openai:nightly-c389fd6fa035d0f650b1ceb9e653d3a9dcbd1247@sha256:d4d8a98813b8d517e2fb826ca58ca73021be93c485b36428db15b956ae691cc3
+    served_name: vramless/mistral-5-nano
+    quant: MXFP4
+    # vLLM's recipe for one RTX PRO 6000, text only
+    # (recipes.vllm.ai/mistralai/NemoChonk-Nano-95B-A7B-Preview, 2026-12-23),
+    # reading the weights from S3. The sampling is the model card's: vLLM
+    # doesn't apply its min_p by itself. context and max_output are left out
+    # until bench/context has measured them.
+    args: [--tokenizer-mode, mistral, --config-format, mistral, --max-model-len, "1048576",
+                --max-num-seqs, "32",
+                --enable-auto-tool-choice, --tool-call-parser, mistral, --reasoning-parser, mistral,
+                --speculative-config, '{"method":"mtp","num_speculative_tokens":3}',
+                --override-generation-config, '{"temperature":1.0,"top_p":1.0,"min_p":0.005}',
+                --language-model-only,
+                --load-format, runai_streamer]
+    max_concurrency: 16
+    fallback: ergo
+
   - id: qwen4-35b-budget-1m # selected by --tier budget
     status: candidate
     tier: budget
@@ -93,6 +128,39 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured: bench/results/budget-strata-iq4-gemini-2026-12-17.json
     max_output: 32768
+    max_concurrency: 1
+
+  - id: muse-glimmer-1.5-budget-512k # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: budget
+    family: muse-glimmer-1.5
+    variant: 512K
+    instance_types: [g6.4xlarge, gr6.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # Meta's Muse Glimmer 1.5 30B (Apache 2.0): a dense model, so every
+    # weight is on the GPU and is used for every token. vLLM serves it, not
+    # Strata: vLLM documents this model at this context on a 24 GB card of
+    # the L4's generation (an RTX 4090), and Strata's Docker guide doesn't
+    # list it. The L4 runs the 4-bit weights without NVFP4 acceleration, and
+    # has a little less usable memory than that card.
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    # image is left out, so the model can't be deployed, until the live check
+    # passes. The one to check:
+    # vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    served_name: vramless/muse-glimmer-1.5-budget
+    quant: 4-bit NVFP4
+    # vLLM's preset "512K context, FP8 KV" for the RTX 4090
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), for one
+    # session and reading the weights from S3. No drafter: the recipe says it
+    # roughly halves the context. context and max_output are left out until
+    # the live check has measured them.
+    args: [--generation-config, auto, --max-model-len, "524288", --max-num-seqs, "1",
+                --kv-cache-dtype, fp8,
+                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
+                --language-model-only,
+                --load-format, runai_streamer]
     max_concurrency: 1
 
   - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context
@@ -151,6 +219,37 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 524288   # measured: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json
     max_output: 32768
+    max_concurrency: 1
+
+  - id: muse-glimmer-1.5-premium-1m # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: premium
+    family: muse-glimmer-1.5
+    variant: 1M
+    instance_types: [g7.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The same weights as muse-glimmer-1.5-budget-512k, on the RTX PRO 4500:
+    # a Blackwell GPU, which computes in NVFP4, with room for the drafter.
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    # image is left out, so the model can't be deployed, until the live check
+    # passes. The one to check:
+    # vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    served_name: vramless/muse-glimmer-1.5-premium
+    quant: 4-bit NVFP4
+    # vLLM's recipe for the NVFP4 weights on a Blackwell GPU
+    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), text
+    # only, for one session, with an 8-bit KV cache so that 1M tokens fit in
+    # 32 GB, and reading the weights from S3. vLLM fetches the DFlash2 drafter
+    # from Hugging Face at each start, at the revision named here. context and
+    # max_output are left out until the live check has measured them.
+    args: [--generation-config, auto, --max-model-len, "1048576", --max-num-seqs, "1",
+                --kv-cache-dtype, fp8,
+                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
+                --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
+                --language-model-only,
+                --load-format, runai_streamer]
     max_concurrency: 1
 
   # Local development only: the CPU backend of deploy/dev and the tests.
