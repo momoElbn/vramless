@@ -78,7 +78,7 @@ models:
     max_concurrency: 16
     fallback: ergo
 
-  - id: muse-glimmer-1.5-team-1m # not enabled: waits for its live check (Phase 12B)
+  - id: muse-glimmer-1.5-team-1m
     status: candidate
     tier: team
     family: muse-glimmer-1.5
@@ -91,9 +91,7 @@ models:
     # contexts are what the rest of the memory is for.
     hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
     revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
-    # image is left out, so the model can't be deployed, until the live check
-    # passes. The one to check:
-    # vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    image: vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
     served_name: vramless/muse-glimmer-1.5
     quant: 4-bit NVFP4
     # vLLM's recipe for one RTX PRO 6000
@@ -101,13 +99,17 @@ models:
     # only, reading the weights from S3, with the 8-bit KV cache of the
     # Premium entry: a context takes half the memory. vLLM fetches the
     # DFlash2 drafter from Hugging Face at each start, at the revision named
-    # here. context and max_output are left out until they are measured.
+    # here. How many people it holds, and how fast it answers them:
+    # bench/results/team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json and
+    # team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json.
     args: [--generation-config, auto, --max-model-len, "1048576", --max-num-seqs, "64",
                 --kv-cache-dtype, fp8,
                 --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
                 --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
                 --language-model-only,
                 --load-format, runai_streamer]
+    context: 1048576   # prompts of up to 1,007,533 tokens answered: the team-capacity file above
+    max_output: 32768
     max_concurrency: 16
     fallback: ergo
 
@@ -287,6 +289,33 @@ models:
                 --language-model-only,
                 --load-format, runai_streamer]
     context: 1048576
+    max_output: 32768
+    max_concurrency: 1
+
+  - id: muse-glimmer-1.5-premium-512k
+    status: candidate
+    tier: premium
+    family: muse-glimmer-1.5
+    variant: 512K
+    instance_types: [g7.2xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The Premium 1M entry on the g7.2xlarge: the same GPU, with half the
+    # vCPUs and RAM, for less.
+    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    image: vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    served_name: vramless/muse-glimmer-1.5-premium
+    quant: 4-bit NVFP4
+    # The arguments of muse-glimmer-1.5-premium-1m, at 524,288 tokens. Measured
+    # in bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json.
+    args: [--generation-config, auto, --max-model-len, "524288", --max-num-seqs, "1",
+                --kv-cache-dtype, fp8,
+                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
+                --speculative-config, '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","revision":"29586efd3008f8df8f0c6fd573ec283e3cd85e43","num_speculative_tokens":15}',
+                --language-model-only,
+                --load-format, runai_streamer]
+    context: 524288
     max_output: 32768
     max_concurrency: 1
 

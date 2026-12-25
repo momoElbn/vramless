@@ -21,13 +21,13 @@ As of 2026-12-24, the latest release is **v0.5.4**. Live checks are the 🟠 box
 | 10C | UI polish | Yes | Linux notifications, a real handover, a crashing engine |
 | 10D | Frontier only | Yes | None |
 | 11 | Cost, release, website | Yes | Costs against the AWS bill, an install on a second machine |
-| 11B | US regions and `vramless scores` | Yes | All: no GPU has been started in a US region yet |
+| 11B | US regions and `vramless scores` | Yes | All. A Team GPU served Muse Glimmer 1.5 in us-east-2 on 2026-12-25, without the default model or a fallback |
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | No | |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
-| 12B | More models | In part | Muse Glimmer 1.5 on Budget and Team, Mistral 5 Nano on Team: all wait for GPU capacity or quota |
+| 12B | More models | In part | Muse Glimmer 1.5 on Budget, Mistral 5 Nano on Team |
 | 13 | Benchmarks | No | |
 | 13A | Scale mode | No | |
 | 13B | Team and scale benchmarks | Team only | The scale scenarios |
@@ -282,7 +282,7 @@ models:
     instance_types: [g7.2xlarge]
     ...
   # Phase 12B's models. One that waits for its live check has no image, context
-  # or max_output, so it can't be deployed: today all but the premium one.
+  # or max_output, so it can't be deployed: today the budget one and Mistral.
   - id: muse-glimmer-1.5-budget-512k       # budget: [g6.4xlarge, gr6.4xlarge]
     family: muse-glimmer-1.5
     variant: 512K
@@ -291,6 +291,10 @@ models:
   - id: muse-glimmer-1.5-premium-1m        # premium: [g7.4xlarge], the same weights
     family: muse-glimmer-1.5
     variant: 1M
+    ...
+  - id: muse-glimmer-1.5-premium-512k      # premium: [g7.2xlarge], the same weights
+    family: muse-glimmer-1.5
+    variant: 512K
     ...
   - id: mistral-5-nano-team-1m             # team: [g7e.2xlarge, g7e.4xlarge]
     family: mistral-5-nano
@@ -1399,6 +1403,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 |---|---|---|---|---|
 | `muse-glimmer-1.5-budget-512k` | Budget | g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 524,288 |
 | `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | the same | 1,048,576 |
+| `muse-glimmer-1.5-premium-512k` (added 2026-12-25) | Premium | g7.2xlarge (the same GPU, less RAM) | the same | 524,288 |
 | `mistral-5-nano-team-1m` | Team | g7e.2xlarge, g7e.4xlarge (one RTX PRO 6000, 96 GB) | Mistral 5 Nano Preview (NemoChonk Nano), MXFP4 | 1,048,576 |
 | `muse-glimmer-1.5-team-1m` (added 2026-12-24) | Team | the same | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 1,048,576 |
 
@@ -1427,7 +1432,8 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/` (2026-12-24, `premium-glimmer-g7-4xlarge-2026-12-24.json`; docs/live-checks.md).
 - [ ] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4.
 - [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
-- [ ] `muse-glimmer-1.5-team-1m`: the same.
+- [x] `muse-glimmer-1.5-team-1m`: the same (2026-12-25, `team-capacity-`, `team-everyday-` and `team-opencode-muse-glimmer-1.5-team-1m-2026-12-25.json`; docs/live-checks.md).
+- [x] `muse-glimmer-1.5-premium-512k`: the checks of the 1M entry, at 524,288 tokens (2026-12-25, `premium-glimmer-g7-2xlarge-512k-2026-12-25.json`; docs/live-checks.md).
 
 **Cost cap:** $15.
 

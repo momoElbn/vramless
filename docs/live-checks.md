@@ -370,3 +370,37 @@ Findings:
 Findings:
 - The gateway's user service didn't start on this test rig: launchd doesn't pass on the `HOME` the rig had changed, so the service read the real config, which has no `glimmer` stack. `vramless serve` was run by hand instead. A normal setup isn't affected.
 - Reading slows as the prompt grows, so a prompt near 1M tokens takes minutes before its first token.
+
+## Phase 12B: Muse Glimmer 1.5 at 512K on the Premium tier (2026-12-25)
+
+- Result: **pass**. `muse-glimmer-1.5-premium-512k` is enabled (D37).
+- Run by: Claude Code, at momoElbn's request, on a throwaway stack (`glimmer512`), Spot, ca-central-1d, removed afterwards with `down --remove` (never `--purge`).
+- Files: [premium-glimmer-g7-2xlarge-512k-2026-12-25.json](../bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json), [context-muse-glimmer-1.5-premium-512k-2026-12-25.json](../bench/results/context-muse-glimmer-1.5-premium-512k-2026-12-25.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Ready on a g7.2xlarge | pass | ready 599 s after `up` began waiting, on a first boot |
+| Context | pass | vLLM serves 524,288 |
+| Three opencode tasks (an edit across files, tests, a refactor) | pass | 40 tool calls, none failed; `go vet` and `go test` pass after each |
+| Speed | measured | 4881.7 to 5041.8 tokens/s reading an 18k-token prompt, 88.5 to 109.5 writing prose and 221.4 to 251.5 writing code |
+| Password found in 98,409 tokens | pass | first token after 27.479 s |
+| Password found in 247,635 tokens | pass | first token after 106.118 s |
+| Password found in 475,317 tokens | pass | first token after 312.703 s |
+
+## Phase 12B: Muse Glimmer 1.5 on the Team tier (2026-12-25)
+
+- Result: **pass**. `muse-glimmer-1.5-team-1m` is enabled (D37).
+- Run by: Claude Code, at momoElbn's request, on a throwaway stack (`team-ohio`), a g7e.2xlarge on Spot in us-east-2c: the first GPU Vramless ran in a US region. AWS refused five times before it started one.
+- Files: [team-capacity](../bench/results/team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json), [team-everyday](../bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json), [team-opencode](../bench/results/team-opencode-muse-glimmer-1.5-team-1m-2026-12-25.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Ready, with a 1M context | pass | ready in 11m41s on a first boot; prompts of up to 1,007,533 tokens answered |
+| Three opencode tasks | pass | 39 tool calls, none failed; `go vet` and `go test` pass after each |
+| Full contexts | measured | 4 people at 1M, 9 at 512K: 8 context units. One more fails on the wait for the first token, over 10 s |
+| Conversations of 100,000 tokens | measured | passes with 24 people, fails with 32 |
+
+Findings:
+- `bench/team` read some answers as 0 tokens/s: vLLM's parser held back text after the first piece. Speeds now come from the engine's own token counts, each answer has exactly 512 tokens, and the thresholds weren't changed. Two earlier runs were thrown away.
+- While a teammate loaded 471,754 tokens (105 s), four others fell from 113 to 5 tokens/s.
+- Not checked in a US region: the default model, and a fallback through a `us` profile (Phase 11B).

@@ -69,6 +69,18 @@
       "spot_high": null,
       "coding": 33.3,
       "coding_version": "Made up (max)"
+    },
+    {
+      "id": "muse-glimmer-1.5-premium-512k",
+      "enabled": true,
+      "instance_types": [
+        "g7.2xlarge"
+      ],
+      "context": 524288,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": 33.3,
+      "coding_version": "Made up (max)"
     }
   ],
   "team": [
@@ -99,12 +111,12 @@
     },
     {
       "id": "muse-glimmer-1.5-team-1m",
-      "enabled": false,
+      "enabled": true,
       "instance_types": [
         "g7e.2xlarge",
         "g7e.4xlarge"
       ],
-      "context": 0,
+      "context": 1048576,
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,

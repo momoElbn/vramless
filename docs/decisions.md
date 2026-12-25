@@ -42,6 +42,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D34: One coding score for every model](#d34-one-coding-score-for-every-model)
 - [D35: Four regions, and the person chooses](#d35-four-regions-and-the-person-chooses)
 - [D36: Models AWS retires are removed before their end of life](#d36-models-aws-retires-are-removed-before-their-end-of-life)
+- [D37: Muse Glimmer 1.5 on the Team tier, and at 512K on Premium](#d37-muse-glimmer-15-on-the-team-tier-and-at-512k-on-premium)
 
 ---
 
@@ -430,6 +431,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Why.** After that date Bedrock refuses the model's requests, and an installed Vramless would go on sending them. The API's `modelLifecycle` still said Active for both, so the cards decide. A stack that lists a retired model as a backup skips it, one that uses it as its fallback or hybrid model is told which command replaces it, and `vramless cost` keeps its prices for the requests it answered (`retired` in the catalog).
 
 **Turned down.** Keeping them until the date (people who don't upgrade would lose their first two backups that day); refusing a config that lists them (every Bedrock stack made before v0.5.4 does).
+
+---
+
+## D37: Muse Glimmer 1.5 on the Team tier, and at 512K on Premium
+
+**Decision.** The Team tier offers **Muse Glimmer 1.5 30B** (4-bit NVFP4, vLLM) as a second model, and the Premium tier offers it at 524,288 tokens on the g7.2xlarge. Qwen4 stays the default of both, and the site's number of people stays Qwen4's (2026-12-25).
+
+**Why.** opencode finished the three coding tasks on both, without a failed tool call. On a g7e.2xlarge, Glimmer holds 4 people at 1M or 9 at 512K with full contexts, 8 context units (`bench/results/team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`); Qwen4 holds 5 or 12, 10 units (`bench/results/team-capacity-2026-12-24.json`). What stops it is the wait for the first token, not memory. With conversations of 100,000 tokens it answers 8 people at 94 tokens/s each, and passes with 24 (`bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json`). On the g7.2xlarge it writes code at 221.4 to 251.5 tokens/s from a short prompt (`bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json`), like the g7.4xlarge, which has the same GPU.
+
+**Known limit.** Glimmer reads long contexts slowly: 962,565 tokens took 367 s on the Team GPU. While a teammate loaded 471,754 tokens, four others fell from 113 to 5 tokens/s for 105 s (the team-everyday file).
+
+**Turned down.** Making it the Team default (it holds fewer people); waiting for a faster setup before offering it.
 
 ---
 
