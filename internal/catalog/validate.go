@@ -131,6 +131,9 @@ func (m Model) validate(c *Catalog, evalResults fs.FS) []error {
 		add("max_concurrency must be at least 1")
 	}
 	// An answer that may take the whole context leaves no room for a prompt.
+	if s := m.Speed; s != nil && (s.TokensPerS <= 0 || s.CodeTokensPerS < 0 || s.EightPeopleTokensPerS < 0 || !strings.HasPrefix(s.Source, "bench/results/")) {
+		add("speed: set tokens_per_s, and the bench/results file it comes from as source")
+	}
 	if (m.Context != 0 || m.MaxOutput != 0) && (m.MaxOutput <= 0 || m.MaxOutput >= m.Context) {
 		add("context %d and max_output %d: set both, with max_output positive and below context", m.Context, m.MaxOutput)
 	}

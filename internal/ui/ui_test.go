@@ -398,7 +398,7 @@ func TestLinePrompter(t *testing.T) {
 		t.Errorf("question = %q", got)
 	}
 
-	opts := []Option{{"Qwen4", "qwen4-35b"}, {"Tiny", "dev-tiny"}}
+	opts := []Option{{Label: "Qwen4", Value: "qwen4-35b"}, {Label: "Tiny", Value: "dev-tiny"}}
 	run("2\n\n9\nx\n1\n", func(p Prompter) {
 		for i, want := range []string{"dev-tiny", "qwen4-35b", "qwen4-35b"} {
 			if got, err := p.Select(ctx, "Model", opts, "qwen4-35b"); err != nil || got != want {
@@ -480,5 +480,22 @@ func TestVisibleLenCountsWideEmoji(t *testing.T) {
 	}
 	if got := visibleLen("\x1b[1mok\x1b[0m █"); got != 4 {
 		t.Errorf("visibleLen = %d, want 4", got)
+	}
+}
+
+func TestAnOptionsNoteIsShownAfterIt(t *testing.T) {
+	o := Option{Label: "qwen4-35b", Value: "q", Note: "103 tok/s"}
+	var out strings.Builder
+	if _, err := NewLinePrompter(strings.NewReader("\n"), &out).Select(t.Context(), "Which model?", []Option{o}, "q"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "1. qwen4-35b  103 tok/s\n") {
+		t.Errorf("got %q", out.String())
+	}
+	if got := (&huhPrompter{colour: true}).label(o); got != "qwen4-35b  "+dimCode+"103 tok/s"+reset {
+		t.Errorf("in colour: %q", got)
+	}
+	if got := (&huhPrompter{}).label(o); got != "qwen4-35b  103 tok/s" {
+		t.Errorf("without colour: %q", got)
 	}
 }

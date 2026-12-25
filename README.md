@@ -85,6 +85,7 @@ Linux without Homebrew, a release archive, upgrading or removing: see [Install](
 | Tier | GPU | Model | Context | Answers at |
 |---|---|---|---|---|
 | **Budget** | NVIDIA L4, 24 GB | Qwen4 35B-A3B, 4-bit | 1M | [102.6 tokens/s](bench/results/budget-strata-iq4-gemini-2026-12-17.json) |
+| | | Muse Glimmer 1.5 30B, 3-bit | 512K | [59–66 tokens/s](bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json) writing code |
 | **Premium** | RTX PRO 4500, 32 GB | Qwen4 35B-A3B, 4-bit | 1M | [242.9 tokens/s](bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json) |
 | | | Muse Glimmer 1.5 30B, 4-bit | 1M | [229–261 tokens/s](bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json) writing code |
 | | | Muse Glimmer 1.5 30B, 4-bit | 512K | [221–252 tokens/s](bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json) writing code |

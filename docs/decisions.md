@@ -43,6 +43,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D35: Four regions, and the person chooses](#d35-four-regions-and-the-person-chooses)
 - [D36: Models AWS retires are removed before their end of life](#d36-models-aws-retires-are-removed-before-their-end-of-life)
 - [D37: Muse Glimmer 1.5 on the Team tier, and at 512K on Premium](#d37-muse-glimmer-15-on-the-team-tier-and-at-512k-on-premium)
+- [D38: Muse Glimmer 1.5 on the Budget tier, on Strata](#d38-muse-glimmer-15-on-the-budget-tier-on-strata)
 
 ---
 
@@ -443,6 +444,18 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 **Known limit.** Glimmer reads long contexts slowly: 962,565 tokens took 367 s on the Team GPU. While a teammate loaded 471,754 tokens, four others fell from 113 to 5 tokens/s for 105 s (the team-everyday file).
 
 **Turned down.** Making it the Team default (it holds fewer people); waiting for a faster setup before offering it.
+
+## D38: Muse Glimmer 1.5 on the Budget tier, on Strata
+
+**Decision.** The Budget tier offers **Muse Glimmer 1.5 30B** at 524,288 tokens as a second model, on one L4: a g6.2xlarge, g6.4xlarge or gr6.4xlarge. It runs on Strata with IST Austria's 3-bit GSQ-RCO build (IQ3_S), Meta's drafter and an 8-bit cache. Qwen4 stays the tier's default (2026-12-25).
+
+**Why.** The plan was the 4-bit NVFP4 build on vLLM. The L4 has no NVFP4 acceleration, and vLLM's recipe for a 24 GB card leaves the drafter out. Strata 0.2.38 and newer runs the drafter next to a 512K context on 24 GB. On a g6.2xlarge, opencode finished the three coding tasks without a failed tool call, and the model found the password in a prompt of 475,306 tokens. It writes code at 58.7 to 65.9 tokens/s from a short prompt, and prose at 27.1 to 31.0 (`bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json`). Every weight is on the GPU, so a machine with 8 vCPUs is enough: half the Spot quota of the tier's other GPUs.
+
+**The cache.** An uncompressed cache (`KV=fp16`) read the 247,624-token prompt in 329 s instead of 377 s and wrote at about the same speed (`bench/results/budget-glimmer-g6-2xlarge-512k-fp16-2026-12-25.json`). It wasn't tested past that size, so the catalog has the 8-bit one, which was.
+
+**Known limits.** It reads long prompts slowly: the first token came after 104 s at 98,398 tokens and after 1,057 s at 475,306. Later requests of the same conversation reuse the cache. Only the g6.2xlarge was tested: the other two have the same GPU and more RAM.
+
+**Turned down.** The g5 (A10G): Strata has an open bug that makes Glimmer very slow on that GPU generation. Making it the Budget default: Qwen4 is faster there and has a 1M context.
 
 ---
 

@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-25",
+  "stack": "glimmer-va",
+  "region": "us-east-1",
+  "model": "muse-glimmer-1.5-budget-512k",
+  "hf_repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
+  "revision": "50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.43-cuda13@sha256:b0c0cf6ce6fb2dbf11a42268fd7f89a4e61bb16ee2f770c9d3db9d6a385520e9",
+  "args": [
+    "CONTEXT=524288",
+    "FAMILY=glimmer",
+    "MODEL=GSQ-RCO-IQ3_S",
+    "PARALLEL=1",
+    "KV=fp16",
+    "VISION=off",
+    "TUNE=skip",
+    "STRATA_SET=draft-k=7 prefill-chunk=2048"
+  ],
+  "gpu_profile": "budget",
+  "instance_type": "g6.2xlarge",
+  "az": "us-east-1a",
+  "max_output": 32768,
+  "vramless_version": "dev",
+  "served_context": 524288,
+  "method": {
+    "measured": "on the laptop, through the gateway, from the streamed answer. ttft_s is the time to the first token, network included; prompt_tokens_per_s is prompt_tokens over it; decode_tokens_per_s is the tokens after the first over the time from the first to the last",
+    "prefill": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, then a request for a one-sentence summary; one token of output",
+    "decode": "an explanation of hash maps, 512 tokens; the runs with prompt=code write a Go LRU cache, 1500 tokens. The drafter guesses code better than prose",
+    "recall": "this repository's Go files, repeated to the size, with one made-up password in a comment at 40% of the text; found says the answer had it. One run per size: it shows that the context works, not how good the recall is"
+  },
+  "note": "KV=fp16, not the setting in the catalog (q8_0). Stopped during the third recall prompt, of about 475,000 tokens, to free the quota: that size was not measured with fp16",
+  "opencode": {
+    "repo": "a made-up Go module of three files",
+    "tasks": [
+      {
+        "task": "add a field across three files, sort the items",
+        "wall_s": 94,
+        "tool_calls": 15,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "write tests for two packages",
+        "wall_s": 142,
+        "tool_calls": 13,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "remove duplicated code without changing the output",
+        "wall_s": 76,
+        "tool_calls": 16,
+        "failed_tool_calls": 0,
+        "passed": true
+      }
+    ],
+    "passed_means": "go vet, go test and go run succeeded afterwards, and the change was the one asked for"
+  },
+  "prefill": [
+    {
+      "prompt_tokens": 18166,
+      "output_tokens": 1,
+      "wall_s": 13.65,
+      "finish": "length",
+      "ttft_s": 13.651,
+      "prompt_tokens_per_s": 1330.7
+    },
+    {
+      "prompt_tokens": 18166,
+      "output_tokens": 1,
+      "wall_s": 13.98,
+      "finish": "length",
+      "ttft_s": 13.978,
+      "prompt_tokens_per_s": 1299.6
+    },
+    {
+      "prompt_tokens": 18166,
+      "output_tokens": 1,
+      "wall_s": 14.49,
+      "finish": "length",
+      "ttft_s": 14.47,
+      "prompt_tokens_per_s": 1255.5
+    }
+  ],
+  "decode": [
+    {
+      "prompt_tokens": 178,
+      "output_tokens": 512,
+      "wall_s": 17.43,
+      "finish": "length",
+      "ttft_s": 0.405,
+      "prompt_tokens_per_s": 439.9,
+      "decode_tokens_per_s": 30.0
+    },
+    {
+      "prompt_tokens": 172,
+      "output_tokens": 1500,
+      "wall_s": 23.82,
+      "finish": "length",
+      "ttft_s": 0.407,
+      "prompt_tokens_per_s": 422.7,
+      "decode_tokens_per_s": 64.0,
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 178,
+      "output_tokens": 512,
+      "wall_s": 16.86,
+      "finish": "length",
+      "ttft_s": 0.416,
+      "prompt_tokens_per_s": 428.0,
+      "decode_tokens_per_s": 31.1
+    },
+    {
+      "prompt_tokens": 172,
+      "output_tokens": 1500,
+      "wall_s": 23.88,
+      "finish": "length",
+      "ttft_s": 0.432,
+      "prompt_tokens_per_s": 398.3,
+      "decode_tokens_per_s": 64.0,
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 178,
+      "output_tokens": 512,
+      "wall_s": 18.52,
+      "finish": "length",
+      "ttft_s": 0.431,
+      "prompt_tokens_per_s": 412.8,
+      "decode_tokens_per_s": 28.3
+    },
+    {
+      "prompt_tokens": 172,
+      "output_tokens": 1500,
+      "wall_s": 25.33,
+      "finish": "length",
+      "ttft_s": 0.43,
+      "prompt_tokens_per_s": 399.9,
+      "decode_tokens_per_s": 60.2,
+      "prompt": "code"
+    }
+  ],
+  "recall": [
+    {
+      "prompt_tokens": 98398,
+      "output_tokens": 67,
+      "wall_s": 99.98,
+      "finish": "stop",
+      "ttft_s": 98.362,
+      "prompt_tokens_per_s": 1000.4,
+      "decode_tokens_per_s": 40.8,
+      "found": true
+    },
+    {
+      "prompt_tokens": 247624,
+      "output_tokens": 109,
+      "wall_s": 332.93,
+      "finish": "stop",
+      "ttft_s": 328.94,
+      "prompt_tokens_per_s": 752.8,
+      "decode_tokens_per_s": 27.9,
+      "found": true
+    }
+  ]
+}

@@ -46,6 +46,11 @@ Frontier  the frontier models through the stack's provider (OpenRouter or
           weights or not, a coding score, a cost level, and the price per 1M
           tokens
 
+TOK/S is how fast a GPU model answers, in tokens a second, as measured on its
+GPU: one person, a short prompt. "code" is its speed writing code, and "x8"
+each person's when 8 ask at once in conversations of 100,000 tokens. Answers
+get slower as the context fills.
+
 Terminal-Bench 4.1 (AA) is the coding score: the share of the benchmark's
 tasks, real work in a terminal, that the model finished on its own when
 Artificial Analysis (AA) ran it, at the model's best reasoning setting. "not
@@ -115,6 +120,8 @@ type gpuRow struct {
 	Enabled       bool     `json:"enabled"`
 	InstanceTypes []string `json:"instance_types"`
 	Context       int      `json:"context"` // 0: not measured yet
+	// Speed is the measured output speed; nil when not measured.
+	Speed *catalog.Speed `json:"speed"`
 	// SpotLow and SpotHigh are USD an hour now; nil when unknown.
 	SpotLow  *float64 `json:"spot_low"`
 	SpotHigh *float64 `json:"spot_high"`
@@ -205,7 +212,7 @@ func runModels(ctx context.Context, out io.Writer, load catalogLoader, loadCodin
 	}
 
 	for _, m := range cat.Models {
-		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: m.InstanceTypes, Context: m.Context}
+		row := gpuRow{ID: m.ID, Enabled: m.Enabled(), InstanceTypes: m.InstanceTypes, Context: m.Context, Speed: m.Speed}
 		row.Coding, row.CodingVersion = coding[m.Family].Score, coding[m.Family].Version
 		if v.AWS && m.Enabled() {
 			if p, err := pricing.Now(ctx, clients, row.InstanceTypes); err == nil && p.SpotHigh > 0 {
@@ -310,7 +317,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 	utf8 := u.Env().UTF8
 	gpuLines := func(rows []gpuRow) []string {
 		lines := tableLines(func(tab io.Writer) {
-			fmt.Fprintln(tab, "MODEL\tGPU\tCONTEXT\tTerminal-Bench 4.1 (AA)\tSPOT NOW")
+			fmt.Fprintln(tab, "MODEL\tTOK/S\tGPU\tCONTEXT\tTerminal-Bench 4.1 (AA)\tSPOT NOW")
 			for _, r := range rows {
 				ctx := "not measured"
 				if r.Context > 0 {
@@ -323,9 +330,14 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 				case r.SpotHigh != nil:
 					spot = moneyRange(*r.SpotLow, *r.SpotHigh) + " an hour"
 				}
-				fmt.Fprintf(tab, "%s\t%s\t%s\t%s\t%s\n", r.ID, strings.Join(r.InstanceTypes, ", "), ctx, codingBar(r.Coding, utf8), spot)
+				fmt.Fprintf(tab, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, speedCell(r.Speed), strings.Join(r.InstanceTypes, ", "), ctx, codingBar(r.Coding, utf8), spot)
 			}
 		})
+		for i, r := range rows { // greyed after the layout, which counts bytes
+			if cell := speedCell(r.Speed); cell != "-" {
+				lines[i+1] = strings.Replace(lines[i+1], "  "+cell+"  ", "  "+u.Dim(cell)+"  ", 1)
+			}
+		}
 		if !v.AWS {
 			lines = append(lines, "", u.Dim("No Spot prices: AWS couldn't be read (check AWS_PROFILE)."))
 		}
@@ -340,6 +352,7 @@ func writeModelBoxes(env cloudEnv, out io.Writer, v modelsView, cat *catalog.Cat
 			fmt.Fprintln(out)
 		}
 	}
+	fmt.Fprintln(out, u.Dim("TOK/S is the measured speed of one person's answer to a short prompt; \"code\" when it writes code, \"x8\" each for 8 people at once."))
 	if v.Coding != nil {
 		fmt.Fprintf(out, "%s\n\n", u.Dim("Terminal-Bench scores are of the models as released; Vramless runs compressed builds of them."))
 	}
@@ -461,6 +474,19 @@ func circleStandIn(ready bool) string {
 // it isn't 0, and the stack's routing reaches it.
 func (r frontierRow) ready() bool {
 	return r.OutOfBox && (r.QuotaZero == nil || !*r.QuotaZero) && r.NoRouteWhy == ""
+}
+
+// speedCell is a model's measured speed in the TOK/S column.
+func speedCell(s *catalog.Speed) string {
+	switch {
+	case s == nil:
+		return "-"
+	case s.CodeTokensPerS > 0:
+		return fmt.Sprintf("%.0f, %.0f code", s.TokensPerS, s.CodeTokensPerS)
+	case s.EightPeopleTokensPerS > 0:
+		return fmt.Sprintf("%.0f, %.0f x8", s.TokensPerS, s.EightPeopleTokensPerS)
+	}
+	return fmt.Sprintf("%.0f", s.TokensPerS)
 }
 
 // tableLines lines up the tab-separated rows write writes.

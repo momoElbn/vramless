@@ -2,9 +2,12 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -127,7 +130,7 @@ func TestTiers(t *testing.T) {
 // TestPhase12BModels pins the models of Phase 12B: their weights and hardware
 // are chosen, but none can be deployed, or claims a context, before its live
 // check. Muse Glimmer 1.5 passed on Premium (2026-12-24, and 2026-12-25 at
-// 512K) and on Team (2026-12-25). Each comes after its tier's Qwen4 model,
+// 512K), on Team and on Budget (2026-12-25). Each comes after its tier's Qwen4 model,
 // which stays the tier's default.
 func TestPhase12BModels(t *testing.T) {
 	c, err := Load()
@@ -140,7 +143,7 @@ func TestPhase12BModels(t *testing.T) {
 		context string
 		checked bool
 	}{
-		"muse-glimmer-1.5-budget-512k":  {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288", false},
+		"muse-glimmer-1.5-budget-512k":  {catalog.TierBudget, []string{"g6.2xlarge", "g6.4xlarge", "gr6.4xlarge"}, "524288", true},
 		"muse-glimmer-1.5-premium-1m":   {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
 		"muse-glimmer-1.5-premium-512k": {catalog.TierPremium, []string{"g7.2xlarge"}, "524288", true},
 		"muse-glimmer-1.5-team-1m":      {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", true},
@@ -167,11 +170,50 @@ func TestPhase12BModels(t *testing.T) {
 		if m.Enabled() != w.checked || (m.Context != 0) != w.checked || (m.MaxOutput != 0) != w.checked {
 			t.Errorf("%s: enabled %t, context %d, max_output %d; want them set only after its live check (%t)", id, m.Enabled(), m.Context, m.MaxOutput, w.checked)
 		}
-		if i := slices.Index(m.Args, m.ContextArg()); i < 0 || i+1 >= len(m.Args) || m.Args[i+1] != w.context {
+		served, ok := m.Setting(m.ContextArg()) // Strata: CONTEXT=<n>
+		if i := slices.Index(m.Args, m.ContextArg()); !ok && i >= 0 && i+1 < len(m.Args) {
+			served = m.Args[i+1]
+		}
+		if served != w.context {
 			t.Errorf("%s: want %s %s, got %q", id, m.ContextArg(), w.context, m.Args)
 		}
 		if first[w.tier] != "qwen4-35b" {
 			t.Errorf("tier %s starts with %s, want its default qwen4-35b", w.tier, first[w.tier])
+		}
+	}
+}
+
+// TestSpeedsAreMeasured: every GPU model that can be deployed says how fast it
+// is, with numbers of a committed result file, rounded to a tenth.
+func TestSpeedsAreMeasured(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, m := range c.Models {
+		if m.Speed == nil {
+			if m.Enabled() && m.Tier != catalog.TierTrial {
+				t.Errorf("%s has no measured speed", m.ID)
+			}
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(m.Speed.Source)))
+		if err != nil {
+			t.Errorf("%s: %v", m.ID, err)
+			continue
+		}
+		measured := map[string]bool{}
+		for _, f := range regexp.MustCompile(`(?:decode|predicted)\w*tokens_per_s": *([\d.]+)`).FindAllStringSubmatch(string(b), -1) {
+			n, err := strconv.ParseFloat(f[1], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			measured[fmt.Sprintf("%.1f", n)] = true
+		}
+		for _, n := range []float64{m.Speed.TokensPerS, m.Speed.CodeTokensPerS, m.Speed.EightPeopleTokensPerS} {
+			if n != 0 && !measured[fmt.Sprintf("%.1f", n)] {
+				t.Errorf("%s: %.1f tokens/s isn't in %s", m.ID, n, m.Speed.Source)
+			}
 		}
 	}
 }

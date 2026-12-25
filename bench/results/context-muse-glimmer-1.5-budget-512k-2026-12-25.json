@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-25",
+  "stack": "glimmer-oh",
+  "region": "us-east-2",
+  "model": "muse-glimmer-1.5-budget-512k",
+  "hf_repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
+  "revision": "50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.43-cuda13@sha256:b0c0cf6ce6fb2dbf11a42268fd7f89a4e61bb16ee2f770c9d3db9d6a385520e9",
+  "args": [
+    "CONTEXT=524288",
+    "FAMILY=glimmer",
+    "MODEL=GSQ-RCO-IQ3_S",
+    "PARALLEL=1",
+    "KV=q8_0",
+    "VISION=off",
+    "TUNE=skip",
+    "STRATA_SET=draft-k=7 prefill-chunk=2048"
+  ],
+  "gpu_profile": "budget",
+  "instance_type": "g6.2xlarge",
+  "az": "us-east-2a",
+  "max_model_len": 524288,
+  "max_output": 32768,
+  "vramless_version": "dev"
+}

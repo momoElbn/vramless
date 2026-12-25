@@ -109,9 +109,9 @@ func TestInitOffersTheTeamThatExists(t *testing.T) {
 func TestInitGoesBackFromTheTeam(t *testing.T) {
 	_, bob := aliceAndBob(t)
 	asks(t, on(bob))
-	// Team; not joining; Team; join; back; Budget, its first model; no
-	// frontier model.
-	out, err := bob.init("\n3\nn\n3\ny\n3\n1\n1\n4\n")
+	// Team; not joining; Team; join; back; Budget, its first model and
+	// context; no frontier model.
+	out, err := bob.init("\n3\nn\n3\ny\n3\n1\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -322,7 +322,7 @@ func TestTheOfferSaysWhenTheQuotaIsFull(t *testing.T) {
 	bob.cloud.Update(func() {
 		bob.cloud.VCPUs["g6.4xlarge"], bob.cloud.VCPUs["gr6.4xlarge"] = 16, 16
 	})
-	out, err := bob.init("\n3\n1\n1\n4\n")
+	out, err := bob.init("\n3\n1\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -341,8 +341,8 @@ func TestAStackOfSomeoneElse(t *testing.T) {
 	bob := newComputer(t, alice)
 	bob.env.login, bob.ip = "Bob Smith", bobIP
 	asks(t, on(bob))
-	// Budget, its context; dev isn't his; no frontier model.
-	out, err := bob.init("\n1\n1\n2\n4\n")
+	// Budget, its first model and context; dev isn't his; no frontier model.
+	out, err := bob.init("\n1\n1\n1\n2\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -364,7 +364,7 @@ func TestAStackOfSomeoneElse(t *testing.T) {
 	wantRules(t, alice, testIP)
 
 	// It is his, from another computer: the same stack, as before.
-	out, err = bob.init("\n1\n1\n1\n4\n")
+	out, err = bob.init("\n1\n1\n1\n1\n4\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
