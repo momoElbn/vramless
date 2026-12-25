@@ -216,6 +216,37 @@ type Model struct {
 	// zero until the context is pinned or measured.
 	Context   int `yaml:"context,omitempty"`
 	MaxOutput int `yaml:"max_output,omitempty"`
+
+	// Speed is how fast it answers, as measured; nil until it is.
+	Speed *Speed `yaml:"speed,omitempty"`
+}
+
+// Speed is a model's measured output speed, in tokens a second: medians of
+// the runs in Source, a file of bench/results.
+type Speed struct {
+	// TokensPerS is one person's answer to a short prompt, in prose.
+	TokensPerS float64 `yaml:"tokens_per_s" json:"tokens_per_s"`
+	// CodeTokensPerS is the same when it writes code; 0 when not measured.
+	CodeTokensPerS float64 `yaml:"code_tokens_per_s,omitempty" json:"code_tokens_per_s,omitempty"`
+	// EightPeopleTokensPerS is each person's speed with 8 people asking at
+	// once, in conversations of 100,000 tokens (the team tier).
+	EightPeopleTokensPerS float64 `yaml:"eight_people_tokens_per_s,omitempty" json:"eight_people_tokens_per_s,omitempty"`
+	Source                string  `yaml:"source" json:"source"`
+}
+
+// String is the speed as init's questions show it; empty when not measured.
+func (s *Speed) String() string {
+	if s == nil {
+		return ""
+	}
+	out := fmt.Sprintf("%.0f tok/s", s.TokensPerS)
+	if s.CodeTokensPerS > 0 {
+		out += fmt.Sprintf(", %.0f writing code", s.CodeTokensPerS)
+	}
+	if s.EightPeopleTokensPerS > 0 {
+		out += fmt.Sprintf(", %.0f each for 8 people", s.EightPeopleTokensPerS)
+	}
+	return out
 }
 
 // Enabled reports whether the model can be deployed: its weights and image

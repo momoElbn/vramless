@@ -18,6 +18,7 @@ import (
 type Option struct {
 	Label string // what is shown
 	Value string // what Select returns
+	Note  string // shown in grey after the label
 }
 
 // ErrCancelled is what a prompt returns when the person gives up (Ctrl-C).
@@ -80,6 +81,17 @@ func (p *huhPrompter) theme() *huh.Theme {
 	return t
 }
 
+// label is an option's label with its note in the grey of UI.Dim.
+func (p *huhPrompter) label(o Option) string {
+	if o.Note == "" {
+		return o.Label
+	}
+	if !p.colour {
+		return o.Label + "  " + o.Note
+	}
+	return o.Label + "  " + dimCode + o.Note + reset
+}
+
 func (p *huhPrompter) run(ctx context.Context, f huh.Field) error {
 	err := huh.NewForm(huh.NewGroup(f)).WithTheme(p.theme()).WithInput(p.in).WithOutput(p.out).RunWithContext(ctx)
 	if errors.Is(err, huh.ErrUserAborted) {
@@ -101,7 +113,7 @@ func (p *huhPrompter) Select(ctx context.Context, title string, options []Option
 func (p *huhPrompter) SelectWithDescription(ctx context.Context, title string, options []Option, def string, desc func(value string) string) (string, error) {
 	opts := make([]huh.Option[string], len(options))
 	for i, o := range options {
-		opts[i] = huh.NewOption(o.Label, o.Value)
+		opts[i] = huh.NewOption(p.label(o), o.Value)
 	}
 	v := def
 	sel := huh.NewSelect[string]().Title(title).Options(opts...).Value(&v)
@@ -115,7 +127,7 @@ func (p *huhPrompter) SelectWithDescription(ctx context.Context, title string, o
 func (p *huhPrompter) Pick(ctx context.Context, title string, options []Option, def string) (string, error) {
 	opts := make([]huh.Option[string], len(options))
 	for i, o := range options {
-		opts[i] = huh.NewOption(o.Label, o.Value)
+		opts[i] = huh.NewOption(p.label(o), o.Value)
 	}
 	v := def
 	err := p.run(ctx, huh.NewSelect[string]().Title(title).Options(opts...).Inline(true).Value(&v))
@@ -210,7 +222,11 @@ func (p *linePrompter) Select(_ context.Context, title string, options []Option,
 			if o.Value == def {
 				mark, defN = "*", i+1
 			}
-			fmt.Fprintf(p.out, " %s %d. %s\n", mark, i+1, o.Label)
+			label := o.Label
+			if o.Note != "" {
+				label += "  " + o.Note
+			}
+			fmt.Fprintf(p.out, " %s %d. %s\n", mark, i+1, label)
 		}
 		fmt.Fprintf(p.out, "Number [%d]: ", defN)
 		answer, err := p.line()

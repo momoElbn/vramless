@@ -14,6 +14,10 @@
         "gr6.4xlarge"
       ],
       "context": 1048576,
+      "speed": {
+        "tokens_per_s": 102.6,
+        "source": "bench/results/budget-strata-iq4-gemini-2026-12-17.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 20,
@@ -28,6 +32,11 @@
         "gr6.4xlarge"
       ],
       "context": 524288,
+      "speed": {
+        "tokens_per_s": 30.6,
+        "code_tokens_per_s": 59.2,
+        "source": "bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,
@@ -42,6 +51,10 @@
         "g7.4xlarge"
       ],
       "context": 1048576,
+      "speed": {
+        "tokens_per_s": 242.9,
+        "source": "bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 20,
@@ -54,6 +67,10 @@
         "g7.2xlarge"
       ],
       "context": 524288,
+      "speed": {
+        "tokens_per_s": 245.7,
+        "source": "bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 20,
@@ -66,6 +83,11 @@
         "g7.4xlarge"
       ],
       "context": 1048576,
+      "speed": {
+        "tokens_per_s": 94.4,
+        "code_tokens_per_s": 244.4,
+        "source": "bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,
@@ -78,6 +100,11 @@
         "g7.2xlarge"
       ],
       "context": 524288,
+      "speed": {
+        "tokens_per_s": 88.8,
+        "code_tokens_per_s": 224.8,
+        "source": "bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,
@@ -93,6 +120,11 @@
         "g7e.4xlarge"
       ],
       "context": 1048576,
+      "speed": {
+        "tokens_per_s": 183.7,
+        "eight_people_tokens_per_s": 96.7,
+        "source": "bench/results/team-everyday-2026-12-24.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 20,
@@ -106,6 +138,7 @@
         "g7e.4xlarge"
       ],
       "context": 0,
+      "speed": null,
       "spot_low": null,
       "spot_high": null,
       "coding": null
@@ -118,6 +151,11 @@
         "g7e.4xlarge"
       ],
       "context": 1048576,
+      "speed": {
+        "tokens_per_s": 200.7,
+        "eight_people_tokens_per_s": 94.4,
+        "source": "bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,

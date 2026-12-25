@@ -319,7 +319,7 @@ func chooseFamily(ask *asker, cat *catalog.Catalog, tier catalog.Tier, def strin
 	}
 	var options []ui.Option
 	for _, f := range families {
-		options = append(options, ui.Option{Label: familyLabel(cat, tier, f), Value: f})
+		options = append(options, ui.Option{Label: familyLabel(cat, tier, f), Value: f, Note: familyVariants(cat, tier, f)[0].Speed.String()})
 	}
 	options = append(options, ui.Option{Label: backChoice, Value: backChoice})
 	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {
@@ -359,7 +359,7 @@ func chooseVariant(ask *asker, cat *catalog.Catalog, tier catalog.Tier, family, 
 	}
 	var options []ui.Option
 	for _, m := range variants {
-		options = append(options, ui.Option{Label: variantLabel(m), Value: m.ID})
+		options = append(options, ui.Option{Label: variantLabel(m), Value: m.ID, Note: m.Speed.String()})
 	}
 	options = append(options, ui.Option{Label: backChoice, Value: backChoice})
 	if !slices.ContainsFunc(options, func(o ui.Option) bool { return o.Value == def }) {

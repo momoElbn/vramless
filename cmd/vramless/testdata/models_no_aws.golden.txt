@@ -1,29 +1,30 @@
 Stack dev · ca-central-1 · routing auto
 
 Budget:
-  MODEL                         GPU                                  CONTEXT    Terminal-Bench 4.1 (AA)  SPOT NOW
-  qwen4-35b-budget-1m           g6.4xlarge, gr6.4xlarge              1,048,576  ##........ 20.0%         -
-  muse-glimmer-1.5-budget-512k  g6.2xlarge, g6.4xlarge, gr6.4xlarge  524,288    ###....... 33.3%         -
+  MODEL                         TOK/S        GPU                                  CONTEXT    Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-budget-1m           103          g6.4xlarge, gr6.4xlarge              1,048,576  ##........ 20.0%         -
+  muse-glimmer-1.5-budget-512k  31, 59 code  g6.2xlarge, g6.4xlarge, gr6.4xlarge  524,288    ###....... 33.3%         -
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
 Premium:
-  MODEL                          GPU         CONTEXT    Terminal-Bench 4.1 (AA)  SPOT NOW
-  qwen4-35b-premium-1m           g7.4xlarge  1,048,576  ##........ 20.0%         -
-  qwen4-35b-premium-512k         g7.2xlarge  524,288    ##........ 20.0%         -
-  muse-glimmer-1.5-premium-1m    g7.4xlarge  1,048,576  ###....... 33.3%         -
-  muse-glimmer-1.5-premium-512k  g7.2xlarge  524,288    ###....... 33.3%         -
+  MODEL                          TOK/S         GPU         CONTEXT    Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-premium-1m           243           g7.4xlarge  1,048,576  ##........ 20.0%         -
+  qwen4-35b-premium-512k         246           g7.2xlarge  524,288    ##........ 20.0%         -
+  muse-glimmer-1.5-premium-1m    94, 244 code  g7.4xlarge  1,048,576  ###....... 33.3%         -
+  muse-glimmer-1.5-premium-512k  89, 225 code  g7.2xlarge  524,288    ###....... 33.3%         -
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
 Team:
-  MODEL                     GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
-  qwen4-35b-team-1m         g7e.2xlarge, g7e.4xlarge  1,048,576     ##........ 20.0%         -
-  mistral-5-nano-team-1m    g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet
-  muse-glimmer-1.5-team-1m  g7e.2xlarge, g7e.4xlarge  1,048,576     ###....... 33.3%         -
+  MODEL                     TOK/S       GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW
+  qwen4-35b-team-1m         184, 97 x8  g7e.2xlarge, g7e.4xlarge  1,048,576     ##........ 20.0%         -
+  mistral-5-nano-team-1m    -           g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet
+  muse-glimmer-1.5-team-1m  201, 94 x8  g7e.2xlarge, g7e.4xlarge  1,048,576     ###....... 33.3%         -
   
   No Spot prices: AWS couldn't be read (check AWS_PROFILE).
 
+TOK/S is the measured speed of one person's answer to a short prompt; "code" when it writes code, "x8" each for 8 people at once.
 Terminal-Bench scores are of the models as released; Vramless runs compressed builds of them.
 
 Frontier (on Bedrock):

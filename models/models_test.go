@@ -2,9 +2,12 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -176,6 +179,41 @@ func TestPhase12BModels(t *testing.T) {
 		}
 		if first[w.tier] != "qwen4-35b" {
 			t.Errorf("tier %s starts with %s, want its default qwen4-35b", w.tier, first[w.tier])
+		}
+	}
+}
+
+// TestSpeedsAreMeasured: every GPU model that can be deployed says how fast it
+// is, with numbers of a committed result file, rounded to a tenth.
+func TestSpeedsAreMeasured(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, m := range c.Models {
+		if m.Speed == nil {
+			if m.Enabled() && m.Tier != catalog.TierTrial {
+				t.Errorf("%s has no measured speed", m.ID)
+			}
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(m.Speed.Source)))
+		if err != nil {
+			t.Errorf("%s: %v", m.ID, err)
+			continue
+		}
+		measured := map[string]bool{}
+		for _, f := range regexp.MustCompile(`(?:decode|predicted)\w*tokens_per_s": *([\d.]+)`).FindAllStringSubmatch(string(b), -1) {
+			n, err := strconv.ParseFloat(f[1], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			measured[fmt.Sprintf("%.1f", n)] = true
+		}
+		for _, n := range []float64{m.Speed.TokensPerS, m.Speed.CodeTokensPerS, m.Speed.EightPeopleTokensPerS} {
+			if n != 0 && !measured[fmt.Sprintf("%.1f", n)] {
+				t.Errorf("%s: %.1f tokens/s isn't in %s", m.ID, n, m.Speed.Source)
+			}
 		}
 	}
 }

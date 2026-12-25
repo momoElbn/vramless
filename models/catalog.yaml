@@ -35,6 +35,7 @@ models:
                 --load-format, runai_streamer]
     context: 1048576   # measured: bench/results/context-qwen4-35b-2026-12-15.json
     max_output: 32768
+    speed: {tokens_per_s: 183.7, eight_people_tokens_per_s: 96.7, source: bench/results/team-everyday-2026-12-24.json}
     max_concurrency: 16
     fallback: ergo
 
@@ -110,6 +111,7 @@ models:
                 --load-format, runai_streamer]
     context: 1048576   # prompts of up to 1,007,533 tokens answered: the team-capacity file above
     max_output: 32768
+    speed: {tokens_per_s: 200.7, eight_people_tokens_per_s: 94.4, source: bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json}
     max_concurrency: 16
     fallback: ergo
 
@@ -168,6 +170,7 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured: bench/results/budget-strata-iq4-gemini-2026-12-17.json
     max_output: 32768
+    speed: {tokens_per_s: 102.6, source: bench/results/budget-strata-iq4-gemini-2026-12-17.json}
     max_concurrency: 1
 
   - id: muse-glimmer-1.5-budget-512k
@@ -208,6 +211,7 @@ models:
            VISION=off, TUNE=skip, 'STRATA_SET=draft-k=7 prefill-chunk=2048']
     context: 524288   # measured: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json
     max_output: 32768
+    speed: {tokens_per_s: 30.6, code_tokens_per_s: 59.2, source: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json}
     max_concurrency: 1
 
   - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context
@@ -238,6 +242,7 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 1048576   # measured on the g7.4xlarge: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json
     max_output: 32768
+    speed: {tokens_per_s: 242.9, source: bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json}
     max_concurrency: 1
 
   - id: qwen4-35b-premium-512k # selected by --tier premium, 512K context
@@ -266,6 +271,7 @@ models:
            'STRATA_SET=spec=5 spec-min-p=0.35 kv-resident=32768 expert-cache=auto prefill=4096 vram-reserve-mib=768 ple-gguf=/models/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf']
     context: 524288   # measured: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json
     max_output: 32768
+    speed: {tokens_per_s: 245.7, source: bench/results/budget-strata-g7-2xlarge-512k-2026-12-20.json}
     max_concurrency: 1
 
   - id: muse-glimmer-1.5-premium-1m
@@ -297,6 +303,7 @@ models:
                 --load-format, runai_streamer]
     context: 1048576
     max_output: 32768
+    speed: {tokens_per_s: 94.4, code_tokens_per_s: 244.4, source: bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json}
     max_concurrency: 1
 
   - id: muse-glimmer-1.5-premium-512k
@@ -324,6 +331,7 @@ models:
                 --load-format, runai_streamer]
     context: 524288
     max_output: 32768
+    speed: {tokens_per_s: 88.8, code_tokens_per_s: 224.8, source: bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json}
     max_concurrency: 1
 
   # Local development only: the CPU backend of deploy/dev and the tests.
