@@ -1,8 +1,8 @@
 {
   "date": "2026-12-25",
-  "stack": "team-ohio",
-  "region": "us-east-2",
-  "az": "us-east-2c",
+  "stack": "team-va",
+  "region": "us-east-1",
+  "az": "us-east-1c",
   "model": "muse-glimmer-1.5-team-1m",
   "hf_repo": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
   "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
@@ -19,13 +19,15 @@
     "64",
     "--kv-cache-dtype",
     "fp8",
+    "--long-prefill-token-threshold",
+    "2048",
     "--enable-auto-tool-choice",
     "--tool-call-parser",
     "muse_glimmer",
     "--reasoning-parser",
     "muse_glimmer",
     "--speculative-config",
-    "{\"method\":\"dflash\",\"model\":\"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant\",\"revision\":\"29586efd3008f8df8f0c6fd573ec283e3cd85e43\",\"num_speculative_tokens\":15}",
+    "{\"method\":\"dflash\",\"model\":\"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant\",\"revision\":\"29586efd3008f8df8f0c6fd573ec283e3cd85e43\",\"num_speculative_tokens\":15,\"num_speculative_tokens_per_batch_size\":[[1,7,15],[8,31,7],[32,64,3]]}",
     "--language-model-only",
     "--load-format",
     "runai_streamer"
@@ -35,22 +37,22 @@
     "tasks": [
       {
         "task": "add a field across three files, sort the items",
-        "wall_s": 8,
+        "wall_s": 9,
         "tool_calls": 13,
         "failed_tool_calls": 0,
         "passed": true
       },
       {
         "task": "write tests for two packages",
-        "wall_s": 30,
-        "tool_calls": 14,
+        "wall_s": 32,
+        "tool_calls": 13,
         "failed_tool_calls": 0,
         "passed": true
       },
       {
         "task": "remove duplicated code without changing the output",
         "wall_s": 9,
-        "tool_calls": 12,
+        "tool_calls": 9,
         "failed_tool_calls": 0,
         "passed": true
       }

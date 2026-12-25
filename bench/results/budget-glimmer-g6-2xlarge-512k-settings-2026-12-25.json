@@ -1,0 +1,680 @@
+{
+  "date": "2026-12-25",
+  "model": "muse-glimmer-1.5-budget-512k",
+  "hf_repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
+  "revision": "50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.43-cuda13@sha256:b0c0cf6ce6fb2dbf11a42268fd7f89a4e61bb16ee2f770c9d3db9d6a385520e9",
+  "instance_type": "g6.2xlarge",
+  "stack": "glimmer-va",
+  "region": "us-east-1",
+  "az": "us-east-1c",
+  "method": {
+    "measured": "on the laptop, through the gateway, from the streamed answer. ttft_s is the time to the first token, network included; prompt_tokens_per_s is prompt_tokens over it; decode_tokens_per_s is the tokens after the first over the time from the first to the last",
+    "prefill": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, then a request for a one-sentence summary; one token of output",
+    "decode": "an explanation of hash maps, 512 tokens; the runs with prompt=code write a Go LRU cache, 1500 tokens. The drafter guesses code better than prose"
+  },
+  "note": "one setting changed at a time from the catalog's, on one instance, the engine restarted between them. draft-k=10 did not start: Strata accepts 4, 7, 8 or 15",
+  "runs": [
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_S",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=7 prefill-chunk=2048"
+      ],
+      "median_prose_tokens_per_s": 32.8,
+      "median_code_tokens_per_s": 61.9,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 13.89,
+          "finish": "length",
+          "ttft_s": 13.886,
+          "prompt_tokens_per_s": 1308.3
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.13,
+          "finish": "length",
+          "ttft_s": 14.124,
+          "prompt_tokens_per_s": 1286.2
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 15.98,
+          "finish": "length",
+          "ttft_s": 0.407,
+          "prompt_tokens_per_s": 437.2,
+          "decode_tokens_per_s": 32.8
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 22.89,
+          "finish": "length",
+          "ttft_s": 0.403,
+          "prompt_tokens_per_s": 426.9,
+          "decode_tokens_per_s": 66.7,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 15.2,
+          "finish": "length",
+          "ttft_s": 0.413,
+          "prompt_tokens_per_s": 431.5,
+          "decode_tokens_per_s": 34.6
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.63,
+          "finish": "length",
+          "ttft_s": 0.407,
+          "prompt_tokens_per_s": 423.1,
+          "decode_tokens_per_s": 61.9,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 17.32,
+          "finish": "length",
+          "ttft_s": 0.409,
+          "prompt_tokens_per_s": 434.7,
+          "decode_tokens_per_s": 30.2
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.95,
+          "finish": "length",
+          "ttft_s": 0.436,
+          "prompt_tokens_per_s": 394.4,
+          "decode_tokens_per_s": 61.2,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.76,
+          "finish": "length",
+          "ttft_s": 0.483,
+          "prompt_tokens_per_s": 368.7,
+          "decode_tokens_per_s": 31.4
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.27,
+          "finish": "length",
+          "ttft_s": 0.422,
+          "prompt_tokens_per_s": 407.6,
+          "decode_tokens_per_s": 62.9,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 15.78,
+          "finish": "length",
+          "ttft_s": 0.427,
+          "prompt_tokens_per_s": 416.4,
+          "decode_tokens_per_s": 33.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.77,
+          "finish": "length",
+          "ttft_s": 0.424,
+          "prompt_tokens_per_s": 405.2,
+          "decode_tokens_per_s": 61.6,
+          "prompt": "code"
+        }
+      ]
+    },
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_S",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=4 prefill-chunk=2048"
+      ],
+      "median_prose_tokens_per_s": 29.6,
+      "median_code_tokens_per_s": 48.5,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.13,
+          "finish": "length",
+          "ttft_s": 14.133,
+          "prompt_tokens_per_s": 1285.4
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.74,
+          "finish": "length",
+          "ttft_s": 14.738,
+          "prompt_tokens_per_s": 1232.6
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.59,
+          "finish": "length",
+          "ttft_s": 0.418,
+          "prompt_tokens_per_s": 425.8,
+          "decode_tokens_per_s": 31.7
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 30.86,
+          "finish": "length",
+          "ttft_s": 0.403,
+          "prompt_tokens_per_s": 426.8,
+          "decode_tokens_per_s": 49.2,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 17.85,
+          "finish": "length",
+          "ttft_s": 0.428,
+          "prompt_tokens_per_s": 415.7,
+          "decode_tokens_per_s": 29.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 30.92,
+          "finish": "length",
+          "ttft_s": 0.428,
+          "prompt_tokens_per_s": 401.6,
+          "decode_tokens_per_s": 49.2,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 17.17,
+          "finish": "length",
+          "ttft_s": 0.452,
+          "prompt_tokens_per_s": 393.7,
+          "decode_tokens_per_s": 30.6
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 34.32,
+          "finish": "length",
+          "ttft_s": 0.431,
+          "prompt_tokens_per_s": 399.2,
+          "decode_tokens_per_s": 44.2,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 18.15,
+          "finish": "length",
+          "ttft_s": 0.443,
+          "prompt_tokens_per_s": 401.8,
+          "decode_tokens_per_s": 28.9
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 31.37,
+          "finish": "length",
+          "ttft_s": 0.446,
+          "prompt_tokens_per_s": 386.0,
+          "decode_tokens_per_s": 48.5,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 17.69,
+          "finish": "length",
+          "ttft_s": 0.431,
+          "prompt_tokens_per_s": 413.4,
+          "decode_tokens_per_s": 29.6
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 31.38,
+          "finish": "length",
+          "ttft_s": 0.436,
+          "prompt_tokens_per_s": 394.3,
+          "decode_tokens_per_s": 48.4,
+          "prompt": "code"
+        }
+      ]
+    },
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_S",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=15 prefill-chunk=2048"
+      ],
+      "median_prose_tokens_per_s": 26.2,
+      "median_code_tokens_per_s": 68.6,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 13.78,
+          "finish": "length",
+          "ttft_s": 13.775,
+          "prompt_tokens_per_s": 1318.7
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.27,
+          "finish": "length",
+          "ttft_s": 14.266,
+          "prompt_tokens_per_s": 1273.4
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.59,
+          "finish": "length",
+          "ttft_s": 0.429,
+          "prompt_tokens_per_s": 414.5,
+          "decode_tokens_per_s": 31.6
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 22.28,
+          "finish": "length",
+          "ttft_s": 0.422,
+          "prompt_tokens_per_s": 407.6,
+          "decode_tokens_per_s": 68.6,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 20.86,
+          "finish": "length",
+          "ttft_s": 0.437,
+          "prompt_tokens_per_s": 407.0,
+          "decode_tokens_per_s": 25.0
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 23.23,
+          "finish": "length",
+          "ttft_s": 0.418,
+          "prompt_tokens_per_s": 411.4,
+          "decode_tokens_per_s": 65.7,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 22.37,
+          "finish": "length",
+          "ttft_s": 0.439,
+          "prompt_tokens_per_s": 405.4,
+          "decode_tokens_per_s": 23.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 21.4,
+          "finish": "length",
+          "ttft_s": 0.44,
+          "prompt_tokens_per_s": 391.2,
+          "decode_tokens_per_s": 71.5,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 19.96,
+          "finish": "length",
+          "ttft_s": 0.439,
+          "prompt_tokens_per_s": 405.8,
+          "decode_tokens_per_s": 26.2
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 22.14,
+          "finish": "length",
+          "ttft_s": 0.44,
+          "prompt_tokens_per_s": 391.2,
+          "decode_tokens_per_s": 69.1,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 18.11,
+          "finish": "length",
+          "ttft_s": 0.447,
+          "prompt_tokens_per_s": 398.2,
+          "decode_tokens_per_s": 28.9
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 23.95,
+          "finish": "length",
+          "ttft_s": 0.432,
+          "prompt_tokens_per_s": 398.5,
+          "decode_tokens_per_s": 63.8,
+          "prompt": "code"
+        }
+      ]
+    },
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_XXS",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=7 prefill-chunk=2048"
+      ],
+      "median_prose_tokens_per_s": 32.3,
+      "median_code_tokens_per_s": 62.1,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.08,
+          "finish": "length",
+          "ttft_s": 14.077,
+          "prompt_tokens_per_s": 1290.5
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.55,
+          "finish": "length",
+          "ttft_s": 14.551,
+          "prompt_tokens_per_s": 1248.5
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 14.94,
+          "finish": "length",
+          "ttft_s": 0.415,
+          "prompt_tokens_per_s": 428.8,
+          "decode_tokens_per_s": 35.2
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.26,
+          "finish": "length",
+          "ttft_s": 0.446,
+          "prompt_tokens_per_s": 385.7,
+          "decode_tokens_per_s": 62.9,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.22,
+          "finish": "length",
+          "ttft_s": 0.421,
+          "prompt_tokens_per_s": 423.1,
+          "decode_tokens_per_s": 32.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 23.48,
+          "finish": "length",
+          "ttft_s": 0.43,
+          "prompt_tokens_per_s": 400.4,
+          "decode_tokens_per_s": 65.0,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.95,
+          "finish": "length",
+          "ttft_s": 0.444,
+          "prompt_tokens_per_s": 400.8,
+          "decode_tokens_per_s": 31.0
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 25.38,
+          "finish": "length",
+          "ttft_s": 0.448,
+          "prompt_tokens_per_s": 384.3,
+          "decode_tokens_per_s": 60.1,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 18.25,
+          "finish": "length",
+          "ttft_s": 0.436,
+          "prompt_tokens_per_s": 408.1,
+          "decode_tokens_per_s": 28.7
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.56,
+          "finish": "length",
+          "ttft_s": 0.422,
+          "prompt_tokens_per_s": 407.3,
+          "decode_tokens_per_s": 62.1,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.09,
+          "finish": "length",
+          "ttft_s": 0.427,
+          "prompt_tokens_per_s": 416.9,
+          "decode_tokens_per_s": 32.6
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 25.62,
+          "finish": "length",
+          "ttft_s": 0.419,
+          "prompt_tokens_per_s": 410.5,
+          "decode_tokens_per_s": 59.5,
+          "prompt": "code"
+        }
+      ]
+    },
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_S",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=7 prefill-chunk=4096"
+      ],
+      "median_prose_tokens_per_s": 29.0,
+      "median_code_tokens_per_s": 61.5,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 13.74,
+          "finish": "length",
+          "ttft_s": 13.734,
+          "prompt_tokens_per_s": 1322.7
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 14.11,
+          "finish": "length",
+          "ttft_s": 14.103,
+          "prompt_tokens_per_s": 1288.1
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 17.35,
+          "finish": "length",
+          "ttft_s": 0.415,
+          "prompt_tokens_per_s": 428.7,
+          "decode_tokens_per_s": 30.2
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 23.96,
+          "finish": "length",
+          "ttft_s": 0.422,
+          "prompt_tokens_per_s": 407.6,
+          "decode_tokens_per_s": 63.7,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 18.72,
+          "finish": "length",
+          "ttft_s": 0.429,
+          "prompt_tokens_per_s": 415.2,
+          "decode_tokens_per_s": 27.9
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 25.73,
+          "finish": "length",
+          "ttft_s": 0.43,
+          "prompt_tokens_per_s": 400.3,
+          "decode_tokens_per_s": 59.2,
+          "prompt": "code"
+        }
+      ]
+    },
+    {
+      "args": [
+        "CONTEXT=524288",
+        "FAMILY=glimmer",
+        "MODEL=GSQ-RCO-IQ3_S",
+        "PARALLEL=1",
+        "KV=q8_0",
+        "VISION=off",
+        "TUNE=skip",
+        "STRATA_SET=draft-k=7 prefill-chunk=8192"
+      ],
+      "median_prose_tokens_per_s": 32.3,
+      "median_code_tokens_per_s": 63.5,
+      "prefill": [
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 13.56,
+          "finish": "length",
+          "ttft_s": 13.558,
+          "prompt_tokens_per_s": 1339.8
+        },
+        {
+          "prompt_tokens": 18166,
+          "output_tokens": 1,
+          "wall_s": 13.92,
+          "finish": "length",
+          "ttft_s": 13.916,
+          "prompt_tokens_per_s": 1305.4
+        }
+      ],
+      "decode": [
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.25,
+          "finish": "length",
+          "ttft_s": 0.41,
+          "prompt_tokens_per_s": 434.7,
+          "decode_tokens_per_s": 32.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 24.67,
+          "finish": "length",
+          "ttft_s": 0.409,
+          "prompt_tokens_per_s": 420.7,
+          "decode_tokens_per_s": 61.8,
+          "prompt": "code"
+        },
+        {
+          "prompt_tokens": 178,
+          "output_tokens": 512,
+          "wall_s": 16.24,
+          "finish": "length",
+          "ttft_s": 0.435,
+          "prompt_tokens_per_s": 409.1,
+          "decode_tokens_per_s": 32.3
+        },
+        {
+          "prompt_tokens": 172,
+          "output_tokens": 1500,
+          "wall_s": 23.35,
+          "finish": "length",
+          "ttft_s": 0.409,
+          "prompt_tokens_per_s": 420.3,
+          "decode_tokens_per_s": 65.3,
+          "prompt": "code"
+        }
+      ]
+    }
+  ]
+}

@@ -90,7 +90,7 @@ Linux without Homebrew, a release archive, upgrading or removing: see [Install](
 | | | Muse Glimmer 1.5 30B, 4-bit | 1M | [229–261 tokens/s](bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json) writing code |
 | | | Muse Glimmer 1.5 30B, 4-bit | 512K | [221–252 tokens/s](bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json) writing code |
 | **Team** | RTX PRO 6000, 96 GB | Qwen4 35B-A3B, FP8 | 1M or 512K each | [232–249 tokens/s](bench/results/phase9-live-2026-12-15.json) for one person, in opencode; [97 tokens/s](bench/results/team-everyday-2026-12-24.json) each for 8 people at once |
-| | | Muse Glimmer 1.5 30B, 4-bit | 1M or 512K each | [94 tokens/s](bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json) each for 8 people at once |
+| | | Muse Glimmer 1.5 30B, 4-bit | 1M or 512K each | [124 tokens/s](bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json) each for 8 people at once |
 
 `vramless init` asks which one you want, or name it: `vramless up --tier premium`.
 

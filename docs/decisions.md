@@ -44,6 +44,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - [D36: Models AWS retires are removed before their end of life](#d36-models-aws-retires-are-removed-before-their-end-of-life)
 - [D37: Muse Glimmer 1.5 on the Team tier, and at 512K on Premium](#d37-muse-glimmer-15-on-the-team-tier-and-at-512k-on-premium)
 - [D38: Muse Glimmer 1.5 on the Budget tier, on Strata](#d38-muse-glimmer-15-on-the-budget-tier-on-strata)
+- [D39: Muse Glimmer 1.5 guesses less when a team is busy](#d39-muse-glimmer-15-guesses-less-when-a-team-is-busy)
 
 ---
 
@@ -439,9 +440,9 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Decision.** The Team tier offers **Muse Glimmer 1.5 30B** (4-bit NVFP4, vLLM) as a second model, and the Premium tier offers it at 524,288 tokens on the g7.2xlarge. Qwen4 stays the default of both, and the site's number of people stays Qwen4's (2026-12-25).
 
-**Why.** opencode finished the three coding tasks on both, without a failed tool call. On a g7e.2xlarge, Glimmer holds 4 people at 1M or 9 at 512K with full contexts, 8 context units (`bench/results/team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`); Qwen4 holds 5 or 12, 10 units (`bench/results/team-capacity-2026-12-24.json`). What stops it is the wait for the first token, not memory. With conversations of 100,000 tokens it answers 8 people at 94 tokens/s each, and passes with 24 (`bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json`). On the g7.2xlarge it writes code at 221.4 to 251.5 tokens/s from a short prompt (`bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json`), like the g7.4xlarge, which has the same GPU.
+**Why.** opencode finished the three coding tasks on both, without a failed tool call. On a g7e.2xlarge, Glimmer holds 4 people at 1M or 9 at 512K with full contexts, 8 context units (`bench/results/glimmer-team-first-settings-capacity-2026-12-25.json`); Qwen4 holds 5 or 12, 10 units (`bench/results/team-capacity-2026-12-24.json`). What stops it is the wait for the first token, not memory. With conversations of 100,000 tokens it answers 8 people at 94 tokens/s each, and passes with 24 (`bench/results/glimmer-team-first-settings-everyday-2026-12-25.json`). On the g7.2xlarge it writes code at 221.4 to 251.5 tokens/s from a short prompt (`bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json`), like the g7.4xlarge, which has the same GPU.
 
-**Known limit.** Glimmer reads long contexts slowly: 962,565 tokens took 367 s on the Team GPU. While a teammate loaded 471,754 tokens, four others fell from 113 to 5 tokens/s for 105 s (the team-everyday file).
+**Known limit.** Glimmer reads long contexts slowly: 962,565 tokens took 367 s on the Team GPU. While a teammate loaded 471,754 tokens, four others fell from 113 to 5 tokens/s for 105 s (the everyday file). The Team settings changed the same day (D39).
 
 **Turned down.** Making it the Team default (it holds fewer people); waiting for a faster setup before offering it.
 
@@ -455,7 +456,17 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Known limits.** It reads long prompts slowly: the first token came after 104 s at 98,398 tokens and after 1,057 s at 475,306. Later requests of the same conversation reuse the cache. Only the g6.2xlarge was tested: the other two have the same GPU and more RAM.
 
-**Turned down.** The g5 (A10G): Strata has an open bug that makes Glimmer very slow on that GPU generation. Making it the Budget default: Qwen4 is faster there and has a 1M context.
+**Turned down.** The g5 (A10G): Strata has an open bug that makes Glimmer very slow on that GPU generation. Making it the Budget default: Qwen4 is faster there and has a 1M context. Other settings (`bench/results/budget-glimmer-g6-2xlarge-512k-settings-2026-12-25.json`): with 15 guesses ahead instead of 7 it writes code at 68.6 tokens/s instead of 61.9, but prose at 26.2 instead of 32.8; 4 guesses are slower at both; the IQ3_XXS build and bigger reading steps change little.
+
+## D39: Muse Glimmer 1.5 guesses less when a team is busy
+
+**Decision.** On the Team tier, vLLM's drafter guesses 15 tokens ahead for up to 7 requests at once, 7 for 8 to 31 and 3 from 32, and long prompts are read 2,048 tokens at a step (2026-12-25).
+
+**Why.** Every guess costs GPU time, and with several people most of the wrong ones are paid by the others. With conversations of 100,000 tokens, 8 people get 123.5 tokens/s each instead of 94.4, and 24 get 59.9 instead of 41.7 (`bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json`, and `glimmer-team-first-settings-everyday-2026-12-25.json` before). It holds the same 8 context units: 4 people at 1M or 8 at 512K (`bench/results/team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`). The run's time ran out while the ninth was measured. The schedule is the one vLLM's guide gives for this drafter.
+
+**Known limit.** The smaller steps were meant to keep the others answering while a teammate loads a huge conversation, and barely do: four people fell from 103.6 to 8.0 tokens/s while 489,575 tokens loaded. The two changes were tested together, not apart.
+
+**Turned down.** A 4-bit KV cache (`nvfp4_swa_fp8`): with 16 people the model stopped writing any text until it was restarted, while its health check still passed.
 
 ---
 
