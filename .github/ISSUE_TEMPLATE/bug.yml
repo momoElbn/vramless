@@ -1,0 +1,45 @@
+name: Something doesn't work
+description: A command fails, or does something you didn't expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove keys and AWS account numbers from what you paste. For a security problem, use a private report instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: The commands you ran
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: The output
+      description: "`vramless status --verbose` and `vramless logs` often say why."
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `vramless version`
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Tier, model and region
+      placeholder: Budget, qwen4-35b-budget-1m, us-east-1

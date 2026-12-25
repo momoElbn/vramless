@@ -1,5 +1,5 @@
 // Command team measures how many coding sessions the team tier's GPU holds at
-// once, and how fast it answers them (PLAN.md, Phase 13B, team-capacity).
+// once, and how fast it answers them (PLAN.md, Phase 13, team-capacity).
 //
 // A session is a conversation that fills its context (512K or 1M tokens) with
 // Go source no other session has. The sessions are added one at a time. After

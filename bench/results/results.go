@@ -51,12 +51,12 @@ func NewestCoding() (*Coding, error) {
 }
 
 // TeamCapacityPrefix starts the name of the bench team-capacity result files,
-// written by the Phase 13B team-capacity scenario:
+// written by the Phase 13 team-capacity scenario:
 // team-capacity-<model id>-<YYYY-MM-DD>.json. The first one, of
 // qwen4-35b-team-1m, has no model in its name.
 const TeamCapacityPrefix = "team-capacity-"
 
-// TeamCapacity is one committed team-capacity result (Phase 13B): how many
+// TeamCapacity is one committed team-capacity result (Phase 13): how many
 // context units the shared GPU holds at once with one model. A 512K session
 // takes one unit and a 1M session two (VRAMLESS.md, the team tier), so a budget
 // of N units holds N 512K sessions, N/2 1M sessions, or a mix that adds up to

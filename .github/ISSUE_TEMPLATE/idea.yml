@@ -1,0 +1,15 @@
+name: An idea
+description: A feature, a model or a GPU you'd like to have
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: For a model, add its Hugging Face link and the GPU you have in mind.
