@@ -57,7 +57,7 @@ const (
 	ColdError    ColdPolicy = "error"    // answer 503 with Retry-After
 )
 
-// Provider is where the catalog's frontier models are reached (VRAMLESS.md,
+// Provider is where the catalog's frontier models are reached (docs/decisions.md,
 // D20).
 type Provider string
 

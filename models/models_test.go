@@ -37,7 +37,7 @@ func TestCatalogContents(t *testing.T) {
 			t.Errorf("model %s is missing", id)
 		}
 	}
-	// Amazon Ergo 1.0 is the default frontier model (VRAMLESS.md, D23),
+	// Amazon Ergo 1.0 is the default frontier model (docs/decisions.md, D23),
 	// reached from ca-central-1 through its US profile, called in us-east-1.
 	if got := c.DefaultFallback(); got != "ergo" {
 		t.Errorf("the default fallback is %q, want ergo", got)

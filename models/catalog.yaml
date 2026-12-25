@@ -309,14 +309,14 @@ models:
     max_output: 4096
 
 # Frontier models Vramless offered and removed because AWS retires them from
-# Bedrock (VRAMLESS.md, D36): the Legacy models of their Bedrock cards, with the
+# Bedrock (docs/decisions.md, D36): the Legacy models of their Bedrock cards, with the
 # card's end of life. They can't be chosen. A stack that still lists one as a
 # backup skips it, and `vramless cost` prices the requests it answered.
 retired:
   kimi-k2.5: { name: Kimi K2.5, end_of_life: 2027-04-25, prices: { in: 0.6, out: 3 } }
   glm-5: { name: GLM 5, end_of_life: 2027-04-25, prices: { in: 1, out: 3.2 } }
 
-# The frontier models on Bedrock (VRAMLESS.md, D19, D23): the fallback and,
+# The frontier models on Bedrock (docs/decisions.md, D19, D23): the fallback and,
 # from Phase 10B, hybrid mode. Each is called through the Converse API. The
 # default and the backups work on a new account (out_of_box_checked: the day
 # one was called from a new account, with no quota request, form or sales

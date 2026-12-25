@@ -324,7 +324,7 @@ func (m Model) FallbackName() string {
 	return m.Fallback
 }
 
-// Fallback is a frontier model (VRAMLESS.md, D20): it answers while the GPU
+// Fallback is a frontier model (docs/decisions.md, D20): it answers while the GPU
 // is cold, draining or full, and in hybrid mode. It is reached through
 // OpenRouter (its OpenRouter ID) or Bedrock (its Bedrock fields), whichever
 // the stack's provider is.

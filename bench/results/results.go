@@ -20,7 +20,7 @@ var files embed.FS
 const CodingPrefix = "coding-"
 
 // Coding is one independent coding benchmark's score, 0–100, for each model of
-// the catalog (VRAMLESS.md, D34).
+// the catalog (docs/decisions.md, D34).
 type Coding struct {
 	// Source and Benchmark name who ran which benchmark; License and Citation
 	// are the terms the scores are under and how they are credited.

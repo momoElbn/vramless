@@ -1,5 +1,5 @@
 # A small VPC with public subnets only: no NAT gateway, no load balancer and no
-# Elastic IP, so nothing bills while the instance is off (VRAMLESS.md, D4).
+# Elastic IP, so nothing bills while the instance is off (docs/decisions.md, D4).
 
 data "aws_availability_zones" "available" {
   #checkov:skip=CKV_AWS_394:The stack takes whichever zones the account has.
