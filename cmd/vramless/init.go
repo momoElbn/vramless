@@ -100,18 +100,26 @@ before it does (--yes answers). Checking OpenRouter or your own API is free.`,
 }
 
 // chooseRegion sets the stack's Region: --region, or the first question of a
-// stack that isn't set up yet. A stack that exists in AWS stays where it is.
+// stack that isn't set up in AWS, whether this computer's config knows it (it
+// never was, or `down --remove` deleted it) or not. One that is stays there.
 func chooseRegion(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, cat *catalog.Catalog, path, name string, stack *config.Stack, o initOptions) error {
 	if o.region == "" {
-		if !ask.interactive || o.gpu == string(config.GPUOff) || config.Configured(path, name) || env.getenv(config.EnvRegion) != "" {
+		if !ask.interactive || o.gpu == string(config.GPUOff) || env.getenv(config.EnvRegion) != "" {
 			return nil
 		}
 		clients, err := env.awsClients(ctx, stack.Region)
 		if err != nil {
 			return err
 		}
-		if account, _ := awsx.Credentials(ctx, clients, false); account == "" {
+		account, _ := awsx.Credentials(ctx, clients, false)
+		if account == "" {
 			return nil // the checks say so next
+		}
+		if config.Configured(path, name) {
+			// When AWS can't say, the stack may be there: it isn't moved.
+			if there, err := inAWS(ctx, env, clients, account, stack.Region, name); there || err != nil {
+				return nil //nolint:nilerr // the region is the config's, as without the question
+			}
 		}
 		region, err := askRegion(ctx, u, ask, env, cat, stack.Region)
 		if err != nil {
@@ -137,6 +145,32 @@ func chooseRegion(ctx context.Context, u *ui.UI, ask *asker, env cloudEnv, cat *
 	}
 	stack.Region = o.region
 	return nil
+}
+
+// inAWS reports whether anything of the stack is in its Region: the setup, as
+// this computer or the account's state bucket records it, or a key in SSM,
+// which is all a stack with no GPU has.
+func inAWS(ctx context.Context, env cloudEnv, clients *awsx.Clients, account, region, name string) (bool, error) {
+	home, err := env.home()
+	if err != nil {
+		return false, fmt.Errorf("find home directory: %w", err)
+	}
+	if _, known, err := tf.Deployed(tf.StackDir(home, name)); known || err != nil {
+		return known, err
+	}
+	if rec, err := recordedVars(ctx, clients, account, region, name); rec != nil || err != nil {
+		return rec != nil, err
+	}
+	for _, param := range []string{awsx.APIKeyParam(name), awsx.OpenRouterKeyParam(name)} {
+		_, err := awsx.ReadSecret(ctx, clients.SSM, param)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, awsx.ErrNotFound) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // quotaCheck is the name of the Spot quota check, which a GPU model needs and a
