@@ -15,14 +15,14 @@ As of 2026-12-24, the latest release is **v0.5.4**. Live checks are the 🟠 box
 |---|---|---|---|
 | 0–8 | Skeleton, catalog, gateway, router, meter, opencode, Terraform, agent, `up` / `down` / `status` | Yes | None |
 | 8B | Guided setup | Yes | Someone who isn't the author follows it from install to a reply |
-| 9 | Qwen4 on a GPU | Yes | Five cold starts (two were run); the other three passed (docs/live-checks.md) and wait for the person to tick them |
+| 9 | Qwen4 on a GPU | Yes | Five cold starts (two were run) |
 | 9B | Budget tier | Yes | opencode's three tasks, three cold starts, and whether it becomes solo's default |
 | 10 | Frontier fallback | Yes | A Spot interruption with no refused request |
 | 10A | OpenRouter and your own API | Yes | Everything on OpenRouter; backups with opencode itself |
 | 10B | Hybrid mode | Yes | The OpenRouter half |
 | 10C | UI polish | Yes | Linux notifications, a real handover, a crashing engine |
 | 10D | Frontier only | Yes | None |
-| 11 | Cost, release, website | Yes | Costs against the AWS bill, an install on a second machine, Lighthouse on the live site |
+| 11 | Cost, release, website | Yes | Costs against the AWS bill, an install on a second machine |
 | 11B | US regions and `vramless scores` | Yes | All: no GPU has been started in a US region yet |
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
@@ -830,10 +830,10 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Catalog entry `qwen4-35b` has its revision and image digest pinned.
 
 **🟠 Live checks**
-- [ ] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
+- [x] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
 - [ ] `bench/results/coldstart-<date>.json` has at least 5 cold starts with the full breakdown.
-- [ ] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
-- [ ] No Hugging Face traffic on boots after the first (agent log).
+- [x] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
+- [x] No Hugging Face traffic on boots after the first (agent log).
 
 **Cost cap:** $25.
 
@@ -1158,7 +1158,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
 - [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
 - [x] After the person bought the domain and applied `deploy/terraform/site/` (2026-12-17, by Claude at the person's request), `https://vramless.com` serves the site over TLS with the security headers, `www.vramless.com` answers 301 to it, every page loads, a missing page answers 404, and the site workflow's smoke test passed on `main`.
-- [ ] Lighthouse scores of at least 95 on the four categories, desktop and mobile, on every page of the live site, committed to `bench/results/site-lighthouse-<date>.json`. The first run (`bench/results/site-lighthouse-2026-12-17.json`) found two accessibility issues, a contrast problem on the current page's top-bar link and a heading level skipped on two pages, both fixed in the pull request that commits it; the run is repeated on the live site once that deploys, and this box is ticked then.
+- [x] Lighthouse scores of at least 95 on the four categories, desktop and mobile, on every page of the live site, committed to `bench/results/site-lighthouse-<date>.json`. The first run (`bench/results/site-lighthouse-2026-12-17.json`) found two accessibility issues, a contrast problem on the current page's top-bar link and a heading level skipped on two pages, both fixed in the pull request that commits it; the second run (`bench/results/site-lighthouse-2026-12-24.json`) scores 100 in each category on all seven pages.
 - [x] The release: `momoElbn/homebrew-tap` and the `HOMEBREW_TAP_TOKEN` secret exist, and the tag `v0.1.0` (2026-12-18, Claude at the person's request) ran `release.yml` to the end: the four archives, their SBOMs and checksums are on the GitHub release, `scripts/check-release.sh` passed, and the tap has `Casks/vramless.rb` at 0.1.0. Not yet shown: that `brew install` works (the box above).
 
 **Cost cap:** $10 of AWS spend for the cost reconciliation. The site is separate and ongoing: a Route 53 zone, and S3 and CloudFront at a low traffic cost, plus the domain's yearly price.
