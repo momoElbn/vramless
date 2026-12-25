@@ -27,14 +27,14 @@ Stack dev · ca-central-1 · routing auto
   │                                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  ╭─ Team ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │                                                                                                                             │
-  │  MODEL                     TOK/S       GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW            │
-  │  qwen4-35b-team-1m         184, 97 x8  g7e.2xlarge, g7e.4xlarge  1,048,576     ██░░░░░░░░ 20.0%         -                   │
-  │  mistral-5-nano-team-1m    -           g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet  │
-  │  muse-glimmer-1.5-team-1m  201, 94 x8  g7e.2xlarge, g7e.4xlarge  1,048,576     ███▍░░░░░░ 33.3%         -                   │
-  │                                                                                                                             │
-  ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ╭─ Team ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │                                                                                                                              │
+  │  MODEL                     TOK/S        GPU                       CONTEXT       Terminal-Bench 4.1 (AA)  SPOT NOW            │
+  │  qwen4-35b-team-1m         184, 97 x8   g7e.2xlarge, g7e.4xlarge  1,048,576     ██░░░░░░░░ 20.0%         -                   │
+  │  mistral-5-nano-team-1m    -            g7e.2xlarge, g7e.4xlarge  not measured  not tested               not deployable yet  │
+  │  muse-glimmer-1.5-team-1m  215, 124 x8  g7e.2xlarge, g7e.4xlarge  1,048,576     ███▍░░░░░░ 33.3%         -                   │
+  │                                                                                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 TOK/S is the measured speed of one person's answer to a short prompt; "code" when it writes code, "x8" each for 8 people at once.
 Terminal-Bench scores are of the models as released; Vramless runs compressed builds of them.
