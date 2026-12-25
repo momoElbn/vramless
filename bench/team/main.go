@@ -253,7 +253,7 @@ func (s *session) ask(ctx context.Context, st *live.Stack, news string) (live.Tu
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	q := s.question(news)
-	t, err := st.Stream(ctx, q, answerTokens)
+	t, err := st.StreamFull(ctx, q, answerTokens)
 	if err == nil {
 		s.answered(q, t.Text)
 	}
@@ -416,7 +416,7 @@ func run() error {
 		Date: time.Now().UTC().Format(time.DateOnly), Model: st.Model.ID, Region: st.Region,
 		Market: *market, PriceUSDPerHour: *price, Revision: st.Model.Revision, Image: st.Model.Image, Args: st.Model.Args,
 		VramlessVersion: version.Get().Version,
-		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens at the end of the conversation and up to 512 out, streamed, twice; times include the upload from the client",
+		Workload:        "each session's context is filled with Go source of its own; then all sessions ask at the same moment, with about 2,000 new tokens at the end of the conversation and 512 out (ignore_eos), streamed, twice; times include the upload from the client",
 		Thresholds:      Thresholds{maxTTFTP95S, minDecode, minCacheHit},
 	}
 	for _, in := range ready.Instances {
@@ -446,7 +446,7 @@ func run() error {
 		setup.ShortPrompt = append(setup.ShortPrompt, t)
 	}
 	if *what == "everyday" {
-		setup.Workload = fmt.Sprintf("conversations of Go source, %d tokens each at first; all ask at the same moment, with about 2,000 new tokens at the end of the conversation and up to %d out, streamed, twice; then %d of them keep asking while another session's context is read for the first time; times include the upload from the client", everydayTokens, answerTokens, neighbours)
+		setup.Workload = fmt.Sprintf("conversations of Go source, %d tokens each at first; all ask at the same moment, with about 2,000 new tokens at the end of the conversation and %d out (ignore_eos), streamed, twice; then %d of them keep asking while another session's context is read for the first time; times include the upload from the client", everydayTokens, answerTokens, neighbours)
 		e := EverydayResult{Setup: setup}
 		save := func() error { return write(e) }
 		return errors.Join(runEveryday(ctx, st, c, &e, save), save())

@@ -126,8 +126,9 @@ func TestTiers(t *testing.T) {
 
 // TestPhase12BModels pins the models of Phase 12B: their weights and hardware
 // are chosen, but none can be deployed, or claims a context, before its live
-// check. Muse Glimmer 1.5 on Premium passed (2026-12-24). Each comes after its tier's Qwen4 model, which stays the
-// tier's default.
+// check. Muse Glimmer 1.5 passed on Premium (2026-12-24, and 2026-12-25 at
+// 512K) and on Team (2026-12-25). Each comes after its tier's Qwen4 model,
+// which stays the tier's default.
 func TestPhase12BModels(t *testing.T) {
 	c, err := Load()
 	if err != nil {
@@ -139,10 +140,11 @@ func TestPhase12BModels(t *testing.T) {
 		context string
 		checked bool
 	}{
-		"muse-glimmer-1.5-budget-512k": {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288", false},
-		"muse-glimmer-1.5-premium-1m":  {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
-		"muse-glimmer-1.5-team-1m":     {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
-		"mistral-5-nano-team-1m":       {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
+		"muse-glimmer-1.5-budget-512k":  {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "524288", false},
+		"muse-glimmer-1.5-premium-1m":   {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
+		"muse-glimmer-1.5-premium-512k": {catalog.TierPremium, []string{"g7.2xlarge"}, "524288", true},
+		"muse-glimmer-1.5-team-1m":      {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", true},
+		"mistral-5-nano-team-1m":        {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
 	}
 	first := map[catalog.Tier]string{}
 	for _, m := range c.Models {

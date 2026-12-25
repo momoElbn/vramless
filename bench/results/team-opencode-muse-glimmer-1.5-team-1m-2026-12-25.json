@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-25",
+  "stack": "team-ohio",
+  "region": "us-east-2",
+  "az": "us-east-2c",
+  "model": "muse-glimmer-1.5-team-1m",
+  "hf_repo": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f",
+  "instance_type": "g7e.2xlarge",
+  "vramless_version": "v0.5.5-0.20261225030534-7f3ba60cb69c+dirty",
+  "args": [
+    "--generation-config",
+    "auto",
+    "--max-model-len",
+    "1048576",
+    "--max-num-seqs",
+    "64",
+    "--kv-cache-dtype",
+    "fp8",
+    "--enable-auto-tool-choice",
+    "--tool-call-parser",
+    "muse_glimmer",
+    "--reasoning-parser",
+    "muse_glimmer",
+    "--speculative-config",
+    "{\"method\":\"dflash\",\"model\":\"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant\",\"revision\":\"29586efd3008f8df8f0c6fd573ec283e3cd85e43\",\"num_speculative_tokens\":15}",
+    "--language-model-only",
+    "--load-format",
+    "runai_streamer"
+  ],
+  "opencode": {
+    "repo": "a made-up Go module of three files",
+    "tasks": [
+      {
+        "task": "add a field across three files, sort the items",
+        "wall_s": 8,
+        "tool_calls": 13,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "write tests for two packages",
+        "wall_s": 30,
+        "tool_calls": 14,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "remove duplicated code without changing the output",
+        "wall_s": 9,
+        "tool_calls": 12,
+        "failed_tool_calls": 0,
+        "passed": true
+      }
+    ],
+    "passed_means": "go vet, go test and go run succeeded afterwards, and the change was the one asked for"
+  }
+}

@@ -20,8 +20,8 @@ type Turn struct {
 	PromptTokens int     `json:"prompt_tokens"`
 	OutputTokens int     `json:"output_tokens"`
 	TTFTS        float64 `json:"ttft_s"`
-	// DecodeTokensPerS is the output after the first token over the time from
-	// the first token to the last.
+	// DecodeTokensPerS is the output after the first piece of text over the
+	// time from that piece to the end of the answer.
 	DecodeTokensPerS float64 `json:"decode_tokens_per_s"`
 	WallS            float64 `json:"wall_s"`
 	// Text is the answer without its reasoning, for the conversation's next
@@ -37,15 +37,30 @@ type Message struct {
 
 // Stream sends one streamed chat request to the agent and times it.
 func (s *Stack) Stream(ctx context.Context, messages []Message, maxTokens int) (Turn, error) {
+	return s.stream(ctx, messages, maxTokens, false)
+}
+
+// StreamFull is Stream with an answer of exactly tokens: vLLM goes on past the
+// answer's end (ignore_eos). An answer of a few tokens can arrive in one
+// piece, and then it has no speed to measure.
+func (s *Stack) StreamFull(ctx context.Context, messages []Message, tokens int) (Turn, error) {
+	return s.stream(ctx, messages, tokens, true)
+}
+
+func (s *Stack) stream(ctx context.Context, messages []Message, maxTokens int, full bool) (Turn, error) {
 	client, base, err := s.Agent()
 	if err != nil {
 		return Turn{}, err
 	}
 	defer client.CloseIdleConnections()
-	body, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"model": s.Model.ID, "messages": messages, "max_tokens": maxTokens,
-		"stream": true, "stream_options": map[string]any{"include_usage": true},
-	})
+		"stream": true, "stream_options": map[string]any{"include_usage": true, "continuous_usage_stats": true},
+	}
+	if full {
+		fields["ignore_eos"] = true
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return Turn{}, err
 	}
@@ -68,24 +83,28 @@ func (s *Stack) Stream(ctx context.Context, messages []Message, maxTokens int) (
 	return ReadTurn(resp.Body, start, time.Now)
 }
 
-// ReadTurn reads an SSE answer sent at start and times it with now.
+// ReadTurn reads an SSE answer sent at start and times it with now. The
+// tokens are the engine's own count, which vLLM sends with every piece
+// (continuous_usage_stats): one piece can hold many tokens, and the parsers
+// for reasoning and tool calls can hold text back, so the pieces that arrive
+// say little about the speed.
 func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) {
 	var t Turn
 	var first, last time.Time
+	atFirst := 0 // tokens in the first piece, and before it
 	var text strings.Builder
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		if HasToken(line) {
-			last = now()
-			if first.IsZero() {
-				first = last
-			}
-		}
 		data, ok := strings.CutPrefix(line, "data: ")
 		if !ok || data == "[DONE]" {
 			continue
+		}
+		last = now()
+		opens := first.IsZero() && HasToken(line)
+		if opens {
+			first = last
 		}
 		var chunk struct {
 			Usage *struct {
@@ -111,6 +130,9 @@ func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) 
 		if chunk.Usage != nil {
 			t.PromptTokens, t.OutputTokens = chunk.Usage.Prompt, chunk.Usage.Completion
 		}
+		if opens {
+			atFirst = max(1, t.OutputTokens)
+		}
 	}
 	if err := sc.Err(); err != nil {
 		return t, fmt.Errorf("request: %w", err)
@@ -125,7 +147,7 @@ func ReadTurn(r io.Reader, start time.Time, now func() time.Time) (Turn, error) 
 	t.TTFTS = first.Sub(start).Seconds()
 	t.WallS = last.Sub(start).Seconds()
 	if d := last.Sub(first).Seconds(); d > 0 {
-		t.DecodeTokensPerS = float64(t.OutputTokens-1) / d
+		t.DecodeTokensPerS = float64(t.OutputTokens-atFirst) / d
 	}
 	return t, nil
 }

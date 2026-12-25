@@ -87,11 +87,13 @@ Linux without Homebrew, a release archive, upgrading or removing: see [Install](
 | **Budget** | NVIDIA L4, 24 GB | Qwen4 35B-A3B, 4-bit | 1M | [102.6 tokens/s](bench/results/budget-strata-iq4-gemini-2026-12-17.json) |
 | **Premium** | RTX PRO 4500, 32 GB | Qwen4 35B-A3B, 4-bit | 1M | [242.9 tokens/s](bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json) |
 | | | Muse Glimmer 1.5 30B, 4-bit | 1M | [229–261 tokens/s](bench/results/premium-glimmer-g7-4xlarge-2026-12-24.json) writing code |
-| **Team** | RTX PRO 6000, 96 GB | Qwen4 35B-A3B, FP8 | 1M or 512K each | [232–249 tokens/s](bench/results/phase9-live-2026-12-15.json) for one person, in opencode |
+| | | Muse Glimmer 1.5 30B, 4-bit | 512K | [221–252 tokens/s](bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json) writing code |
+| **Team** | RTX PRO 6000, 96 GB | Qwen4 35B-A3B, FP8 | 1M or 512K each | [232–249 tokens/s](bench/results/phase9-live-2026-12-15.json) for one person, in opencode; [97 tokens/s](bench/results/team-everyday-2026-12-24.json) each for 8 people at once |
+| | | Muse Glimmer 1.5 30B, 4-bit | 1M or 512K each | [94 tokens/s](bench/results/team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json) each for 8 people at once |
 
 `vramless init` asks which one you want, or name it: `vramless up --tier premium`.
 
-Each speed is from its own test, so compare them loosely: the linked files say how each was measured. More models are on the way: see [all models](https://vramless.com/models/).
+Each speed is from its own test, so compare them loosely. The Budget and Premium ones are for a short prompt, and the Team ones for 8 people are for 100,000 tokens each: answers get slower as the context fills. The linked files say how each was measured. More models are on the way: see [all models](https://vramless.com/models/).
 
 ## Ways to run it
 
@@ -195,7 +197,7 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [x] Windows
 - [x] One stack on several computers
 - [x] Team mode
-- [x] US regions (released; not yet tested with a live GPU there)
+- [x] US regions (released; tested with a live Team GPU in Ohio)
 - [ ] More models on the Budget and Team tiers
 - [ ] Faster cold starts
 - [ ] Scale mode, for v1.0

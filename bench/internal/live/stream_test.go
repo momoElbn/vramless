@@ -21,9 +21,23 @@ data: [DONE]
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Turn{PromptTokens: 10, OutputTokens: 21, TTFTS: 1, DecodeTokensPerS: 10, WallS: 3, Text: "ac"}
+	want := Turn{PromptTokens: 10, OutputTokens: 21, TTFTS: 2, DecodeTokensPerS: 20.0 / 3, WallS: 5, Text: "ac"}
 	if got != want {
 		t.Errorf("%+v, want %+v", got, want)
+	}
+	// With the engine's count in every piece: the first holds 6 tokens, and
+	// the parser shows nothing of the last 90.
+	clock = start
+	sse = `data: {"choices":[{"delta":{"role":"assistant"}}],"usage":{"prompt_tokens":10,"completion_tokens":0}}
+data: {"choices":[{"delta":{"content":"a"}}],"usage":{"prompt_tokens":10,"completion_tokens":6}}
+data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":96}}
+data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":96}}
+data: [DONE]
+`
+	got, err = ReadTurn(strings.NewReader(sse), start, now)
+	want = Turn{PromptTokens: 10, OutputTokens: 96, TTFTS: 2, DecodeTokensPerS: 45, WallS: 4, Text: "a"}
+	if err != nil || got != want {
+		t.Errorf("%+v, %v, want %+v", got, err, want)
 	}
 	for name, bad := range map[string]string{
 		"empty":    "data: [DONE]\n",
