@@ -37,6 +37,7 @@ type rig struct {
 	spans   *tracetest.InMemoryExporter
 	logs    *bytes.Buffer
 	state   *wake.Fake
+	router  *router.Router
 }
 
 // newRig serves the API in front of gpu, with the GPU ready; rc and edit
@@ -57,14 +58,14 @@ func newRig(t *testing.T, gpu backend.Backend, rc func(*router.Config), edit ...
 	if rc != nil {
 		rc(&rcfg)
 	}
-	gw, _ := newRoutedGateway(t, rcfg, append([]func(*Config){func(c *Config) {
+	gw, rt := newRoutedGateway(t, rcfg, append([]func(*Config){func(c *Config) {
 		c.Stack = "dev"
 		c.Meter = store
 		c.Metrics = r.metrics
 		c.Tracer = tp.Tracer("test")
 		c.Logger = telemetry.NewLogger(r.logs, slog.LevelInfo)
 	}}, edit...)...)
-	r.url = gw.URL
+	r.url, r.router = gw.URL, rt
 	return r
 }
 
@@ -311,6 +312,7 @@ func TestMeterColdPaths(t *testing.T) {
 		g.state.Set(wake.Cold)
 		done := make(chan reply, 1)
 		go func() { done <- post(t, g.url+"/v1/chat/completions", plainReq) }()
+		eventually(t, "the request is queued", func() bool { return g.router.Queued() == 1 })
 		time.Sleep(60 * time.Millisecond)
 		g.state.Set(wake.Ready)
 		r := <-done
@@ -434,6 +436,7 @@ func TestMetricsColdWaitHistogram(t *testing.T) {
 	g.state.Set(wake.Cold)
 	done := make(chan reply, 1)
 	go func() { done <- post(t, g.url+"/v1/chat/completions", plainReq) }()
+	eventually(t, "the request is queued", func() bool { return g.router.Queued() == 1 })
 	time.Sleep(30 * time.Millisecond)
 	g.state.Set(wake.Ready)
 	<-done
