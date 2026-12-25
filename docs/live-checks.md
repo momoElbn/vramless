@@ -21,7 +21,7 @@ Never mark a live check done without running it. Spend for each run goes in [spe
 ## Phase 0: `scripts/preflight.sh ca-central-1` (2026-12-13)
 
 - Result: **blocked**. g7e.2xlarge is offered, but only in ca-central-1a. The G and VT Spot quota is 0 (an 8-vCPU request is open). The configured fallback, Claude Opus 5.5 over the US geo profile, was refused: "not available for this account".
-- What changed because of it: section 5 found Canada-only profiles (`ca.*`) for Claude Sonnet 5.5, Claude Haiku 5.5 and Nova Lite. The fallback is now Sonnet 5.5 through `ca.anthropic.claude-sonnet-5-5` (VRAMLESS.md, D8). Its cross-region TPM quota is 0, so a quota request is needed; then re-run this check.
+- What changed because of it: section 5 found Canada-only profiles (`ca.*`) for Claude Sonnet 5.5, Claude Haiku 5.5 and Nova Lite. The fallback is now Sonnet 5.5 through `ca.anthropic.claude-sonnet-5-5` (docs/decisions.md, D8). Its cross-region TPM quota is 0, so a quota request is needed; then re-run this check.
 - Run by: momoElbn
 - Files: none
 

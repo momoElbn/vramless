@@ -11,6 +11,8 @@ A GPU stack runs in one AWS region, in your account. Vramless offers four:
 | `us-east-2` | US (Ohio) |
 | `us-west-2` | US (Oregon) |
 
+Canada is where Vramless has been tested on real GPUs. The US regions use the same setup and pass the same automated tests, but no GPU has been started there yet.
+
 ## Compare them
 
 ```sh

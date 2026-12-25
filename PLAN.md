@@ -1,19 +1,49 @@
 # Vramless — build plan
 
-This is the build plan for coding agents. **One phase = one pull request.** Work through the phases in order. Start a phase only when the previous one is merged. Always include CI tests for each pull request.
+This is the build plan. **One phase = one pull request**, always with CI tests. Work through the phases in order, unless the person picks another, and start one only when the one before it is merged. The plan has three parts: the rules, the contracts every phase builds against, and the phases themselves with what was built and what is still to check.
 
-- What the product is and why it's designed this way: [VRAMLESS.md](VRAMLESS.md)
-- Diagrams: `docs/architecture/1-networking.png`, `2-components.png` and `3-flow.png`. The `*-detailed` versions show subnets, ports and every step of the request logic.
+- What the product is and why it's designed this way: [VRAMLESS.md](VRAMLESS.md), and each decision (D1, D2, …) in [docs/decisions.md](docs/decisions.md)
+- Diagrams of the components, the network and each step of a request: [docs/architecture](docs/architecture/README.md)
+
+## Where things stand
+
+As of 2026-12-24, the latest release is **v0.5.4**. Live checks are the 🟠 boxes: tests on a real AWS account.
+
+| Phase | What | Built | Live checks still open |
+|---|---|---|---|
+| 0–8 | Skeleton, catalog, gateway, router, meter, opencode, Terraform, agent, `up` / `down` / `status` | Yes | None |
+| 8B | Guided setup | Yes | Someone who isn't the author follows it from install to a reply |
+| 9 | Qwen4 on a GPU | Yes | Five cold starts (two were run) |
+| 9B | Budget tier | Yes | opencode's three tasks, three cold starts, and whether it becomes solo's default |
+| 10 | Frontier fallback | Yes | A Spot interruption with no refused request |
+| 10A | OpenRouter and your own API | Yes | Everything on OpenRouter; backups with opencode itself |
+| 10B | Hybrid mode | Yes | The OpenRouter half |
+| 10C | UI polish | Yes | Linux notifications, a real handover, a crashing engine |
+| 10D | Frontier only | Yes | None |
+| 11 | Cost, release, website | Yes | Costs against the AWS bill, an install on a second machine |
+| 11B | US regions and `vramless scores` | Yes | All: no GPU has been started in a US region yet |
+| 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
+| 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
+| 11E | Windows notifications | No | |
+| 12 | Team mode | Yes | None |
+| 12A | Tier picker | Yes | None |
+| 12B | More models | In part | Muse Glimmer 1.5 on Budget and Team, Mistral 5 Nano on Team: all wait for GPU capacity or quota |
+| 13 | Benchmarks | No | |
+| 13A | Scale mode | No | |
+| 13B | Team and scale benchmarks | Team only | The scale scenarios |
+| 14–17 | Faster cold starts, observability, evals, launch | No | |
+
+**Next:** the open checks of Phase 12B, in the first region with a GPU for them. In a US region, that run also counts for Phase 11B.
 
 ---
 
 ## How to work on a phase (rules for agents)
 
 1. **Branch** `phase-NN-<slug>` from `main`.
-2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently. After editing PLAN.md or VRAMLESS.md, run `make docs` to refresh their copies in `docs/architecture/` (`make lint` checks them).
+2. **Build only what the phase lists.** If something is missing from a contract below, add it to this file in the same PR instead of inventing it silently. A new design choice gets the next number in `docs/decisions.md`. After editing PLAN.md or VRAMLESS.md, run `make docs` to refresh their copies in `docs/architecture/` (`make lint` checks them).
 3. **Merge gate:** every item under *Done when* is checked, `make lint test` passes, and CI is green. A phase is mergeable without AWS unless it says otherwise.
 4. **Live checks** (marked 🟠) need a real AWS account. They can run right after the merge, or later if the GPU quota isn't granted yet. Record each result in `docs/live-checks.md`: phase, date, result, link to any result file. Never mark a live check done without running it.
-5. **Cloud hygiene:** every live check ends with `vramless down --remove` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record the spend in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
+5. **Cloud hygiene:** every live check ends with `vramless down --remove` (or `terraform destroy`) and `make cloud-leaks` showing nothing. Record what a costly run spent in `docs/spend.md`. If a phase reaches its money cap, stop and ask.
 6. **Numbers:** never write a performance or cost number in docs, README or code comments unless it comes from a committed file in `bench/results/` or `evals/results/`.
 7. **PR description:** what changed, how it was tested, the *Done when* checklist ticked, and live-check status.
 
@@ -31,15 +61,19 @@ vramless/
 │   ├── backend/    # vllm (HTTP + pinned TLS), bedrock, openai (OpenRouter and the person's own endpoint, from Phase 10A), mock
 │   ├── openrouter/ # connecting an OpenRouter account (OAuth with PKCE), key info (from Phase 10A)
 │   ├── wake/       # state machine; asg implementation (solo and team)
-│   ├── auth/       # solo key; team keys, rate limits, quotas
-│   ├── meter/      # usage rows, sessions, cost; sqlite + dynamodb stores
+│   ├── team/       # a team's members, reserved contexts and usage; DynamoDB and in-memory stores
+│   ├── stackstate/ # a stack's Terraform state and variables in the account's state bucket (Phase 11D)
+│   ├── auth/       # the check of the stack's API key
+│   ├── meter/      # usage rows, sessions, cost; the SQLite store
 │   ├── pricing/    # Spot prices now and the AWS Price List (gp3, public IPv4); Bedrock prices from the catalog; OpenRouter's read from its API
 │   ├── catalog/    # models/catalog.yaml parsing + validation
 │   ├── config/     # ~/.vramless/config.yaml
 │   ├── opencode/   # read / merge / back up / write opencode config
 │   ├── tf/         # embedded Terraform, pinned binary install, state dir
 │   ├── awsx/       # AWS SDK v2 helpers: preflight, SG /32 updater, SSM, ASG, models bucket; awsfake for tests
-│   ├── service/    # the gateway as a user service: launchd (macOS), systemd user unit (Linux)
+│   ├── service/    # the gateway as a user service: launchd (macOS), systemd user unit (Linux), Scheduled Task (Windows)
+│   ├── notify/     # desktop notifications (macOS, Linux)
+│   ├── private/    # files only their owner can read, Windows included
 │   ├── agent/      # TLS proxy, idle timer, IMDS Spot watcher, HF→S3 mirror, /healthz
 │   ├── telemetry/  # slog, Prometheus, OpenTelemetry
 │   ├── ui/         # prompts, step output, headline
@@ -47,14 +81,15 @@ vramless/
 ├── deploy/
 │   ├── terraform/solo/          # embedded in the CLI (go:embed)
 │   ├── terraform/site/          # vramless.com: S3, CloudFront, ACM, Route 53, the deploy role (Phase 11; applied by the person, never by the CLI)
+│   ├── terraform/site-bootstrap/ # the site's own state bucket
 │   ├── dev/                     # docker-compose for a local CPU backend
-│   └── observability/           # compose + dashboards
+│   └── observability/           # compose + dashboards (Phase 15, not built)
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
-├── bench/   (overhead, coldstart, context; internal/live for the ones that use a deployed stack; results/*.json)
+├── bench/   (overhead, coldstart, context, sweep, team, agentic; internal/live for the ones that use a deployed stack; results/*.json)
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
-├── evals/   (suites, runner, results/*.json)
-├── scripts/ (preflight.sh, cloud-leaks.sh, later check-budget-model.sh, reconcile)
-├── docs/    (architecture/, live-checks.md, spend.md, user docs)
+├── evals/   (suites, runner, results/*.json; Phase 16, not built)
+├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, e2e-local, reconcile, test-notifications)
+├── docs/    (user guides, decisions.md, live-checks.md, architecture/)
 ├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
 ├── PLAN.md
@@ -74,22 +109,22 @@ All phases build against these. Change them only by editing this section in the 
 There are four everyday commands, and `vramless --help` shows only these. Don't add one without changing this list in the same PR.
 
 ```
-vramless init [--stack dev] [--region ca-central-1] [--model qwen4-35b] [--tier budget|premium|team] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
-vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
+vramless init [--stack dev] [--region ca-central-1] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--provider openrouter|bedrock|api] [--fallback <frontier model>|<api>|off] [--hybrid <frontier model>|<api>|off] [--backups <frontier models>|off] [--idle-timeout 15m] [--no-browser] [--spending-cap <USD>] [--key-stdin] [--api-name <name> --api-url <https://…/v1> --api-model <model> --api-location <where>] [--yes]   # guided setup and checks → ~/.vramless/config.yaml
+vramless up [--stack dev] [--model qwen4-35b] [--tier budget|premium|team] [--gpu on|off] [--team-update] [--on-capacity wait|budget|premium|stop] [--chaos] [--fallback <frontier model>|off] [--hybrid <frontier model>|off] [--days-per-week 5] [--hours-per-day 4] [--yes] [--no-code] [--dry-run] [-v|--verbose]
 vramless down [--stack dev] [--remove] [--purge] [--yes]
-vramless status [--stack dev]
+vramless status [--stack dev] [--verbose]
 ```
 
 - **`init`**, once: checks AWS credentials, region offerings, GPU quota, the frontier provider and the opencode version, says how to fix each failure, then asks for the tier (budget, premium, team, or frontier only), the model family and its context (Phase 12A), the frontier provider (from Phase 10A: Bedrock, the default; OpenRouter; the person's own endpoint; or off), the fallback, hybrid mode (from Phase 10B) and the idle timeout. Running it again changes an answer or repeats the checks.
   - The tier picker (Phase 12A, D30) asks the tier, then the model family (skipped when the tier has one family), then the context variant — asked even when the tier has a single variant, so every tier's models are chosen the same way; `← back` is the last option of every question after the tier, so the person can change their mind at each step. Every model suggestion names the model (e.g. `qwen4-35b`), its context, engine and quantization. Spot prices and placement scores are read once before the questions, so the arrows stay instant; the highlighted variant's Spot price and placement score show in grey beneath it. When the chosen variant's Spot placement score is 5 or less, `init` says availability looks low and offers the combinations whose score is 5 or more, best first, or to keep the selection; with none it says so and keeps the selection.
   - Every question has a flag, and `--yes` takes the default of each. Without a terminal `init` asks nothing: it fails and names the flags it needs.
   - The checks are the one list in `internal/awsx` (credentials, instance types, the GPU quota, and Bedrock when the fallback or hybrid mode is on) plus the opencode version. A failed credentials or offerings check stops `init`; a GPU quota that can't be used, or a request for it that is still open, doesn't: `init` says so and keeps the stack's model until the quota is there. A quota that fits the smallest type but is under twice the smallest only warns, and asks for twice the smallest (or names the open request for it): below that, a wake soon after the GPU stops can't launch until the old instance is gone. A missing or old opencode only warns.
-  - From Phase 10A, the frontier questions come in this order, each with arrow keys: what a frontier model does (a fallback, the recommended answer; a fallback and hybrid planning; hybrid only; or neither), then where frontier models run (OpenRouter, recommended; Bedrock; or the person's own OpenAI-compatible API), then that provider's setup, then the models.
+  - From Phase 10A, the frontier questions come in this order, each with arrow keys: what a frontier model does (a fallback, the recommended answer; a fallback and hybrid planning; hybrid only; or neither), then where frontier models run (Bedrock, recommended; OpenRouter; or the person's own OpenAI-compatible API), then that provider's setup, then the models.
   - With OpenRouter, `init` connects the account in the browser and reads the key's info for free (Phase 10A has the steps). It makes no test request. Without a terminal it uses the key already in SSM, or one from `--key-stdin`; with neither, frontier models are turned off with the way back, unless `--fallback` or `--hybrid` named one, which fails.
   - With the person's own API, `init` asks for a name, the base URL (HTTPS only), the model, where the provider runs requests and the key (not shown as it is typed, or `--key-stdin`), and checks the key with the API's free model list.
   - With Bedrock, the check is one small request (16 output tokens at most: Amazon Ergo 1.0 refuses fewer, 2026-12-18; `bedrockCheckTokens` in `internal/awsx`), which AWS bills: `init` asks first (`--yes` answers; without a terminal and without `--yes` it isn't made). When it fails, it is only a warning, and a refusal of the request itself is shown in AWS's own words, not as a missing model: the fallback defaults to `off`, with the reason and `--fallback <model>` to turn it back on.
   - The other stacks in the file, and the answers a flag doesn't change, are kept.
-  - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` below for the chosen provider, the default first. With Bedrock they mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode with what it keeps. `init` doesn't change the mode: no frontier model's card says it works under mode `none` but Ergo, which keeps nothing anyway, and the GPT models fail under it unless the account opted in to OpenAI's zero retention, so `init` warns when the mode and the model don't fit (Phase 10).
+  - The fallback and hybrid questions (from Phase 10) offer the Frontier box of `vramless models` for the chosen provider, the default first. With Bedrock they mark a model whose quota for the stack's routing is 0 ("needs a quota increase", with the quota's name). They say which regions the chosen model's requests may be processed in, that Bedrock doesn't train on them or share them with the model's maker, and the region's Bedrock data retention mode with what it keeps. `init` doesn't change the mode: no frontier model's card says it works under mode `none` but Ergo, which keeps nothing anyway, and the GPT models fail under it unless the account opted in to OpenAI's zero retention, so `init` warns when the mode and the model don't fit (Phase 10).
 - **`up`**, for each coding session: creates whatever is missing, starts the gateway, wakes the GPU and opens opencode. `--no-code` stops before opencode, for other clients.
   - It waits for the model before opening opencode, unless the frontier model takes cold requests (`cold_policy: fallback` with a fallback, from Phase 10): then opencode opens as soon as the GPU is woken, the frontier model answers until the gateway sees the GPU ready, and `vramless status` follows the start. `--no-code` always waits, for scripts that need the model.
   - It asks before it creates, changes or starts anything billed; `--yes` answers, and without a terminal it is needed. A second `up` with nothing to change and the GPU running asks nothing.
@@ -98,23 +133,16 @@ vramless status [--stack dev]
   - `--dry-run` runs the checks and `terraform plan`, prints the plan, the cost notice and the steps, and changes nothing in AWS, the config, opencode or the services.
   - The first `up` of a stack (nothing deployed yet), and `--dry-run`, ask how many days a week and how many hours on those days the person codes with AI (`--days-per-week`, `--hours-per-day`; `--yes` takes 5 and 4), then show an estimate of a month before asking to set it up. The estimate is the coding hours plus `idle_timeout` each day, at the Spot prices of the profile's instance types now (`DescribeSpotPriceHistory`), with the instance's disk and public IPv4 address at the AWS Price List's prices (`pricing:GetProducts`, which answers in us-east-1; only the price query goes there). Every price is read from AWS when `up` runs; none is written in the code. Without a Spot price there is no estimate, and the box says what is billed instead. An `up` that only starts the instance says the hourly Spot price.
   - On a terminal `up` shows one line per step (a spinner, then a check mark), the cost box and the problems; the Terraform plan, the instance IDs, the addresses and what is written where are left out. `--verbose`, a pipe and a log get every detail as plain lines.
-- **`vramless models`** isn't an everyday command (Phase 1's `models list`). From Phase 10 it shows boxes drawn like the cost box, one per tier plus the frontier models (Phase 12A, D30):
-   - **Budget:** the budget tier's model (`qwen4-35b-budget-1m`, Phase 9B), with its GPU, context and Spot $ per hour now.
-   - **Premium:** the premium tier's models (`qwen4-35b-premium-1m` and `qwen4-35b-premium-512k`, D29), the same way: a faster GPU, more Spot capacity, each on the context its GPU's RAM allows.
-  - **Team:** the team tier's model (`qwen4-35b-team-1m`), the same way; a GPU for several people at once (Phase 12).
-  - **Frontier:** the catalog's frontier models, the default marked: name, open weights or not, one independent score (the Artificial Analysis Intelligence Index from the newest `bench/results/frontier-models-<date>.json`, with its version and date, marked as general and not a coding score; "not scored" when it has none), $ per 1M input and output tokens for the stack's routing (the catalog's prices and their date), the regions its requests may be processed in, and, when AWS can be read, whether its quota is 0.
-  - **Frontier, from Phase 10A:** the models the stack's provider serves, the default marked, each row with:
-    - a **coding bar**: Epoch AI's MirrorCode score from the newest `frontier-models-<date>.json`, drawn with block characters on a fixed 0–100 scale (never stretched to the best model, so small gaps don't look big), the number after it, and "not scored" instead of a bar when Epoch has none;
-    - the Artificial Analysis Intelligence Index as a number, marked general;
-    - a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: a model's typical-request price as a multiple of the cheapest model in the box (on Bedrock, the cheapest that works on a new account, D33): under 2× low, under 5× medium, 5× and more high, so models at close prices share a level (D23; the first rule, the distinct prices spread evenly over the three levels, put Ergo on high next to Kimi K3.1 at four times its price). A typical request has the input and output token mix of the person's own requests over the last 30 days in `usage.db` (the frontier model's, else all of them); without any, half and half, which ranks like the input and output prices per 1M tokens added. The prices are OpenRouter's, read from its public ZDR endpoint list when the command runs (the median of the standard-tier, healthy endpoints that take tool calls: prices vary widely between providers, and the router doesn't pick the cheapest), or the catalog's for Bedrock. No price or dollar threshold is written in the code, and a model without a price gets no level;
-    - for Bedrock, the regions and the quota as above; for OpenRouter, how many zero-retention providers serve it.
-  - **Frontier, from D23 (2026-12-17):** `vramless models` starts with the headline. Each Bedrock row starts with a green circle when a new account calls the model as it is (the catalog's `out_of_box_checked`), the account's quota for it isn't 0 and the routing reaches it, else a red one with the reason (`ok` and `no` without UTF-8). The default is marked `(name, default)`. Under the table the box has only a legend, one line per circle colour, and one line of sources with their dates (Epoch AI with its licence, Artificial Analysis when its column shows, the prices); `--help` explains the bar and the cost levels. The bar becomes Epoch AI's Capabilities Index (ECI) from the newest `frontier-capability-<date>.json`, a general score fitted across Epoch's benchmarks, marked as not coding alone, drawn from 130 to the best model shown (the frontier models all score well above 130, and a bar from 0 would hide their differences); the number after it. MirrorCode stays as a number (CODING), "-" where Epoch hasn't run the model. The Artificial Analysis column shows only when it scores a model shown. `--sort score` orders by the index.
+- **`vramless models`** isn't an everyday command. It starts with the headline, then a box per tier and one for the frontier models:
+  - **Budget, Premium and Team:** each of the tier's models with its GPU, context and Spot price per hour now, and "not enabled" for one that waits for its live check. A line under them says the scores are of the models as released.
+  - **Frontier:** the models the stack's provider serves, the default marked, each with:
+    - on Bedrock, a green circle when a new account can call it as it is (the catalog's `out_of_box_checked`), its quota isn't 0 and the stack's routing reaches it, else a red one with the reason (`ok` and `no` without UTF-8); the regions its requests may be processed in;
+    - on OpenRouter, how many zero-retention providers serve it;
+    - its price per 1M tokens, in and out, and a **cost level**, `●○○ low`, `●●○ medium` or `●●● high`: the price of a typical request as a multiple of the cheapest model in the box (on Bedrock, the cheapest that works on a new account, D33), under 2× low, under 5× medium, 5× and more high. A typical request has the token mix of the person's own last 30 days in `usage.db`, or half in and half out without any. Prices are the catalog's for Bedrock, and for OpenRouter the median of its zero-retention endpoints that take tool calls, read when the command runs. A model without a price gets no level.
+  - **One score**, in every box (D34): the column `Terminal-Bench 4.1 (AA)`, a bar on a fixed 0–100 scale and the percentage, or "not tested". It comes from the newest `bench/results/coding-<date>.json`, written by hand, with a key for each catalog `family` and fallback name.
+  - `--sort coding|cost` reorders the frontier models (the default first otherwise), and `--provider openrouter|bedrock` shows the other provider's box.
 
-  - **Scores, from D34 (2026-12-24), replacing those above:** the Budget, Premium, Team and Frontier boxes each have one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis, a bar on a fixed 0–100 scale and the percentage, "not tested" when it hasn't been run. It comes from the newest `bench/results/coding-<date>.json`, written by hand, with a key for each catalog `family` and fallback name (`null` when not run). Under the GPU boxes a line says the scores are of the models as released; the Frontier box's sources line credits Artificial Analysis. `--json`: each row has `coding` and `coding_version`, and `coding` at the top names the source; `score`, `scores` and `capability` are gone.
-
-    `--sort coding|cost` reorders the rows (the default first by default), and `--provider openrouter|bedrock` shows the other provider's box. `--help` says what the cost level means; `--json` has the exact prices. Phase 16 adds Vramless's own eval score as a second bar.
-
-  `--json` prints the same rows, with the exact prices. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits the source of the scores. `vramless models list` keeps Phase 1's table.
+  `--json` prints the same rows, with the exact prices, and `coding` and `coding_version` for the score. Without AWS credentials the Spot prices, regions and quotas are left out and the boxes say so. `--stack` picks the stack whose region, provider and routing are shown. The Frontier box credits Artificial Analysis for the scores. `vramless models list` prints the plain table.
 - **`down`**: stops the gateway and turns the GPU off now. The GPU also turns itself off after `idle_timeout`, so `down` is optional. `--remove` deletes the AWS setup but keeps the weights bucket; `--purge` (which implies `--remove`) deletes the bucket too, unless another stack of the account and region uses it. `down` alone never deletes anything; `--remove` and `--purge` ask first (`--yes`). On a **team** stack a plain `down` disconnects this member only: the shared GPU stays for teammates and turns itself off when idle, and the membership and usage history stay; `--remove` deletes the whole team (every member's place and usage), and says so before it asks. Whether a stack is a team's comes from its recorded variables in S3 as well as from the config, so both hold for a computer that left the team or never joined it.
 - **`status`**: GPU state, instance, idle time left, uptime and $ today, the frontier model and today's fallbacks by reason, and anything broken with the command that fixes it. From Phase 10B, in hybrid mode, a `Hybrid` row names the model that answers the plan agent and where (a Bedrock quota of 0 for it is a problem), the `Today` row counts only the fallback's requests ("answered by the fallback"), and a `Planning` row has today's hybrid requests, tokens and $. From Phase 10A it names the frontier provider (row `Frontier`), the saved hybrid model, and, for OpenRouter (row `Spend`), the month's spend on the Vramless key, its cap and what is left; today's refusals by cause go on the `Today` row and each cause is a problem with its fix (credits used up, the key's cap, a new account's limit, throttling). On a **team** stack (Phase 12) it also lists every member — active and offline — with the context each reserves and what each has used today (requests, input and output tokens).
 
@@ -129,10 +157,11 @@ vramless cost [--since 7d] [--by session|day|model] [--json]
 vramless logs [--stack dev] [--follow] [--since 1h]   # gateway.log and the stack's CloudWatch log group
 vramless models list
 vramless scores [--json]             # the regions side by side: each tier's GPUs with their Spot score and price, and the Spot quota (Phase 11B)
-vramless bench <scenario>
-vramless image build                # pre-baked AMI
+vramless notify-test                # shows the gateway's two desktop notifications
 vramless team context <512k|1m>|leave|usage [--since <dur>] [--json]   # team mode: change the reserved context, leave, see each member's usage (join is `up --tier team`)
 ```
+
+Planned, not built: `vramless bench <scenario>` (Phase 13), `vramless scale` (Phase 13A) and `vramless image build` (Phase 14).
 
 ### CLI output
 
@@ -252,8 +281,8 @@ models:
     variant: 512K
     instance_types: [g7.2xlarge]
     ...
-  # Phase 12B's models: weights pinned, image, context and max_output left out
-  # until the live check, so none can be deployed yet.
+  # Phase 12B's models. One that waits for its live check has no image, context
+  # or max_output, so it can't be deployed: today all but the premium one.
   - id: muse-glimmer-1.5-budget-512k       # budget: [g6.4xlarge, gr6.4xlarge]
     family: muse-glimmer-1.5
     variant: 512K
@@ -267,6 +296,10 @@ models:
     family: mistral-5-nano
     variant: 1M
     hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
+    ...
+  - id: muse-glimmer-1.5-team-1m           # team: the same types
+    family: muse-glimmer-1.5
+    variant: 1M
     ...
   - id: dev-tiny                          # local development only, not a tier the CLI offers
     tier: trial
@@ -430,9 +463,9 @@ SQLite at `~/.vramless/usage.db` (mode 0600, WAL), schema version in `PRAGMA use
 A root module: the CLI applies it with its own state, one per stack, in the account's state bucket (an empty `backend "s3" {}` that the CLI fills in at init; without a bucket it takes the block out and keeps the state in the stack's directory). It is checked by `make tf-lint` (fmt, validate, tflint, checkov) and `make tf-test` (the plan JSON, against a fake AWS).
 
 - **Inputs, required:** `stack`, `vramless_version` (the tag), `gpu_profile`, `instance_types` (preferred first), `root_gb`, `model_repo`, `model_revision`, `served_name`, `engine_image` (pinned by digest), `engine_args`.
-- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `engine` (`vllm`, `llamacpp` or `strata`, default `vllm`); `model_files` (the catalog's `files`, default none: every file); `spot_allocation_strategy` (the profile's `spot_allocation`; empty, the default, lets the module choose as below); `engine_links` (the catalog's `links`, default none), written to `/etc/vramless/engine.links`.
+- **Inputs, with defaults:** `client_cidr` (a `/32`; empty, the default, makes no inbound rule: the CLI and the gateway own that rule, so that a new address needs no `terraform apply`, and the CLI passes it empty); `region`; `ami_ssm_parameters` (`cpu`: AL2023; `gpu`: the Deep Learning Base GPU AMI, for every profile but `cpu`); `agent_source` (`s3://` or `https://`; empty means `agent/<vramless_version>/vramless-agent` in the bucket) and `agent_sha256`; `idle_timeout`, `max_uptime`; `create_bucket`; `budget_usd`, `budget_email`; `enable_chaos`; `team` (adds the team's DynamoDB table, Phase 12); `engine` (`vllm`, `llamacpp` or `strata`, default `vllm`); `model_files` (the catalog's `files`, default none: every file); `spot_allocation_strategy` (the profile's `spot_allocation`; empty, the default, lets the module choose as below); `engine_links` (the catalog's `links`, default none), written to `/etc/vramless/engine.links`.
 - **Outputs:** `asg_name`, `security_group_id`, `bucket`, `log_group`, `region`, `zones`.
-- The subnets are in up to three of the region's zones. The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`, unless `spot_allocation_strategy` names another). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
+- The subnets are in every zone of the region, up to six (Phase 11B). The group launches in those that offer at least one of `instance_types` (`aws_ec2_instance_type_offerings`); `zones` lists them. When every type is in every one of those zones, the group's overrides keep the profile's order (`capacity-optimized-prioritized`, unless `spot_allocation_strategy` names another). Otherwise it lists them as allowed types (attribute-based selection) with `price-capacity-optimized`, and each zone launches the types it offers: AWS refuses an override in a zone without its type (`InvalidFleetConfiguration`) and keeps retrying that zone. In ca-central-1, g7e is in 1a only, and g4dn and gr6 aren't in 1d. The plan fails, with the types named, if a type is in no zone.
 - `engine_args` are the engine's arguments except `--host` and `--port`. For vLLM, everything after `vllm serve`: the CLI puts `--model` (the S3 prefix) and `--served-model-name` (the `served_name` and the catalog `id`) before the catalog's `args`. For llama.cpp, the CLI puts `--alias <served_name>,<id>` before them; the catalog's `args` name the model file under `/models`. For Strata, they are the catalog's settings as they are (it answers to any model name), and the instance passes them to the container as its environment.
 - The bucket is shared by the stacks of one account and region: `create_bucket = false` uses the existing one. `--remove` keeping it (Phase 8) means taking it out of the state before destroying, not destroying it.
 - Terraform creates the `cert-sha256` parameter (value `unset` until the agent writes it). The CLI, not Terraform, creates `api-key`, with the stack's tags, so the key never enters the state; `--remove` deletes it.
@@ -482,33 +515,30 @@ Checked in Phase 5 against the published schema, https://opencode.ai/config.json
 
 ---
 
-## Before the first PR (the person, in the AWS console)
+## In the AWS console (the person)
 
-These steps can't be done by an agent and some take days, so do them first:
+These steps can't be done by an agent, and some take days:
 
-- [ ] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests* → **8 vCPUs** is enough to start (one g7e.2xlarge or one g6.2xlarge). Raise it to **32** before Phase 10: a terminating instance still counts against the quota, so below twice the largest type (g7e.4xlarge, 16 vCPUs) a wake soon after the GPU stops, or a Spot replacement, can't launch until the old instance is gone (Phase 9, live check 4). Requested on 2026-12-15. Also request *Running On-Demand G and VT instances* → 16 as a backup.
-- [x] Bedrock lists Ergo 1.0 and Claude Opus 5.5 in ca-central-1 (console check, 2026-12-13).
-- [x] Request a **tokens-per-minute quota for Claude Sonnet 5.5** in ca-central-1: *Cross-region model inference tokens per minute for Anthropic Claude Sonnet 5.5* (it is 0 today). The default fallback doesn't work without it. **Declined:** AWS answered (2026-12-13) that it can't approve the request at this time, so the quota is still 0.
-- Dropped 2026-12-15: "get that quota approved" and "check that `ca.anthropic.claude-sonnet-5-5` answers". The default frontier model is now Kimi K3.1, whose quota is above 0 without a request (VRAMLESS.md, D19); Sonnet stays a choice for accounts that get the quota.
-- Dropped 2026-12-13: "check that Ergo can be invoked with in-region routing". No modern model runs in-region in ca-central-1, and the fallback is now Claude Sonnet 5.5 through the Canada geo profile (VRAMLESS.md, D8). Claude Opus 5.5 was tried first and dropped: it has no Canada profile, and Bedrock answers that it "is not available for this account".
+- [x] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests*. It is 32 vCPUs since December 2026. A terminating instance still counts against it, so with less than twice the largest type (g7e.4xlarge, 16 vCPUs) a wake soon after the GPU stops can't launch until the old instance is gone (Phase 9, live check 4).
+- [ ] The same quota in a US region, for Phases 11B and 12B: 16 vCPUs asked in us-east-1 and 32 in us-east-2 (8 granted), on 2026-12-24.
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
 - [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
+
+No Bedrock request is needed for the default frontier model or its backups (D23). AWS declined one for Claude Sonnet 5.5 on 2026-12-13.
 
 ---
 
 ## Releases
 
-One tag per milestone, each when its 🟠 live checks have passed. The one exception so far is v0.1, tagged with three checks still open (below), at the person's request, so that a second machine can try the install.
+| Release | Date | What it added | Phases |
+|---|---|---|---|
+| **v0.1** | 2026-12-18 | Solo, hybrid and frontier-only modes on macOS and Linux; Homebrew; vramless.com | up to 11 |
+| **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
+| **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
+| **v0.5** | 2026-12-24 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4). v0.4 was skipped | 12, 12B, 11B, part of 13B |
+| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, and the launch | 11E, 13, 13A, 13B, 14–17 |
 
-| Release | What it adds | Phases |
-|---|---|---|
-| **v0.1** | Solo, hybrid and frontier-only modes on macOS and Linux (ca-central-1), installed with Homebrew or an archive; the vramless.com site | up to 11 |
-| **v0.2** | Windows, with a one-line install (WinGet, Scoop) and the desktop notifications | 11C, 11E |
-| **v0.3** | US regions | 11B |
-| **v0.5** | Team mode, with the team-capacity benchmark, the tier picker (tier → model → context) and more models. v0.4 was skipped | 12A, 12, 12B, 13B (`team-capacity`) |
-| **v1.0** | The official launch: scale mode with its benchmarks, benchmarks and docs generated from result files, and a short list of clear, simple issues for what's coming and what's open to contribute | 13, 13A, 13B (`scale-*`), 14–16, 17 |
-
-**Where v0.1 stands:** released as `v0.1.0` on 2026-12-18 (commit 9e7999f, GitHub release with the four archives, SBOMs and `checksums.txt`, and the cask in `momoElbn/homebrew-tap`). The first tag run failed at the tap step because the `HOMEBREW_TAP_TOKEN` secret held the wrong value; the release and tag were deleted (nobody had installed them), the secret was corrected and the tag was pushed again, and the second run passed. Still open, in Phase 11's 🟠 checks: the install on a second machine, the cost reconciliation against Cost Explorer, and the Lighthouse run on the live site.
+A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
 
 ---
 
@@ -522,7 +552,7 @@ One tag per milestone, each when its 🟠 live checks have passed. The one excep
 - `go.mod`, `cmd/vramless/main.go` (cobra root, `version`), `cmd/vramless-agent/main.go` (prints its version).
 - `Makefile`: `build`, `lint`, `test`, `cloud-leaks` (lists resources tagged `vramless:managed=true` across EC2, ASG, S3, SSM and Logs), `docs` (refreshes the copies in `docs/architecture/`).
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
-- `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams; empty `docs/live-checks.md` and `docs/spend.md`.
+- `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams (images then; text in its README.md since 2026-12-24); empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
   - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` and `premium-gpu` profiles' types (g6.4xlarge, gr6.4xlarge, g7.4xlarge, g7.2xlarge), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
@@ -798,10 +828,10 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [x] Catalog entry `qwen4-35b` has its revision and image digest pinned.
 
 **🟠 Live checks**
-- [ ] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
+- [x] opencode completes three real tasks on a small repo with `qwen4-35b` and tool calls working: a multi-file edit, writing tests, and a refactor.
 - [ ] `bench/results/coldstart-<date>.json` has at least 5 cold starts with the full breakdown.
-- [ ] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
-- [ ] No Hugging Face traffic on boots after the first (agent log).
+- [x] Scale to zero on GPU: GPU minutes billed match the agent's uptime within 2 minutes per cycle.
+- [x] No Hugging Face traffic on boots after the first (agent log).
 
 **Cost cap:** $25.
 
@@ -811,7 +841,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 (The flag was `--budget` then; D29 renamed the tiers and the flag to `--tier budget`. The history below keeps the old name.)
 
-**Goal:** `vramless up --budget` serves the same model, Qwen4 35B-A3B, at 4-bit on one L4 Spot instance, a much cheaper GPU than the g7e, with a long context. Its measured speed, context and price decide whether solo mode's default moves to it (VRAMLESS.md, D18).
+**Goal:** `vramless up --budget` serves the same model, Qwen4 35B-A3B, at 4-bit on one L4 Spot instance, a much cheaper GPU than the g7e, with a long context. Its measured speed, context and price decide whether solo mode's default moves to it (docs/decisions.md, D18).
 
 **Why llama.cpp:** vLLM keeps every weight on the GPU, so no 4-bit Qwen4 leaves an L4 room for the cache (Phase 9). llama.cpp splits the model: the GPU keeps the dense part, the KV cache and as many experts as fit (`--fit`, with a GPU cache for the others, `--moe-cache-mib`); the CPU computes the experts left in host RAM; the n-gram table is read from disk on demand (`--lazy-mode`). It is the ggml-org project (MIT), with official server images, its own Qwen4 GGUF and Qwen4 support (`qwen4exp`, the Qwen4 chat template and tool-call parser). Strata, built on parts of llama.cpp and tuned for the same split, is not used: it is three months old and run by one person. It can become a second engine only if a committed benchmark on the same instance shows it faster, with its image pinned like any other.
 
@@ -846,7 +876,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
 - [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
-- [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). VRAMLESS.md, D18, records whether solo mode's default moves to the budget tier.
+- [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). docs/decisions.md (D18) records whether solo mode's default moves to the budget tier.
 
 **Needs:** Phase 9 merged.
 
@@ -903,7 +933,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   Run 2026-12-16 (`spot-reclaim-2026-12-16.json`): nothing hung, the replacement was ready without manual action and the timeline is recorded, but Bedrock throttled 194 of the 209 requests sent to the fallback (429), so the second point fails.
 - [x] With fallback `off`, the same test gives clean 503s and explicit stream errors.
 
-**Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap). No Bedrock quota request: Kimi K3.1's quota is above 0 by default (VRAMLESS.md, 2026-12-15).
+**Needs:** G Spot quota raised to 32 vCPUs (for the replacement overlap). No Bedrock quota request: Kimi K3.1's quota is above 0 by default (docs/decisions.md, 2026-12-15).
 
 **Cost cap:** $15.
 
@@ -911,7 +941,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 10A — More frontier providers: OpenRouter and your own API
 
-**Goal:** besides Bedrock, the default (VRAMLESS.md, D21), a person can reach the frontier models through OpenRouter, connected in the browser with zero retention required on every request, or through any OpenAI-compatible endpoint; and the router waits for the GPU when the provider refuses (D20, D21; this phase takes in Phase 18).
+**Goal:** besides Bedrock, the default (docs/decisions.md, D21), a person can reach the frontier models through OpenRouter, connected in the browser with zero retention required on every request, or through any OpenAI-compatible endpoint; and the router waits for the GPU when the provider refuses (D20, D21; this phase takes in Phase 18).
 
 **Changes**
 - `internal/backend/openai`: any OpenAI-compatible endpoint over HTTPS, built from the `vllm` backend's HTTP and SSE code with normal certificate checks. The request's `model` becomes the provider's name and the answer's is set back; streamed requests ask for `stream_options.include_usage`; the provider's 401 or 403 is answered with 502. Two uses:
@@ -968,7 +998,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 10B — Hybrid mode: the plan agent on a frontier model
 
-**Goal:** on a solo or team stack, opencode's plan agent answers from a frontier model (the default, or any model of the Frontier box, through the stack's provider: Bedrock by default, OpenRouter or the person's own endpoint) and its build agent from the GPU, so the hardest work (architecture, design) gets a frontier model. opencode chooses by agent; the gateway never guesses (VRAMLESS.md, D17, D19).
+**Goal:** on a solo or team stack, opencode's plan agent answers from a frontier model (the default, or any model of the Frontier box, through the stack's provider: Bedrock by default, OpenRouter or the person's own endpoint) and its build agent from the GPU, so the hardest work (architecture, design) gets a frontier model. opencode chooses by agent; the gateway never guesses (docs/decisions.md, D17, D19).
 
 **Changes**
 - Config `hybrid: off | <frontier model>` and `--hybrid` on `init` and `up`, saved like `--fallback` (see the CLI and config contracts). `init` asks for it after the fallback, offering the Frontier box with the fallback's model first; the provider's check runs when either is on.
@@ -1051,7 +1081,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 10D — A fourth mode: frontier models only, no GPU
 
-**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. The decision is D25 in VRAMLESS.md (D24 is the budget tier's engine).
+**Goal:** someone who wants Vramless's gateway, key, cost report and opencode setup but no GPU of their own can run on frontier models alone: `vramless init --gpu off`. No instance, no bucket of weights, no Spot or GPU quota, and nothing that can take minutes to start. The decision is D25 in docs/decisions.md (D24 is the budget tier's engine).
 
 **The questions it settles**
 - **Name and flag.** The mode is `gpu: off` in the stack's config; `init --gpu off` and `up --gpu off` set it. The tier question gains a fourth option, "Frontier only · no GPU, billed per token", shown on the setup cards as `Frontier` with its model and price.
@@ -1062,7 +1092,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Why a phase and not a flag.** The Terraform module, the preflight, the quota checks and the wake path all assume a GPU. Each needs a "no GPU" branch with its own tests, and `up`'s state machine (create, wake, wait, open) shortens to (check, start gateway, open).
 
 **Changes**
-- `VRAMLESS.md`: D25 (the fourth mode and what it leaves out); the modes list names it.
+- The decision: D25 (the fourth mode and what it leaves out); the modes list names it.
 - `internal/config`: `gpu: on|off` per stack, with the validation above; the contract in this file.
 - `up`, `init`, `down`, `status`, `cost`: the branches above, each with golden files.
 - `internal/router`: a `frontier-only` policy that never calls the waker.
@@ -1075,7 +1105,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Router: with no GPU the pool of the frontier model is the only backend; nothing calls the waker, and a refusal that reaches the person names the model and the provider's error.
 
 **Done when**
-- [x] D25 is in VRAMLESS.md (the person asked for the phase after reading the proposal).
+- [x] D25 is recorded (the person asked for the phase after reading the proposal).
 - [x] `init --gpu off` and `up --gpu off` work against the fake cloud with no AWS resource but the key, and the tests prove it (no ASG, no bucket, no Terraform call).
 - [x] The router test: with `gpu: off`, no request calls the waker, and a refused request goes to a backup, then fails with the provider's error.
 - [x] Golden files: `status`, `cost` (with and without `--by model`) and `down` in this mode; the setup cards are the Model card of `up`.
@@ -1100,7 +1130,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Release:**
   - `.goreleaser.yaml`: macOS and Linux, arm64 and amd64, as tar.gz archives that each carry the linux/amd64 agent in `linux-amd64/` (the CLI finds it next to the binary it resolves to, so Homebrew's link works), `checksums.txt`, an SBOM per archive, and a Homebrew cask in the tap `momoElbn/homebrew-tap`: `brew install momoelbn/tap/vramless`. A bare `brew install vramless` needs Homebrew's core repository, which takes a project only once it is established (its notability rules ask for stars, forks and age) and builds from source; it is a later step, not part of v0.1. Windows is Phase 11C;
   - `release.yml`: a tag `vX.Y.Z` runs `make lint test`, builds, publishes the GitHub release and updates the tap; a pull request that touches the release setup does the same build as a dry run (`scripts/check-release.sh` checks every archive, its agent, the checksums and that the CLI runs);
-  - README: what the product is, the quickstart (the install page's commands must match it), how it works, the modes, privacy, the roadmap and links; the long reference parts live in `docs/frontier-models.md` and `docs/development.md`;
+  - README: what the product is, the quickstart (the install page's commands must match it), the GPUs, how it works, the cost, privacy and links; the long parts live in `docs/`. `site/tools/hero.mjs` draws its picture from a golden file;
   - tag `v0.1.0` (the person's step, with a token that can write the tap as the `HOMEBREW_TAP_TOKEN` secret).
 - **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
   - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home (from 2026-12-24 with a section on Canada and the US regions instead of the measured figures: who each is for, and the output of `vramless scores` from the committed `bench/results/spot-scores-<date>.json`); Product (the five modes: solo, hybrid, frontier only, and, marked Coming, team and scale; the budget, premium and frontier tiers); Models (added 2026-12-24: every GPU and frontier model of the catalog; `site/check.mjs` fails when a model is missing, or its context or "Coming" mark differs from the catalog's; no scores or prices, which `vramless models` shows); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
@@ -1126,7 +1156,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] After at least one day of use, the daily totals from `vramless cost` are within 10 % of Cost Explorer (which lags about 24 h). Both are committed to `bench/results/cost-reconciliation-<date>.json`.
 - [ ] `brew install` → `vramless init` → `vramless up` works on a second machine using only the README.
 - [x] After the person bought the domain and applied `deploy/terraform/site/` (2026-12-17, by Claude at the person's request), `https://vramless.com` serves the site over TLS with the security headers, `www.vramless.com` answers 301 to it, every page loads, a missing page answers 404, and the site workflow's smoke test passed on `main`.
-- [ ] Lighthouse scores of at least 95 on the four categories, desktop and mobile, on every page of the live site, committed to `bench/results/site-lighthouse-<date>.json`. The first run (`bench/results/site-lighthouse-2026-12-17.json`) found two accessibility issues, a contrast problem on the current page's top-bar link and a heading level skipped on two pages, both fixed in the pull request that commits it; the run is repeated on the live site once that deploys, and this box is ticked then.
+- [x] Lighthouse scores of at least 95 on the four categories, desktop and mobile, on every page of the live site, committed to `bench/results/site-lighthouse-<date>.json`. The first run (`bench/results/site-lighthouse-2026-12-17.json`) found two accessibility issues, a contrast problem on the current page's top-bar link and a heading level skipped on two pages, both fixed in the pull request that commits it; the second run (`bench/results/site-lighthouse-2026-12-24.json`) scores 100 in each category on all seven pages.
 - [x] The release: `momoElbn/homebrew-tap` and the `HOMEBREW_TAP_TOKEN` secret exist, and the tag `v0.1.0` (2026-12-18, Claude at the person's request) ran `release.yml` to the end: the four archives, their SBOMs and checksums are on the GitHub release, `scripts/check-release.sh` passed, and the tap has `Casks/vramless.rb` at 0.1.0. Not yet shown: that `brew install` works (the box above).
 
 **Cost cap:** $10 of AWS spend for the cost reconciliation. The site is separate and ongoing: a Route 53 zone, and S3 and CloudFront at a low traffic cost, plus the domain's yearly price.
@@ -1190,9 +1220,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Before the tag (the person)**
 - [x] The public repository `momoElbn/scoop-bucket` exists (2026-12-18, by Claude at the person's request).
-- [ ] The secret `SCOOP_BUCKET_TOKEN` in this repository: a token that can write `momoElbn/scoop-bucket`.
+- [x] The secret `SCOOP_BUCKET_TOKEN` in this repository: a token that can write `momoElbn/scoop-bucket`.
 - [x] `momoElbn/winget-pkgs`, a fork of `microsoft/winget-pkgs`, exists (2026-12-18, by Claude at the person's request).
-- [ ] The secret `WINGET_PKGS_TOKEN`: a token that can push to the fork and open a pull request from it. The first WinGet submission is reviewed by a person at Microsoft, so `winget install` works days after the release, not on the day.
+- [x] The secret `WINGET_PKGS_TOKEN`: a token that can push to the fork and open a pull request from it. The first WinGet submission is reviewed by a person at Microsoft, so `winget install` works days after the release, not on the day.
 - [x] The install page of the site has the Windows commands. The site deploys when this merges, so tag v0.2.0 straight after: until WinGet's reviewer merges the manifest, `winget install vramless` finds nothing, while Scoop works at once; the page shows both.
 
 **🟠 Live checks**
@@ -1227,7 +1257,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `internal/tf`: `Remote`, passed to `Open`; the module's S3 backend is taken out when there is none; `Apply` hands the variables to `Remote.SaveVars` before it applies; a lock timeout on plan, apply, destroy and state rm; `Deployed` reads a stack as set up from its recorded variables or an old state file.
 - `internal/stackstate` (new): `Prepare`, `Pull`, `Store.Remote`, `Store.Remove`, `Store.DeleteBucketIfUnused`, and the move of an old state with its guards.
 - `up`, `down` and `status` use it; `up`'s check of the instance group against the state (v0.2.3) now says what an old state on another computer means.
-- `docs/multiple-computers.md`, and PLAN.md and VRAMLESS.md (D27).
+- `docs/multiple-computers.md`, and PLAN.md and the decision (D27).
 
 **Not in this phase**
 - The usage database (`vramless cost`, the session report) stays on each computer: a person's report covers the sessions of the computer it is run on.
@@ -1375,7 +1405,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Changes**
 - **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
 - **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation.
-- **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in VRAMLESS.md (D32). From then on the picker asks the family question in that tier.
+- **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in docs/decisions.md (D32). From then on the picker asks the family question in that tier.
 - **Frontier models (added 2026-12-24, D33):** the catalog adds MiniMax M2.5, the fourth backup, and Claude Haiku 5.5 and Claude Sonnet 5.5, which need a request to AWS: red in `vramless models`, marked in `init`'s question, never the default or a backup. They have a Canada profile, so `routing: country` from Canada works with `--fallback haiku` or `sonnet` once AWS raises the quota; with no model named, frontier models still go off.
 - **Coding scores (added 2026-12-24, D34):** every box of `vramless models` has one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis (CLI contract). It replaces the Capabilities Index, MirrorCode and the Artificial Analysis index, and `bench/frontier`, which read them, is removed; the result files it wrote stay, as the evidence of earlier decisions.
 - **Mistral's license:** a model may carry a `notice` (Contracts: Model catalog). `mistral-5-nano-team-1m` has one: a company that made more than $1B in revenue over 12 months, or that sells access to models, needs an agreement with Mistral. When the model is chosen, `init` and `up` show it after a ⚠️ and ask "Do you still want to proceed?", with no highlighted. No goes back to the first question ("Which tier?") in `init` and in a stack's first `up`; `up --model` on a stack that exists stops and changes nothing. With no one to ask (`--yes`, `--dry-run`, no terminal), the notice is printed. Muse Glimmer 1.5 is Apache 2.0 and has none.
@@ -1458,7 +1488,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - [ ] Pure unit tests of the scaling decision (scale out on KV-cache use and queue, scale in only after the cool-down, never below the class's minimum), of the class choice from a context size, and of the drain (a stream running at scale-in finishes, a new one is refused).
 - [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; quotas hold across two agents sharing one DynamoDB table.
 - [ ] A plan test of `scale = true`: the ALB, the listener rule on `X-Vramless-Class` for every class, one ASG and target group per class, no NAT gateway, the ALB's security group limited to the members' addresses, tags on everything.
-- [x] `terraform validate`, tflint and checkov pass with `scale = true`.
+- [ ] `terraform validate`, tflint and checkov pass with `scale = true`.
 - [ ] The website's Scale card changes from "Coming" to what is released, and the site's checks pass.
 
 **🟠 Live check:** with two laptops, a load generator drives a class from zero to two instances and back. A 1M-context session and a short-context session land on different classes; a scale-in drops no stream; the cost report names the load balancer separately. The run is recorded in Phase 13B's `scale-*.json`.
@@ -1473,7 +1503,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Scenarios**
 - **Measured on 2026-12-24** (`bench/team`): `team-capacity` at 1M and 512K, with the KV cache as the catalog sets it, and `team-everyday` (`-scenario everyday`): ordinary conversations, 1 to 32 at once, and what a teammate who opens a very long context does to the others. Each session's conversation grows by about 2,000 tokens a question. While one member's 1M context was read for the first time (49 s), four others decoded at 11 tokens/s instead of 132, and while a 512K one was (21 s), at 113 instead of 142, one of them waiting 20.9 s for its first token (`bench/results/team-everyday-2026-12-24.json`).
-- `team-capacity`: on one g7e.2xlarge (96 GB), with Qwen4 35B-A3B at FP8, N simultaneous coding sessions (the `single-agent` workload) at 512k and at 1M tokens of context each, with the KV cache at FP8 and at the lowest precision the engine supports. It finds the largest N for which TTFT p95 and per-session decode speed stay within thresholds that the result file records, and it records memory at that N. **Its result replaces the unmeasured "5–10 people" target** in PLAN.md, VRAMLESS.md and the site.
+- `team-capacity`: on one g7e.2xlarge (96 GB), with Qwen4 35B-A3B at FP8, N simultaneous coding sessions (the `single-agent` workload) at 512k and at 1M tokens of context each, with the KV cache at FP8 and at the lowest precision the engine supports. It finds the largest N for which TTFT p95 and per-session decode speed stay within thresholds that the result file records, and it records memory at that N. Done for Qwen4: 5 people at 1M or 10 at 512K. Each other team model needs its own.
 - `scale-out`: a pool with three context classes under a ramp of sessions from zero: the time to add a GPU (cold, and with the weights already in S3), TTFT during the ramp, whether each session landed on its class, and how many requests the fallback answered while a class had no instance.
 - `scale-in`: sessions end and the pool shrinks: the number of streams cut off (must be zero), and the time until the last GPU is gone.
 - `scale-cost`: dollars per active session-hour at 1, 5, 10 and 20 sessions, with the load balancer's hours counted, against the same load on separate solo stacks.
@@ -1556,7 +1586,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Changes**
 - Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
-- README with a GIF of a real session.
+- A GIF of a real session in the README.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
 - **Issues for what's coming:** a short, clear and simple GitHub issue for each planned release and each open contribution, each with what it is, why, and how to start in a few lines, labelled `good first issue` where it is one. The roadmap on the site and in the README link to them.
 
@@ -1570,7 +1600,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 18 — Your own OpenAI-compatible API (taken into Phase 10A)
 
-Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.<name>` in the config, its key in SSM, and `X-Vramless-Backend: api`.
+Built in Phase 10A, on the same backend as OpenRouter (docs/decisions.md, D20): `apis.<name>` in the config, its key in SSM, and `X-Vramless-Backend: api`.
 
 ---
 
@@ -1589,6 +1619,8 @@ Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.
 | 10B Hybrid | $5 |
 | 11 Cost + release | $10 |
 | 11B US regions | $10 |
+| 11C Windows | $5 |
+| 11D State in S3 | $5 |
 | 12 Team on ASG | $10 |
 | 12B More models per tier | $15 |
 | 13 Benchmarks | $40 |
@@ -1597,6 +1629,6 @@ Built in Phase 10A, on the same backend as OpenRouter (VRAMLESS.md, D20): `apis.
 | 14 Baked AMI | $10 |
 | 15 Observability | $5 |
 | 16 Evals | $20 |
-| **Total** | **≈ $258** |
+| **Total** | **$283** |
 
 AWS credits can cover these. A Budget alert is the backstop.

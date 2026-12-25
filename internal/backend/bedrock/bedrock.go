@@ -1,5 +1,5 @@
 // Package bedrock is the Backend for the frontier models on Amazon Bedrock
-// (PLAN.md, Phase 10; VRAMLESS.md, D19): it answers OpenAI-compatible chat
+// (PLAN.md, Phase 10; docs/decisions.md, D19): it answers OpenAI-compatible chat
 // requests through the Converse API, which every model of the Frontier box
 // supports, translating messages, tools and streaming both ways.
 //

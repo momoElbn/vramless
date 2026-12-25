@@ -1,6 +1,6 @@
 # Flow tests
 
-Each branch of the flow view (`docs/architecture/3-flow-detailed.png`) has a test that runs the whole gateway: the key check, the router, mock backends for the GPU and the fallback, and a fake GPU state (`wake.Fake`). They are in `internal/api/flow_test.go` and run with `make test` (race detector on).
+Each branch of the flow view ([docs/architecture](architecture/README.md#one-request)) has a test that runs the whole gateway: the key check, the router, mock backends for the GPU and the fallback, and a fake GPU state (`wake.Fake`). They are in `internal/api/flow_test.go` and run with `make test` (race detector on).
 
 | Flow step | Branch | Test |
 |---|---|---|

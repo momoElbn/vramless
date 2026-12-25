@@ -71,7 +71,7 @@ locals {
 }
 
 resource "aws_launch_template" "gpu" {
-  #checkov:skip=CKV_AWS_88:The instance is reached on its public address; the security group allows one /32 (VRAMLESS.md, D4).
+  #checkov:skip=CKV_AWS_88:The instance is reached on its public address; the security group allows one /32 (docs/decisions.md, D4).
   #checkov:skip=CKV_AWS_341:Hop limit 2 lets the vLLM container use the instance role to stream weights from S3.
   name                   = local.gpu_name
   description            = "Vramless instance for stack ${var.stack}"

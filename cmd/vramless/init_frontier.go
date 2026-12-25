@@ -22,7 +22,7 @@ import (
 	"github.com/momoElbn/vramless/internal/version"
 )
 
-// Workflows: what frontier models do for the stack (VRAMLESS.md, D18, D20).
+// Workflows: what frontier models do for the stack (docs/decisions.md, D18, D20).
 const (
 	workFallback = "fallback" // answer while the GPU starts, drains or is full
 	workBoth     = "both"     // that, and opencode's plan agent

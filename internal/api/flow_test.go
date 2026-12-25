@@ -1,6 +1,6 @@
 package api
 
-// One test per branch of the flow view (docs/architecture/3-flow-detailed.png),
+// One test per branch of the flow view (docs/architecture/README.md),
 // listed in docs/flow-tests.md. They run the whole gateway: key check,
 // router, backends (mocks) and a fake GPU state.
 
