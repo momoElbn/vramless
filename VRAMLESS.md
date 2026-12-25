@@ -46,11 +46,11 @@ The tier picks the GPU (D29, D30):
 
 | Tier | GPU | Default model | Engine | Context |
 |---|---|---|---|---|
-| **Budget** | NVIDIA L4, 24 GB (`g6.4xlarge`, `gr6.4xlarge`) | Qwen4 35B-A3B, 4-bit | Strata | 1M |
+| **Budget** | NVIDIA L4, 24 GB (`g6.4xlarge`, `gr6.4xlarge`; `g6.2xlarge` for Glimmer) | Qwen4 35B-A3B, 4-bit | Strata | 1M |
 | **Premium** | RTX PRO 4500, 32 GB (`g7.4xlarge`, `g7.2xlarge`) | Qwen4 35B-A3B, 4-bit | Strata | 1M, or 512K on the smaller one |
 | **Team** | RTX PRO 6000, 96 GB (`g7e.2xlarge`, `g7e.4xlarge`) | Qwen4 35B-A3B, FP8 | vLLM | 1M or 512K for each person |
 
-- **Muse Glimmer 1.5 30B** is a second choice on Premium (D32) and Team (D37). It is in the catalog for Budget too, and **Mistral 5 Nano** for Team, but neither can be deployed until it passes a live check.
+- **Muse Glimmer 1.5 30B** is a second choice on every tier (D32, D37, D38). **Mistral 5 Nano** is in the catalog for Team, but can't be deployed until it passes a live check.
 - **Without a tier**, `vramless up` uses Qwen4 FP8 on the Team tier's GPU, for one person (D14).
 - **Frontier models** are too big for one GPU, so they are hosted. The default is Amazon Ergo 1.0 on Bedrock (D23), with DeepSeek V3.2 and MiniMax M2.5 as backups (D22). Kimi K3.1, Claude Haiku 5.5 and Claude Sonnet 5.5 are the other choices.
 

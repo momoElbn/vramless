@@ -21,12 +21,13 @@
     },
     {
       "id": "muse-glimmer-1.5-budget-512k",
-      "enabled": false,
+      "enabled": true,
       "instance_types": [
+        "g6.2xlarge",
         "g6.4xlarge",
         "gr6.4xlarge"
       ],
-      "context": 0,
+      "context": 524288,
       "spot_low": null,
       "spot_high": null,
       "coding": 33.3,

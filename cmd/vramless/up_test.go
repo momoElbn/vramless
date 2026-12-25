@@ -549,6 +549,11 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
+			// The only budget model: with no context it isn't enabled, and
+			// --tier budget would take another one.
+			c.Models = slices.DeleteFunc(c.Models, func(m catalog.Model) bool {
+				return m.Tier == catalog.TierBudget && m.ID != budgetModel
+			})
 			for i := range c.Models {
 				if c.Models[i].ID == budgetModel {
 					c.Models[i].Context, c.Models[i].MaxOutput = context, maxOutput
@@ -563,7 +568,7 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	contains(t, out, "The budget model is Qwen4 35B-A3B (UD-IQ4_XS) on one GPU (g6.4xlarge, gr6.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
+	contains(t, out, "The budget model is qwen4-35b (UD-IQ4_XS) on one GPU (g6.4xlarge, gr6.4xlarge), served by Strata. Its context isn't measured yet: scripts/check-budget-model.sh measures it")
 	if i, j := strings.Index(out, "isn't measured yet"), strings.Index(out, "terraform plan"); i < 0 || j < 0 || i > j {
 		t.Error("the context isn't said before the plan")
 	}
@@ -571,6 +576,13 @@ func TestUpBudgetSaysItsContext(t *testing.T) {
 	h = newHarness(t)
 	h.load = budget(20480, 5120)
 	contains(t, h.mustUp("--tier", "budget", "--dry-run"), "served by Strata, with 20,480 tokens of context as measured and up to 5,120 per answer.")
+}
+
+// The budget model's own name is said, not the default's.
+func TestUpNamesTheOtherBudgetModel(t *testing.T) {
+	h := newHarness(t)
+	h.load = models.Load
+	contains(t, h.mustUp("--model", "muse-glimmer-1.5-budget-512k", "--dry-run"), "The budget model is muse-glimmer-1.5 (GSQ-RCO-IQ3_S) on one GPU (g6.2xlarge, g6.4xlarge, gr6.4xlarge), served by Strata, with 524,288 tokens")
 }
 
 // The shipped budget model: what `up --budget --dry-run` says, pinned.

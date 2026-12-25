@@ -7,7 +7,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-24, the latest release is **v0.5.4**. Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2026-12-25, the latest release is **v0.5.5**. Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -27,7 +27,7 @@ As of 2026-12-24, the latest release is **v0.5.4**. Live checks are the 🟠 box
 | 11E | Windows notifications | No | |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
-| 12B | More models | In part | Muse Glimmer 1.5 on Budget, Mistral 5 Nano on Team |
+| 12B | More models | In part | Mistral 5 Nano on Team |
 | 13 | Benchmarks | No | |
 | 13A | Scale mode | No | |
 | 13B | Team and scale benchmarks | Team only | The scale scenarios |
@@ -282,8 +282,8 @@ models:
     instance_types: [g7.2xlarge]
     ...
   # Phase 12B's models. One that waits for its live check has no image, context
-  # or max_output, so it can't be deployed: today the budget one and Mistral.
-  - id: muse-glimmer-1.5-budget-512k       # budget: [g6.4xlarge, gr6.4xlarge]
+  # or max_output, so it can't be deployed: today Mistral.
+  - id: muse-glimmer-1.5-budget-512k       # budget: [g6.2xlarge, g6.4xlarge, gr6.4xlarge], engine: strata
     family: muse-glimmer-1.5
     variant: 512K
     hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
@@ -539,7 +539,7 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.1** | 2026-12-18 | Solo, hybrid and frontier-only modes on macOS and Linux; Homebrew; vramless.com | up to 11 |
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
-| **v0.5** | 2026-12-24 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4). v0.4 was skipped | 12, 12B, 11B, part of 13B |
+| **v0.5** | 2026-12-24 to 2026-12-25 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5). v0.4 was skipped | 12, 12B, 11B, part of 13B |
 | **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, and the launch | 11E, 13, 13A, 13B, 14–17 |
 
 A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
@@ -1401,22 +1401,22 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 | Model id | Tier | GPU | Weights | Context to check |
 |---|---|---|---|---|
-| `muse-glimmer-1.5-budget-512k` | Budget | g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 524,288 |
-| `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | the same | 1,048,576 |
+| `muse-glimmer-1.5-budget-512k` | Budget | g6.2xlarge, g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Muse Glimmer 1.5 30B, 3-bit GSQ-RCO IQ3_S (changed 2026-12-25, D38) | 524,288 |
+| `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 1,048,576 |
 | `muse-glimmer-1.5-premium-512k` (added 2026-12-25) | Premium | g7.2xlarge (the same GPU, less RAM) | the same | 524,288 |
 | `mistral-5-nano-team-1m` | Team | g7e.2xlarge, g7e.4xlarge (one RTX PRO 6000, 96 GB) | Mistral 5 Nano Preview (NemoChonk Nano), MXFP4 | 1,048,576 |
 | `muse-glimmer-1.5-team-1m` (added 2026-12-24) | Team | the same | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 1,048,576 |
 
 **Changes**
 - **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
-- **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation.
+- **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation. Changed 2026-12-25 for Budget (D38): Strata 0.2.38 added an engine for Glimmer that runs the drafter next to a 512K context on 24 GB, so the Budget entry uses Strata.
 - **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in docs/decisions.md (D32). From then on the picker asks the family question in that tier.
 - **Frontier models (added 2026-12-24, D33):** the catalog adds MiniMax M2.5, the fourth backup, and Claude Haiku 5.5 and Claude Sonnet 5.5, which need a request to AWS: red in `vramless models`, marked in `init`'s question, never the default or a backup. They have a Canada profile, so `routing: country` from Canada works with `--fallback haiku` or `sonnet` once AWS raises the quota; with no model named, frontier models still go off.
 - **Coding scores (added 2026-12-24, D34):** every box of `vramless models` has one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis (CLI contract). It replaces the Capabilities Index, MirrorCode and the Artificial Analysis index, and `bench/frontier`, which read them, is removed; the result files it wrote stay, as the evidence of earlier decisions.
 - **Mistral's license:** a model may carry a `notice` (Contracts: Model catalog). `mistral-5-nano-team-1m` has one: a company that made more than $1B in revenue over 12 months, or that sells access to models, needs an agreement with Mistral. When the model is chosen, `init` and `up` show it after a ⚠️ and ask "Do you still want to proceed?", with no highlighted. No goes back to the first question ("Which tier?") in `init` and in a stack's first `up`; `up --model` on a stack that exists stops and changes nothing. With no one to ask (`--yes`, `--dry-run`, no terminal), the notice is printed. Muse Glimmer 1.5 is Apache 2.0 and has none.
 
 **Open questions, for the live checks**
-- **Glimmer on an L4:** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
+- **Glimmer on an L4 (answered 2026-12-25, D38: yes, with Strata):** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
 - **Glimmer on Premium (answered 2026-12-24):** 1M fits next to the drafter, and vLLM starts with the drafter's pinned `revision`.
 - **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13B) for each model: Qwen4's result says nothing about this one.
 
@@ -1430,7 +1430,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **🟠 Live checks** (each on a throwaway stack, with `image` set on the branch; Premium first, as the g7.4xlarge had the best Spot placement score of the three on 2026-12-23)
 - [x] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/` (2026-12-24, `premium-glimmer-g7-4xlarge-2026-12-24.json`; docs/live-checks.md).
-- [ ] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4.
+- [x] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4 (2026-12-25, `budget-glimmer-g6-2xlarge-512k-2026-12-25.json`; docs/live-checks.md).
 - [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
 - [x] `muse-glimmer-1.5-team-1m`: the same (2026-12-25, `team-capacity-`, `team-everyday-` and `team-opencode-muse-glimmer-1.5-team-1m-2026-12-25.json`; docs/live-checks.md).
 - [x] `muse-glimmer-1.5-premium-512k`: the checks of the 1M entry, at 524,288 tokens (2026-12-25, `premium-glimmer-g7-2xlarge-512k-2026-12-25.json`; docs/live-checks.md).

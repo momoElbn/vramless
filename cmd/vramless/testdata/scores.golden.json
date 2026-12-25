@@ -2,7 +2,7 @@
   "tiers": [
     {
       "tier": "budget",
-      "vcpus": 16,
+      "vcpus": 8,
       "gpus": [
         {
           "instance_type": "g6.4xlarge",
@@ -37,6 +37,35 @@
         },
         {
           "instance_type": "gr6.4xlarge",
+          "regions": [
+            {
+              "region": "ca-central-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-1",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-east-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            },
+            {
+              "region": "us-west-2",
+              "score": 0,
+              "spot_low": null,
+              "spot_high": null
+            }
+          ]
+        },
+        {
+          "instance_type": "g6.2xlarge",
           "regions": [
             {
               "region": "ca-central-1",
@@ -226,6 +255,7 @@
       "place": "US (Ohio)",
       "spot_quota_vcpus": 8,
       "enough_for": [
+        "budget",
         "premium",
         "team"
       ],

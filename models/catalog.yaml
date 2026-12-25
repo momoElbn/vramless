@@ -170,37 +170,44 @@ models:
     max_output: 32768
     max_concurrency: 1
 
-  - id: muse-glimmer-1.5-budget-512k # not enabled: waits for its live check (Phase 12B)
+  - id: muse-glimmer-1.5-budget-512k
     status: candidate
     tier: budget
     family: muse-glimmer-1.5
     variant: 512K
-    instance_types: [g6.4xlarge, gr6.4xlarge]
+    # One L4 each. Every weight is on the GPU, so the g6.2xlarge's 8 vCPUs and
+    # 32 GiB of RAM are enough; the live check ran on it. The other two have
+    # the same GPU, for more Spot capacity.
+    instance_types: [g6.2xlarge, g6.4xlarge, gr6.4xlarge]
     root_gb: 120
     spot_allocation: price-capacity-optimized
     # Meta's Muse Glimmer 1.5 30B (Apache 2.0): a dense model, so every
-    # weight is on the GPU and is used for every token. vLLM serves it, not
-    # Strata: vLLM documents this model at this context on a 24 GB card of
-    # the L4's generation (an RTX 4090), and Strata's Docker guide doesn't
-    # list it. The L4 runs the 4-bit weights without NVFP4 acceleration, and
-    # has a little less usable memory than that card.
-    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
-    revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
-    # image is left out, so the model can't be deployed, until the live check
-    # passes. The one to check:
-    # vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+    # weight is used for every token. IST Austria's 3-bit GSQ-RCO build,
+    # served by Strata, not vLLM as on the other tiers: the L4 has no NVFP4
+    # acceleration, and Strata runs the drafter next to a 512K context in
+    # 24 GB, where vLLM's recipe for such a card leaves it out (D38).
+    # The revision is the one Strata 0.2.43 pins: a later one has another
+    # drafter file.
+    hf_repo: ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF
+    revision: 50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1
     served_name: vramless/muse-glimmer-1.5-budget
-    quant: 4-bit NVFP4
-    # vLLM's preset "512K context, FP8 KV" for the RTX 4090
-    # (recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B, 2026-12-23), for one
-    # session and reading the weights from S3. No drafter: the recipe says it
-    # roughly halves the context. context and max_output are left out until
-    # the live check has measured them.
-    args: [--generation-config, auto, --max-model-len, "524288", --max-num-seqs, "1",
-                --kv-cache-dtype, fp8,
-                --enable-auto-tool-choice, --tool-call-parser, muse_glimmer, --reasoning-parser, muse_glimmer,
-                --language-model-only,
-                --load-format, runai_streamer]
+    quant: 3-bit IQ3_S
+    engine: strata
+    # A later Strata than the Qwen4 models': Glimmer needs 0.2.38 or newer.
+    image: ghcr.io/niko1221/strata:0.2.43-cuda13@sha256:b0c0cf6ce6fb2dbf11a42268fd7f89a4e61bb16ee2f770c9d3db9d6a385520e9
+    # The model (12.5 GiB) and Meta's DFlash2 drafter (1.5 GiB).
+    files: [Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_S.gguf, dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf]
+    # The settings are explained in qwen4-35b-budget-1m, except:
+    # - KV=q8_0: the 8-bit cache, the one tested up to 475,306 tokens. fp16
+    #   read a 247,624-token prompt faster, but wasn't tested past it (D38);
+    # - STRATA_SET: draft-k=7, the drafter guesses 7 tokens at a time;
+    #   prefill-chunk=2048, the prompt is read 2,048 tokens at a time.
+    # Strata's log says 512K is more than the model was trained on: it isn't,
+    # Meta's config.json has 1,048,576.
+    args: [CONTEXT=524288, FAMILY=glimmer, MODEL=GSQ-RCO-IQ3_S, PARALLEL=1, KV=q8_0,
+           VISION=off, TUNE=skip, 'STRATA_SET=draft-k=7 prefill-chunk=2048']
+    context: 524288   # measured: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json
+    max_output: 32768
     max_concurrency: 1
 
   - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context

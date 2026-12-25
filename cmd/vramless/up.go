@@ -1184,7 +1184,7 @@ func budgetContext(u *ui.UI, d deployment) {
 	if b, ok := d.model.Setting("MODEL"); ok {
 		build = b
 	}
-	what := fmt.Sprintf("The budget model is Qwen4 35B-A3B (%s) on one GPU (%s), served by %s", build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
+	what := fmt.Sprintf("The budget model is %s (%s) on one GPU (%s), served by %s", d.model.Family, build, strings.Join(d.profile.InstanceTypes, ", "), d.model.EngineTitle())
 	if d.contextOverride {
 		u.Detailf("%s, with %s tokens of context for this run (%s) and up to %s per answer.", what, thousands(d.model.Context), envContext, thousands(d.model.MaxOutput))
 		return

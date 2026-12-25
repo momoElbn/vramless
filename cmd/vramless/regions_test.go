@@ -38,7 +38,7 @@ func inRegions(t *testing.T, h *harness) map[string]*awsfake.Cloud {
 		"us-west-2": {"g7e.2xlarge": 4},
 	}
 	for r, c := range clouds {
-		c.VCPUs = map[string]int32{"g6.4xlarge": 16, "gr6.4xlarge": 16, "g7.2xlarge": 8, "g7.4xlarge": 16, "g7e.2xlarge": 8, "g7e.4xlarge": 16}
+		c.VCPUs = map[string]int32{"g6.2xlarge": 8, "g6.4xlarge": 16, "gr6.4xlarge": 16, "g7.2xlarge": 8, "g7.4xlarge": 16, "g7e.2xlarge": 8, "g7e.4xlarge": 16}
 		c.Quotas["L-3819A6DF"] = map[string]float64{testRegion: 32, "us-east-1": 0, "us-east-2": 8, "us-west-2": 0}[r]
 	}
 	clouds["us-east-1"].QuotaRequests = map[string][]quotatypes.RequestedServiceQuotaChange{

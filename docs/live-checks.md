@@ -404,3 +404,24 @@ Findings:
 - `bench/team` read some answers as 0 tokens/s: vLLM's parser held back text after the first piece. Speeds now come from the engine's own token counts, each answer has exactly 512 tokens, and the thresholds weren't changed. Two earlier runs were thrown away.
 - While a teammate loaded 471,754 tokens (105 s), four others fell from 113 to 5 tokens/s.
 - Not checked in a US region: the default model, and a fallback through a `us` profile (Phase 11B).
+
+## Phase 12B: Muse Glimmer 1.5 at 512K on the Budget tier (2026-12-25)
+
+- Result: **pass**. `muse-glimmer-1.5-budget-512k` is enabled (D38).
+- Run by: Claude Code, at momoElbn's request, on a throwaway stack (`glimmer-oh`), a g6.2xlarge on Spot in us-east-2a. The g6.4xlarge and gr6.4xlarge, with the same GPU, weren't tested.
+- Files: [budget-glimmer-g6-2xlarge-512k-2026-12-25.json](../bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json), [context-muse-glimmer-1.5-budget-512k-2026-12-25.json](../bench/results/context-muse-glimmer-1.5-budget-512k-2026-12-25.json), and with an uncompressed cache, in us-east-1a: [budget-glimmer-g6-2xlarge-512k-fp16-2026-12-25.json](../bench/results/budget-glimmer-g6-2xlarge-512k-fp16-2026-12-25.json)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Ready on a g6.2xlarge | pass | ready 320 s after the launch request |
+| Context | pass | Strata serves 524,288 |
+| Three opencode tasks (an edit across files, tests, a refactor) | pass | 40 tool calls, none failed; `go vet` and `go test` pass after each |
+| Speed | measured | 1203.9 to 1219.3 tokens/s reading an 18k-token prompt, 27.1 to 31.0 writing prose and 58.7 to 65.9 writing code |
+| Password found in 98,398 tokens | pass | first token after 104.082 s |
+| Password found in 247,624 tokens | pass | first token after 377.385 s |
+| Password found in 475,306 tokens | pass | first token after 1056.949 s |
+
+Findings:
+- Strata warns that 512K is more than the model was trained on. It isn't: Meta's `config.json` has 1,048,576.
+- `up` called every Budget model Qwen4 35B-A3B. It now says the family of the model it deploys.
+- With the uncompressed cache the three tasks passed too, and prompts of up to 247,624 tokens. The run was stopped before the 475,000-token prompt finished.
