@@ -89,7 +89,7 @@ vramless/
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
 ├── evals/   (suites, runner, results/*.json; Phase 16, not built)
 ├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, e2e-local, reconcile, test-notifications)
-├── docs/    (user guides, decisions.md, live-checks.md, architecture/)
+├── docs/    (user guides, decisions.md, live-checks.md, architecture/, diagrams/)
 ├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
 ├── PLAN.md
@@ -552,7 +552,7 @@ A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `releas
 - `go.mod`, `cmd/vramless/main.go` (cobra root, `version`), `cmd/vramless-agent/main.go` (prints its version).
 - `Makefile`: `build`, `lint`, `test`, `cloud-leaks` (lists resources tagged `vramless:managed=true` across EC2, ASG, S3, SSM and Logs), `docs` (refreshes the copies in `docs/architecture/`).
 - `.golangci.yml`, `.github/workflows/ci.yml` (lint + test + build), `LICENSE` (Apache-2.0), `README.md` (pitch + "under construction"), `CODEOWNERS`.
-- `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams (images then; text in its README.md since 2026-12-24); empty `docs/live-checks.md` and `docs/spend.md`.
+- `docs/architecture/` holding a copy of VRAMLESS.md, PLAN.md and the diagrams (since 2026-12-24 the images are in `docs/diagrams/`, shown by its README.md); empty `docs/live-checks.md` and `docs/spend.md`.
 - `scripts/preflight.sh`: in the given region, prints:
   - instance type offerings per AZ for g7e.2xlarge, g7e.4xlarge, g6.xlarge, the `budget-gpu` and `premium-gpu` profiles' types (g6.4xlarge, gr6.4xlarge, g7.4xlarge, g7.2xlarge), g5.xlarge and m7i.xlarge;
   - current Spot price history for those types;
