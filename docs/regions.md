@@ -31,7 +31,7 @@ A quota counts for one region only, and a new account often has 0. `vramless sco
 vramless init --region us-east-1
 ```
 
-Without the flag, `init` asks when it sets up a stack for the first time. A stack that exists can't move: give the one in the other region its own name (`--stack`), or delete the first with `vramless down --remove`. A team has to use the same region: each person chooses the one the team's stack is in.
+Without the flag, `init` asks for any stack that isn't in AWS yet. A stack that exists can't move: give the one in the other region its own name (`--stack`), or delete the first with `vramless down --remove` and run `init` again. `vramless down` alone only turns the GPU off. A team has to use the same region: each person chooses the one the team's stack is in.
 
 ## When data has to stay in Canada
 

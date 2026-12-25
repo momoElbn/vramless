@@ -87,9 +87,49 @@ func TestInitAsksForTheRegion(t *testing.T) {
 	if r := h.config().Stacks["dev"].Region; r != "us-east-2" {
 		t.Errorf("region = %q", r)
 	}
-	// Set up now: its region isn't asked again.
-	if out, _ := h.init("2\n1\n1\n4\n"); strings.Contains(out, "Where should your GPU run?") {
-		t.Errorf("asked again:\n%s", out)
+	// Not in AWS yet: the region is asked again, starting on the config's.
+	if out, err = h.init("\n2\n1\n1\n4\n"); err != nil || !strings.Contains(out, "Where should your GPU run?") {
+		t.Errorf("not asked again: %v\n%s", err, out)
+	}
+	if r := h.config().Stacks["dev"].Region; r != "us-east-2" {
+		t.Errorf("region = %q after Enter", r)
+	}
+}
+
+// A stack in AWS stays in its region, turned off or not. Once `down --remove`
+// deleted it, init asks where the next one runs.
+func TestInitAsksForTheRegionAfterRemove(t *testing.T) {
+	const question = "Where should your GPU run?"
+	h := newHarness(t)
+	h.mustUp("--model", "dev-tiny", "--fallback", "off", "--yes", "--no-code")
+	h.env.terminal = func(io.Reader) bool { return true }
+	if out, _ := h.init(""); strings.Contains(out, question) {
+		t.Errorf("asked for a stack in AWS:\n%s", out)
+	}
+	h.mustDown()
+	if out, _ := h.init(""); strings.Contains(out, question) {
+		t.Errorf("asked for a stack that is only turned off:\n%s", out)
+	}
+	// Set up from another computer: only the account's record says so.
+	if err := os.RemoveAll(filepath.Join(h.home, ".vramless", "stacks")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := h.init(""); strings.Contains(out, question) {
+		t.Errorf("asked for a stack another computer set up:\n%s", out)
+	}
+	h.mustDown("--remove", "--yes")
+	if out, _ := h.init(""); !strings.Contains(out, question) {
+		t.Errorf("not asked after down --remove:\n%s", out)
+	}
+}
+
+// A stack with no GPU has only its key in AWS, which stays in its region.
+func TestInitDoesNotAskForTheRegionOfAKey(t *testing.T) {
+	h := newHarness(t)
+	h.mustUp("--gpu", "off", "--yes", "--no-code")
+	h.env.terminal = func(io.Reader) bool { return true }
+	if out, _ := h.init(""); strings.Contains(out, "Where should your GPU run?") {
+		t.Errorf("asked:\n%s", out)
 	}
 }
 
