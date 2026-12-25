@@ -150,7 +150,7 @@ h3, h2.h3 { font-size: 24px; letter-spacing: -0.02em; line-height: 1.2; }
 .lede strong { color: var(--ink); font-weight: 600; }
 p { margin: 0 0 1em; }
 .small { font-size: 14px; color: var(--muted); }
-.speed { display: inline-block; font-weight: 400; white-space: nowrap; }
+.speed { display: block; font-weight: 400; }
 .source { font-size: 13px; color: var(--faint); line-height: 1.5; margin-top: 22px; }
 .source a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
 
