@@ -102,9 +102,8 @@ func (b *Backend) Chat(ctx context.Context, req *backend.Request) (backend.Strea
 		id:    fmt.Sprintf("mock-%d", n),
 		start: time.Now(),
 	}
-	s.stopWatch = context.AfterFunc(ctx, func() {
-		b.cancelOnce.Do(func() { close(b.canceled) })
-	})
+	s.canceled = func() { b.cancelOnce.Do(func() { close(b.canceled) }) }
+	s.stopWatch = context.AfterFunc(ctx, s.canceled)
 	return s, nil
 }
 
@@ -114,6 +113,7 @@ type stream struct {
 	req       backend.Request
 	id        string
 	start     time.Time
+	canceled  func() // reports that the request was cancelled
 	stopWatch func() bool
 	sent      int  // tokens sent
 	tail      int  // events sent after the last token
@@ -128,7 +128,11 @@ func (s *stream) ContentType() string {
 }
 
 func (s *stream) Close() error {
-	s.stopWatch()
+	// A cancelled context wakes Next before it starts the AfterFunc, so Close
+	// can stop the func although the request was cancelled: report it here.
+	if s.stopWatch() && s.ctx.Err() != nil {
+		s.canceled()
+	}
 	return nil
 }
 
