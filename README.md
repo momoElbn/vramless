@@ -62,7 +62,7 @@ vramless up
 
 Linux without Homebrew, a release archive, upgrading or removing: see [Install](docs/install.md).
 
-`init` checks your account and asks a few questions, once. `up` shows what AWS will bill and asks before it creates anything, then opens opencode.
+`init` checks your account, then asks for the region, the GPU tier and the model, once. `up` shows what AWS will bill and asks before it creates anything, then opens opencode.
 
 > [!NOTE]
 > A new AWS account has no GPU quota. `vramless init` checks yours and links to the request, which takes AWS minutes to days. Meanwhile, `vramless init --gpu off` runs on a frontier model with no GPU.

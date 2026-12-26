@@ -47,7 +47,9 @@ path: /install/
 
   <h2>What <code>init</code> asks.</h2>
   <ol>
+    <li><strong>The region.</strong> Canada, Virginia, Ohio or Oregon, each with how likely AWS is to have a Spot GPU for you there now. It asks this when the stack isn't in AWS yet: a stack can't move once it's set up.</li>
     <li><strong>The tier.</strong> Budget, Premium, Team, or frontier only.</li>
+    <li><strong>The model and its context.</strong> The ones that run on that tier's GPU, with their measured speed.</li>
     <li><strong>Whether a frontier model helps.</strong> As a fallback while the GPU starts, as opencode's plan agent, both, or neither.</li>
     <li><strong>Where frontier models run.</strong> Bedrock (the default), OpenRouter or your own API.</li>
   </ol>
