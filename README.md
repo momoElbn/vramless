@@ -198,14 +198,19 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 - [x] Windows
 - [x] One stack on several computers
 - [x] Team mode
-- [x] US regions (released; tested with a live Team GPU in Ohio)
-- [ ] More models on the Budget and Team tiers
-- [ ] Faster cold starts
-- [ ] Scale mode, for v1.0
+- [x] US regions
+- [x] Muse Glimmer 1.5 on every GPU tier
+- [ ] [Scale mode](https://github.com/momoElbn/vramless/issues/62), a pool of GPUs for a department
+- [ ] [Faster cold starts](https://github.com/momoElbn/vramless/issues/64)
+- [ ] [Dashboards and traces](https://github.com/momoElbn/vramless/issues/65)
+- [ ] [Coding tests for each model](https://github.com/momoElbn/vramless/issues/66)
+- [ ] [Notifications on Windows](https://github.com/momoElbn/vramless/issues/68)
+
+Everything planned for v1.0.0 is in [its milestone](https://github.com/momoElbn/vramless/milestone/1).
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [Open an issue](https://github.com/momoElbn/vramless/issues), or read [Development](docs/development.md) to build and test Vramless, on your laptop alone if you like.
+Bug reports, ideas and pull requests are welcome, and most of the code can be built and tested without AWS. Start with [CONTRIBUTING.md](CONTRIBUTING.md) or a [good first issue](https://github.com/momoElbn/vramless/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Found a security problem? [Report it privately](SECURITY.md).
 
 ## License
 

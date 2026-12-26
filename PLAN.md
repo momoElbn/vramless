@@ -21,19 +21,19 @@ As of 2026-12-25, the latest release is **v0.5.7**. Live checks are the 🟠 box
 | 10C | UI polish | Yes | Linux notifications, a real handover, a crashing engine |
 | 10D | Frontier only | Yes | None |
 | 11 | Cost, release, website | Yes | Costs against the AWS bill, an install on a second machine |
-| 11B | US regions and `vramless scores` | Yes | All. A Team GPU served Muse Glimmer 1.5 in us-east-2 on 2026-12-25, without the default model or a fallback |
+| 11B | US regions and `vramless scores` | Yes | Both. Muse Glimmer 1.5 ran on Team and Budget GPUs in Ohio and Virginia on 2026-12-25, without the default model or a fallback |
 | 11C | Windows | Yes | The full run on Windows 11; WinGet waits for Microsoft's review |
 | 11D | One stack on several computers | Yes | Parts were run (docs/live-checks.md); no box is ticked yet |
 | 11E | Windows notifications | No | |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
-| 13 | Benchmarks | No | |
+| 13 | Benchmarks of the solo and team tiers | Yes | None |
 | 13A | Scale mode | No | |
-| 13B | Team and scale benchmarks | Team only | The scale scenarios |
+| 13B | Benchmarks of scale mode | No | |
 | 14–17 | Faster cold starts, observability, evals, launch | No | |
 
-**Next:** the open checks of Phase 12B, in the first region with a GPU for them. In a US region, that run also counts for Phase 11B.
+**Next:** v1.0.0, whose work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
 ---
 
@@ -161,7 +161,9 @@ vramless notify-test                # shows the gateway's two desktop notificati
 vramless team context <512k|1m>|leave|usage [--since <dur>] [--json]   # team mode: change the reserved context, leave, see each member's usage (join is `up --tier team`)
 ```
 
-Planned, not built: `vramless bench <scenario>` (Phase 13), `vramless scale` (Phase 13A) and `vramless image build` (Phase 14).
+The benchmarks aren't commands: they run from the repository with `go run ./bench/<name>` (Phase 13).
+
+Planned, not built: `vramless scale` (Phase 13A) and `vramless image build` (Phase 14).
 
 ### CLI output
 
@@ -286,9 +288,9 @@ models:
   - id: muse-glimmer-1.5-budget-512k       # budget: [g6.2xlarge, g6.4xlarge, gr6.4xlarge], engine: strata
     family: muse-glimmer-1.5
     variant: 512K
-    hf_repo: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+    hf_repo: ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF
     ...
-  - id: muse-glimmer-1.5-premium-1m        # premium: [g7.4xlarge], the same weights
+  - id: muse-glimmer-1.5-premium-1m        # premium: [g7.4xlarge], meta-models/Muse-Glimmer-1.5-30B-NVFP4
     family: muse-glimmer-1.5
     variant: 1M
     ...
@@ -525,7 +527,7 @@ Checked in Phase 5 against the published schema, https://opencode.ai/config.json
 These steps can't be done by an agent, and some take days:
 
 - [x] **GPU Spot quota** in ca-central-1: Service Quotas → EC2 → *All G and VT Spot Instance Requests*. It is 32 vCPUs since December 2026. A terminating instance still counts against it, so with less than twice the largest type (g7e.4xlarge, 16 vCPUs) a wake soon after the GPU stops can't launch until the old instance is gone (Phase 9, live check 4).
-- [ ] The same quota in a US region, for Phases 11B and 12B: 16 vCPUs asked in us-east-1 and 32 in us-east-2 (8 granted), on 2026-12-24.
+- [ ] The same quota in a US region, for Phases 11B and 12B: 8 vCPUs granted in us-east-1 and us-east-2, enough for one 2xlarge at a time; 16 and 32 asked on 2026-12-24, still open.
 - [ ] AWS Budget at $50/month with alerts at 50/80/100 %, and the `vramless:stack` cost allocation tag activated.
 - [x] An IAM Identity Center user with MFA, and an AWS CLI profile for it.
 
@@ -540,8 +542,8 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.1** | 2026-12-18 | Solo, hybrid and frontier-only modes on macOS and Linux; Homebrew; vramless.com | up to 11 |
 | **v0.2** | 2026-12-18 | Windows, with Scoop | 11C |
 | **v0.3** | 2026-12-19 | One stack on several computers; then the Premium tier, the tier picker, and desktop notifications on macOS and Linux (v0.3.2) | 11D, 12A, 10C |
-| **v0.5** | 2026-12-24 to 2026-12-25 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7). v0.4 was skipped | 12, 12B, 11B, part of 13B |
-| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, and the launch | 11E, 13, 13A, 13B, 14–17 |
+| **v0.5** | 2026-12-24 to 2026-12-25 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7). v0.4 was skipped | 12, 12B, 11B, 13 |
+| **v1.0** | planned | Scale mode with its benchmarks, faster cold starts, evals, docs generated from result files, dashboards, and the launch | 11E, 13A, 13B, 14–17 |
 
 A release is a tag `vX.Y.Z` on `main`, pushed only when the person asks. `release.yml` tests, builds, publishes the archives and updates Homebrew, Scoop and the WinGet pull request. After it, check that the release has its 13 files, that `checksums.txt` matches, and that the program reports the version.
 
@@ -878,7 +880,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Status (2026-12-17, evening):** the code is merged with the speeds measured above. The two live checks that need a running L4 (opencode's three tasks, three cold starts) stay open: `up --budget` waited from 16:01 UTC to past 19:00 UTC and no L4 launched (every `budget-gpu` type had a Spot placement score of 1 in every zone, and every attempt failed with `UnfulfillableCapacity`). momoElbn retries once a day. A request for 8 vCPUs of On-Demand G quota is open (the quota was 0), for a speed benchmark that doesn't need Spot; a cold start and the Spot price still do.
 - **Status (2026-12-20):** the live checks ran on throwaway stacks beside the running one, each on a single instance type via `VRAMLESS_INSTANCE_TYPE`. The **g7.4xlarge** (one RTX PRO 4500, 32 GB) **passes** on `0.2.33-cuda13`: model ready, the 1,048,576-token context served (`bench/results/budget-strata-g7-4xlarge-cuda13-2026-12-20.json`). The **g7.2xlarge fails at 1M context** on both the CUDA 12 and CUDA 13 images: the engine hangs loading the model (`bench/results/budget-strata-g7-2xlarge-failed-2026-12-20.json`). The budget image moved to Strata's **CUDA 13** flavor — its cuda12 flavor is for driver 575–579 — and a **gr6.4xlarge regression** on it passes at D24's speeds (`bench/results/budget-strata-gr6-4xlarge-cuda13-2026-12-20.json`). The profile is now g6.2xlarge, g6.4xlarge, gr6.4xlarge, g7.4xlarge (D28); a g7.2xlarge at a smaller context is checked before the Premium tier (D29) decides.
 - [x] The budget tier's instance types, each on its own stack beside a running one (2026-12-20): g7.4xlarge loads on `0.2.33-cuda13` (ready, the catalog's context served, requests answered); the gr6.4xlarge regression on it passes at D24's speeds; the g7.2xlarge hangs loading on its 32 GiB of RAM on both images and is dropped. The running stack was untouched.
-- [ ] `up --budget` on the `budget-gpu` profile: opencode completes the three Phase 9 tasks with tool calls working.
+- [ ] `up --tier budget` with Qwen4: opencode completes the three Phase 9 tasks with tool calls working.
 - [x] The context sweep is committed, and the catalog's context comes from it (1,048,576, `bench/results/budget-strata-gsq-2026-12-17.json`, and the default build's speed at it in `budget-strata-iq4-gemini-2026-12-17.json`; D24 gives the reason).
 - [ ] At least 3 cold starts in `bench/results/coldstart-budget-<date>.json`.
 - [ ] Decision, from committed files only: speed, cold start and $ per hour against `qwen4-35b` on g7e (Phase 9). docs/decisions.md (D18) records whether solo mode's default moves to the budget tier.
@@ -946,7 +948,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 10A — More frontier providers: OpenRouter and your own API
 
-**Goal:** besides Bedrock, the default (docs/decisions.md, D21), a person can reach the frontier models through OpenRouter, connected in the browser with zero retention required on every request, or through any OpenAI-compatible endpoint; and the router waits for the GPU when the provider refuses (D20, D21; this phase takes in Phase 18).
+**Goal:** besides Bedrock, the default (docs/decisions.md, D21), a person can reach the frontier models through OpenRouter, connected in the browser with zero retention required on every request, or through any OpenAI-compatible endpoint; and the router waits for the GPU when the provider refuses (D20, D21).
 
 **Changes**
 - `internal/backend/openai`: any OpenAI-compatible endpoint over HTTPS, built from the `vllm` backend's HTTP and SSE code with normal certificate checks. The request's `model` becomes the provider's name and the answer's is set back; streamed requests ask for `stream_options.include_usage`; the provider's 401 or 403 is answered with 502. Two uses:
@@ -1009,7 +1011,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Config `hybrid: off | <frontier model>` and `--hybrid` on `init` and `up`, saved like `--fallback` (see the CLI and config contracts). `init` asks for it after the fallback, offering the Frontier box with the fallback's model first; the provider's check runs when either is on.
 - The gateway serves the hybrid model next to the GPU's model, through the frontier backend of the stack's provider (Phases 10 and 10A) and the routing rule in the contracts: no wake, no cold policy, no move to the GPU on an error.
 - `up` writes the hybrid model into the opencode block and sets the plan agent's model in `OPENCODE_CONFIG_CONTENT` (the opencode contract). It checks the opencode version first.
-- `up` says which frontier model answers the plan agent, the regions its requests may be processed in, and that it is billed per token. The cost box lists its catalog prices per 1M tokens and gives no monthly figure until a committed result (Phase 13's `hybrid` scenario) measures a session's share of tokens.
+- `up` says which frontier model answers the plan agent, the regions its requests may be processed in, and that it is billed per token. The cost box lists its catalog prices per 1M tokens and gives no monthly figure until a committed result measures a session's share of tokens.
 - Usage rows need no new column: a hybrid request has the hybrid model in `model` and the provider in `backend`; a fallback request has the GPU's model. `status` shows today's hybrid requests, tokens and $ apart from the fallbacks, and `vramless cost --by model` splits them.
 - As built:
   - `status` (CLI contract): the `Hybrid` and `Planning` rows. `cost`: the table's `FRONTIER` column becomes `FALLBACK` and `HYBRID`, and a `Hybrid` line prices the plan agent's requests; `--json` gets the `hybrid_*` fields (usage meter contract).
@@ -1059,7 +1061,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - The compact setup box keeps to what the GPU bills; the frontier models' prices are on the cards.
 
 **Remaining (issue #23)**
-- A Spot placement score before the first launch (`ec2:GetSpotPlacementScores` isn't in the AWS client interface yet) so that the question can come before the wait, not after it.
+- Built since: the Spot placement score before the first launch, in the tier picker (Phase 12A).
 - The 4th mode, frontier models only with no GPU: Phase 10D (built).
 
 **Done when**
@@ -1138,11 +1140,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - README: what the product is, the quickstart (the install page's commands must match it), the GPUs, how it works, the cost, privacy and links; the long parts live in `docs/`. `site/tools/hero.mjs` draws its picture from a golden file;
   - tag `v0.1.0` (the person's step, with a token that can write the tap as the `HOMEBREW_TAP_TOKEN` secret).
 - **Product site (vramless.com):** a multi-page, Apple-style product site of a quality people could mistake for a funded startup's, in `site/`, served from **S3 behind CloudFront** on **vramless.com** (the person is buying the domain). It follows the architecture of the person's own `website` repository: a private bucket that only CloudFront reads (Origin Access Control), Terraform with state in S3, a GitHub Actions workflow that tests and then deploys through OIDC with no AWS keys in GitHub, and a smoke test of the live site. GitHub Pages is not used.
-  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home (from 2026-12-24 with a section on Canada and the US regions instead of the measured figures: who each is for, and the output of `vramless scores` from the committed `bench/results/spot-scores-<date>.json`); Product (the five modes: solo, hybrid, frontier only, and, marked Coming, team and scale; the budget, premium and frontier tiers); Models (added 2026-12-24: every GPU and frontier model of the catalog; `site/check.mjs` fails when a model is missing, or its context or "Coming" mark differs from the catalog's; no scores or prices, which `vramless models` shows); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
+  - **Pages (`site/pages/`, built by `site/build.mjs` into `dist/`):** Home (from 2026-12-24 with a section on Canada and the US regions instead of the measured figures: who each is for, and the output of `vramless scores` from the committed `bench/results/spot-scores-<date>.json`); Product (the five modes: solo, hybrid, frontier only, and, team, and, marked Coming, scale; the budget, premium and frontier tiers); Models (added 2026-12-24: every GPU and frontier model of the catalog; `site/check.mjs` fails when a model is missing, or its context or "Coming" mark differs from the catalog's; no scores or prices, which `vramless models` shows); How it works (the three architecture diagrams, redrawn for the page); Privacy and security; Install and quickstart; Open source (the repository, the license, how to contribute). Each page has its own title, description and link preview, one `<h1>`, and is a plain HTML file (`site/<page>/index.html`) so that every URL works without JavaScript.
   - **Look:** the ad video's. Colors sampled from `vramless-apple-v5f-draft-1080x1080.mp4`: near-white pages with a cool blue wash (`#f6fafb` to `#e7f0f7`), ink `#1a1b1f`, the accent blue of the app icon and the highlighted words (about `#1668ec`), and a near-black terminal (`#1a1a1c`). Large, tight headlines with one accent-colored phrase ("Then vramless up."), frosted white cards with soft shadows, generous space, scroll-linked reveals and the app icon and wordmark of the video. Motion: the page you go to fades in over the one you leave (cross-document view transitions, no JavaScript); blocks, cards and bars come in as they scroll into view, numbers count up, terminals print themselves; on a desktop the hero follows the pointer, the floating cards drift and the diagram's edges flow; the box under the pointer lifts and glows blue, and so does the current page in the top bar; command blocks have a Copy button. All of it stops under `prefers-reduced-motion`, and every page works without JavaScript. The top bar has no Install entry: the Get started button is that page. The page must score at least 95 on Lighthouse's performance, accessibility, best-practices and SEO on desktop and mobile.
   - **Phones:** every page works at 320 to 414 px wide with no sideways scroll. The menu is a solid sheet with thumb-sized rows that closes on Escape, a tap outside or a link; terminal windows shrink their banner to fit and scroll long lines; command blocks wrap and keep Copy on its own row; the flow diagrams keep a readable size and scroll sideways with a hint; tables become stacked cards; a tap leaves no card glowing. `site/e2e.mjs` tests the menu and that no page scrolls sideways on a phone.
   - **Screenshots:** the CLI's real output, set in a dark terminal window with a soft shadow in the page's colors: real HTML text, not images, so it is selectable and sharp. `site/build.mjs` fills each window from a golden file of the commands (`{{terminal <golden>|…}}`), and `site/check.mjs` fails when the text shown differs from its golden file. Only goldens without invented figures are used: the fixtures behind `cost`, `models` and the dev-tiny `init` and `up` have made-up numbers, so they stay off the site.
-  - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the figure's file is in its `data-source` attribute and in the repository, not as a link on the page (the Open source page points at `bench/results/` once). The check that ties every number on the page to a result file comes in Phase 13; until then, each number carries a `data-source` attribute with its file, and `site/check.mjs` reads them (a figure that is derived from results, such as a difference, says so with `data-derived`). The prices the CLI prints inside its terminal windows come from the catalog and are the one exception.
+  - **Content rules:** one voice with the README; what Vramless is and isn't (VRAMLESS.md §1); the CLI's wordmark. **No cost or speed figure unless it comes from a committed file in `bench/results/` or `evals/results/`**; the figure's file is in its `data-source` attribute and in the repository, not as a link on the page (the Open source page points at `bench/results/` once). `site/check.mjs` fails on a number without its file; each number carries a `data-source` attribute with its file, and `site/check.mjs` reads them (a figure that is derived from results, such as a difference, says so with `data-derived`). The prices the CLI prints inside its terminal windows come from the catalog and are the one exception.
   - **Privacy and compliance** is the page that sells the product to a careful team, and says only what is true: where a prompt goes in each mode (the GPU in your account; Bedrock in your account, which doesn't store prompts, train on them or share them with model providers, and is in scope for SOC, ISO and CSA STAR and HIPAA eligible, each claim linked to AWS's documentation; OpenRouter or your own API leave your account), what Vramless never does (no telemetry, no prompt text in its usage database), how the GPU is locked down, and the honest limits: Vramless itself holds no certification, the default Bedrock model's US profile processes requests in US regions, so a strict Canadian residency means GPU only.
   - **Infrastructure (`deploy/terraform/site/`):** a private S3 bucket (encrypted, versioned, no public access, TLS only), a CloudFront distribution (HTTP/2 and 3, IPv6, `PriceClass_100`, managed caching policy), a response-headers policy with HSTS, a strict Content-Security-Policy (`'self'` only: fonts and scripts are self-hosted, so the page makes no third-party requests), `X-Content-Type-Options` and a referrer policy, an ACM certificate in us-east-1 for `vramless.com` and `www.vramless.com`, a Route 53 hosted zone with the A and AAAA records, a CloudFront Function that answers `www` with a 301 to the bare domain and rewrites `/about/` to `/about/index.html`, a real 404 page, and the GitHub OIDC deploy role that only the repository's `production` environment can assume and that can only write the bucket and invalidate this distribution. Every resource is tagged `vramless:site=true` and `vramless:version`, and not `vramless:stack` or `vramless:managed`: the stacks' tags mean "a GPU setup that bills until it is deleted", which `scripts/cloud-leaks.sh` lists, and the site is meant to stay up, so it has a tag of its own and `cloud-leaks` never lists it. A bootstrap stack makes the state bucket. The CLI never touches this stack and `vramless down` never deletes it.
   - **Deploy (`.github/workflows/site.yml`):** on a push to `main` that changes `site/**`: build (`site/` to `dist/`, stamping the commit in a `<meta name="build">` tag), static checks (links and anchors, size budgets, one `<h1>` per page, titles and descriptions, link previews pointing at real files, CSP-compatible resources), HTML validation, browser tests on desktop and mobile, then deploy the exact tested build to S3 (HTML cached for 5 minutes with revalidation, other files for a day), invalidate CloudFront and smoke-test the live site (it serves this commit and sends the security headers). Pull requests run everything but the deploy. Changes to `deploy/terraform/site/` run format, validate, tflint and checkov, and never apply.
@@ -1326,7 +1328,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Every member runs the normal local gateway on their laptop, and the agent on the GPU is **unchanged**: it keeps checking the one shared stack API key and forwarding to vLLM. Per-member usage is attributed at each member's own gateway, not by the agent.
 - The team's shared state — who has joined, the context each reserves and what each has used — lives in a DynamoDB table the stack's Terraform makes (`team = true`), so every computer signed in to the account sees the same team. There is no per-member IAM: a member's access is their own account access.
 - **One server, reserved contexts.** The vLLM server runs at the Team model's measured maximum context. A member's 512K or 1M is *not* a separate server: it is the limit opencode is told and the admission slot the member holds. A 512K session takes one context unit, a 1M session two; admission counts units against the GPU's budget. `WithContext` is never used for a member (it would rewrite `--max-model-len`); `up` sets only the model's `Context` and `MaxOutput` so opencode plans around the member's limit while the server keeps running at the maximum.
-- **Capacity is measured, not guessed.** How many units the GPU holds comes from the newest committed `team-capacity` result **of the model the team shares** (Phase 13B; `bench/results/team-capacity-<model id>-<date>.json`, and the first one, without a model in its name, is Qwen4's). A model without one has no budget: nothing is enforced and no number is claimed. With Qwen4 it is **10 units** (`bench/results/team-capacity-2026-12-24.json`): 5 people at 1M or 10 at 512K, or a mix. That is with every context full and everyone asking at the same moment; 12 sessions passed at 512K, but the budget has to hold for both sizes. With no result nothing would be enforced and every join admitted. The repo's rule is that a number appears only with a committed result behind it.
+- **Capacity is measured, not guessed.** How many units the GPU holds comes from the newest committed `team-capacity` result **of the model the team shares** (Phase 13; `bench/results/team-capacity-<model id>-<date>.json`, and the first one, without a model in its name, is Qwen4's). A model without one has no budget: nothing is enforced and no number is claimed. With Qwen4 it is **10 units** (`bench/results/team-capacity-2026-12-24.json`): 5 people at 1M or 10 at 512K, or a mix. That is with every context full and everyone asking at the same moment; 12 sessions passed at 512K, but the budget has to hold for both sizes. With no result nothing would be enforced and every join admitted. The repo's rule is that a number appears only with a committed result behind it.
 - A member's gateway sends a heartbeat (~every 30 s) so `status` and admission count it active; a member whose gateway stops reads as offline after the window and releases its reservation. Usage rows survive a `leave`, so the reports keep history.
 - **The security group is the team's too.** Each member's gateway writes its computer's public address to its member item, and port 443 is open to exactly the addresses of the members heard from in the last 24 hours. Every gateway checks the rules each minute, so a rule someone else removed comes back, and a member who moves, leaves or is away for longer loses the old one. A gateway writes its address before it changes a rule, and reads the rules before the members, so two members joining at once don't remove each other.
 - **The GPU's settings are the team's.** The recorded variables in S3 say what the team runs: the model and its revision, the instance types, `idle_timeout`, `max_uptime`, the Vramless version and the agent. `up` on an existing team plans with those, so joining or coming back never changes or replaces the GPU, whatever this computer's config, version or agent. `up --team-update` is the one way to change them; it is refused while another member's gateway is connected, and its question says it changes the GPU for every member. A plan that still makes the instance group or the team table finishes a first `up` that stopped halfway, and needs no flag.
@@ -1419,7 +1421,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Open questions, for the live checks**
 - **Glimmer on an L4 (answered 2026-12-25, D38: yes, with Strata):** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
 - **Glimmer on Premium (answered 2026-12-24):** 1M fits next to the drafter, and vLLM starts with the drafter's pinned `revision`.
-- **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13B) for each model: Qwen4's result says nothing about this one.
+- **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13) for each model: Qwen4's result says nothing about this one.
 
 **Done when**
 - [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context until their live check; Qwen4 comes first in each tier.
@@ -1442,30 +1444,51 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 13 — Benchmarks
+### Phase 13 — Benchmarks of the solo and team tiers
 
-**Goal:** reproducible performance and cost numbers.
+**Goal:** every speed and capacity Vramless shows was measured, on the GPU it is shown for, and anyone can read the file or run it again.
 
-**Changes**
-- `bench/`: a harness that wraps `vllm bench serve` plus a client that goes through the gateway. Scenarios:
-  - `single-agent`: coding-style prompts with long shared prefixes and tool definitions;
-  - `concurrency`: 1, 4, 8 and 16 sessions;
-  - `prefix-cache`: on vs off;
-  - `batching`: `--max-num-seqs` 16 / 64 / 256;
-  - `quantization`: FP8 on g7e with vLLM vs 4-bit on budget-gpu with llama.cpp, for the `--budget` profile; and Strata against llama.cpp on the same L4, the evidence a second engine would need (Phase 9B).
-  - `hybrid`: a scripted opencode task that plans with the plan agent and builds with the build agent, recording each backend's share of requests and tokens and the Bedrock $ per session. Once committed, the `up` cost box uses it for hybrid mode.
-- Metrics per run:
-  - TTFT p50/p95, ITL p50/p95, tokens/s per session and in total;
-  - GPU utilisation and memory (sampled with nvidia-smi), KV-cache usage;
-  - Spot $/h, and **$ per 1M output tokens** = $/h ÷ output tokens per hour × 1M.
-- Result schema: `bench/results/<scenario>-<date>.json` (git SHA, versions, model, revision, instance, AZ, Spot price, args, raw samples, summary).
-- `vramless bench <scenario>` (hidden) runs a scenario.
-- `scripts/gen-benchmarks-doc` builds `docs/benchmarks.md` from the result files. A CI check fails if a number in docs has no source file.
+**The tools** are Go programs in `bench/`, run from the repository against a stack that is up:
+
+| Program | Measures |
+|---|---|
+| `bench/overhead` | what the gateway adds to a request, against a mock model (`make bench-overhead`) |
+| `bench/coldstart` | wake → first token → off, each boot step timed |
+| `bench/context` | the largest context the engine serves |
+| `bench/sweep` | reading and writing speed at several contexts |
+| `bench/team` | how many people one GPU holds with full contexts, and with ordinary conversations (`-scenario everyday`) |
+| `bench/agentic` | a coding agent's session replayed on Bedrock's frontier models |
+
+**What was run** (files in `bench/results/`). A speed is the median of one session writing; *code* is its speed writing code, where that was measured apart.
+
+| Tier | Model and context | GPU | Tokens/s | File |
+|---|---|---|---|---|
+| Budget | Qwen4 35B-A3B, 1M | gr6.4xlarge | 102.6 | `budget-strata-iq4-gemini-2026-12-17.json` |
+| Budget | Muse Glimmer 1.5, 512K | g6.2xlarge | 30.6, code 59.2 | `budget-glimmer-g6-2xlarge-512k-2026-12-25.json` |
+| Premium | Qwen4 35B-A3B, 1M | g7.4xlarge | 242.9 | `budget-strata-g7-4xlarge-cuda13-2026-12-20.json` |
+| Premium | Qwen4 35B-A3B, 512K | g7.2xlarge | 245.7 | `budget-strata-g7-2xlarge-512k-2026-12-20.json` |
+| Premium | Muse Glimmer 1.5, 1M | g7.4xlarge | 94.4, code 244.4 | `premium-glimmer-g7-4xlarge-2026-12-24.json` |
+| Premium | Muse Glimmer 1.5, 512K | g7.2xlarge | 88.8, code 224.8 | `premium-glimmer-g7-2xlarge-512k-2026-12-25.json` |
+| Team | Qwen4 35B-A3B, 1M | g7e.2xlarge | 183.7; 96.7 each for 8 people | `team-everyday-2026-12-24.json` |
+| Team | Muse Glimmer 1.5, 1M | g7e.2xlarge | 214.6; 123.5 each for 8 people | `team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json` |
+
+- **How many people a team's GPU holds**, every context full: Qwen4, 5 at 1M or 10 at 512K (`team-capacity-2026-12-24.json`); Muse Glimmer 1.5, 4 or 8 (`team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`). A run passes when the first token comes within 10 s at p95, the slowest session writes at 30 tokens/s or more, and 95 % of the prompt comes from the cache. The limits are in each file and don't change to fit a result.
+- **A teammate who opens a very long conversation** slows the others while it loads. With Qwen4, four others wrote at 11 tokens/s instead of 132 for the 49 s a 1M context took (`team-everyday-2026-12-24.json`). With Muse Glimmer 1.5 they fell from 103.6 to 8.0 while 489,575 tokens loaded. Not solved ([#70](https://github.com/momoElbn/vramless/issues/70)).
+- **Settings compared:** llama.cpp against Strata on the Budget tier (`budget-context-*`, `budget-strata-*`; D24), six settings of Glimmer there (`budget-glimmer-g6-2xlarge-512k-settings-2026-12-25.json`; D38), and the first Team settings of Glimmer against the ones now in the catalog (`glimmer-team-first-settings-*`; D39).
+- **Coding tasks:** opencode's three tasks on each Muse Glimmer entry, in its tier's files.
+- **Cold starts:** `coldstart-2026-12-15.json` and `team-coldstart-2026-12-24.json`. The five that Phase 9 asks for are still open.
+- **Around the GPU:** the gateway's overhead (`gateway-overhead-2026-12-13.json`), a Spot GPU taken back (`spot-reclaim-2026-12-16.json`), Bedrock on a new account (`bedrock-*`), Spot scores (`spot-scores-2026-12-24.json`) and a month's estimated cost (`cost-month-2026-12-23.json`).
+
+**Dropped from the first plan:** wrapping `vllm bench serve` and a `vramless bench` command (the programs above replaced them), and runs with prefix caching off or other `--max-num-seqs` values, which no decision needs. The share of a hybrid session that the frontier model answers wasn't measured, so `up` gives no monthly figure for it.
 
 **Done when**
-- [ ] Harness unit tests (schema validation, the $/1M calculation) and the docs-source CI check are in place.
+- [x] Each enabled GPU model has a measured speed in the catalog, and a test fails when it isn't the one in its file (`TestSpeedsAreMeasured`).
+- [x] Each enabled Team model has a `team-capacity` result; `up` and `team context` enforce it.
+- [x] Each program that drives a GPU has unit tests, the pass limits of `bench/team` included.
+- [x] The site's checks fail on a number without a result file.
 
-**🟠 Live check:** all scenarios run once on g7e, with results and generated docs committed.
+**🟠 Live check**
+- [x] The runs above, on real Spot GPUs, with their results committed (docs/live-checks.md).
 
 **Cost cap:** $40.
 
@@ -1475,25 +1498,25 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Goal:** a department or a large team shares a pool of GPUs that grows and shrinks with traffic, and each person's requests land on a GPU that can hold their context. Team mode (Phase 12) is one GPU; this is the fifth way to run Vramless (D26). There is still no Kubernetes.
 
-**Needs:** Phase 12 (keys, quotas and usage in DynamoDB, the member role, per-person security group rules).
+**Needs:** Phase 12 (the team's members, reserved contexts and usage in DynamoDB, and the security group that follows the members' addresses). As in team mode there are no admins and no per-person IAM: the AWS account is the trust boundary.
 
 **How it works**
-- **Context classes.** The stack's config lists the context sizes it serves, for example `scale.classes: [256k, 512k, 1M]`. Each class is its own Auto Scaling group (min 0, max `scale.max` per class) whose launch template sets the engine's `max-model-len` and sequence limit for that class, on the same instance type and weights. A person's class is their opencode context setting (`VRAMLESS_CONTEXT` or the model's), so a 1M session is never placed on a GPU configured for many short ones.
-- **Load balancer.** One Application Load Balancer in the stack's VPC (the first always-on cost; nothing else bills while the pool is at zero). Its listener forwards on the header `X-Vramless-Class`, which the gateway sets, to the class's target group, with cookie stickiness per session so the prefix cache stays warm. The listener's certificate is the stack's self-signed one imported into ACM, so the laptop keeps pinning its SHA-256 fingerprint as in solo mode. The ALB's security group allows only the members' /32 rules or `team_cidr`, as in Phase 12.
+- **Context classes.** The stack's config lists the context sizes it serves, for example `scale.classes: [512k, 1M]`. Each class is its own Auto Scaling group (min 0, max `scale.max` per class) whose launch template sets the engine's `max-model-len` and sequence limit for that class, on the same instance type and weights. A person's class is the context they reserve when they join (Phase 12), so a 1M session is never placed on a GPU configured for many short ones.
+- **Load balancer.** One Application Load Balancer in the stack's VPC (the first always-on cost; nothing else bills while the pool is at zero). Its listener forwards on the header `X-Vramless-Class`, which the gateway sets, to the class's target group, with cookie stickiness per session so the prefix cache stays warm. The listener's certificate is the stack's self-signed one imported into ACM, so the laptop keeps pinning its SHA-256 fingerprint as in solo mode. The ALB's security group allows only the addresses of the members, as in Phase 12.
 - **Scaling.** Each agent publishes its KV-cache use and queue depth as CloudWatch metrics; a target-tracking policy per class scales out on them and scales in only after a cool-down. A scale-in is graceful: the agent stops accepting new streams (the target group's deregistration delay), finishes the ones running, and then lets the instance go. Spot reclaim keeps Phase 10's behaviour per instance.
 - **From zero.** A request to a class with no instance gets the ALB's 503; the gateway sets that class's desired capacity to 1 and answers from the fallback meanwhile, exactly as in solo mode. The idle timer is per class: the last instance of a class turns off after the idle timeout without a request.
-- **Quotas** are the per-key counters in DynamoDB, so a person's limit holds across instances.
+- **How many people an instance takes** is the `team-capacity` result of its model (Phase 13), counted in context units as in team mode.
 - **Cost.** `up`'s cost box and `vramless cost` show the load balancer's hourly price from the AWS Price List at run time (no number is written in the repository), the GPU hours per class, and the split per member from Phase 12. `vramless status` shows each class's instances, KV-cache use and queue.
 
 **Changes**
 - `deploy/terraform/solo` gains `scale = true` (requires `team = true`) with the ALB, listener rules, one target group and ASG per class, the metric policies and the imported certificate.
 - `internal/agent`: publishes the capacity metrics, drains on scale-in, reports its class on `/healthz`.
 - `internal/wake`: wakes a class's ASG; `internal/router`: picks the class from the session's context.
-- Commands: `vramless scale enable` (admin: turns a team stack into a scale stack), `scale classes`, `scale status`; `team join` works unchanged.
+- Commands: `vramless scale enable` (turns a team stack into a scale stack, for every member, and says so first), `scale classes`, `scale status`; `team join` works unchanged.
 
 **Done when**
 - [ ] Pure unit tests of the scaling decision (scale out on KV-cache use and queue, scale in only after the cool-down, never below the class's minimum), of the class choice from a context size, and of the drain (a stream running at scale-in finishes, a new one is refused).
-- [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; quotas hold across two agents sharing one DynamoDB table.
+- [ ] Fake-AWS tests: a request for a class with no instance wakes exactly that class's ASG once under concurrent requests; the members' reservations hold across the instances of a class.
 - [ ] A plan test of `scale = true`: the ALB, the listener rule on `X-Vramless-Class` for every class, one ASG and target group per class, no NAT gateway, the ALB's security group limited to the members' addresses, tags on everything.
 - [ ] `terraform validate`, tflint and checkov pass with `scale = true`.
 - [ ] The website's Scale card changes from "Coming" to what is released, and the site's checks pass.
@@ -1504,23 +1527,22 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ---
 
-### Phase 13B — Benchmarks for team and scale
+### Phase 13B — Benchmarks of scale mode
 
-**Goal:** the numbers that team and scale mode need before any document gives one: how many people one GPU holds, and how fast and how cheaply a pool grows. Same harness, schema and rules as Phase 13.
+**Goal:** the numbers scale mode needs before any document gives one: how fast and how cheaply a pool grows and shrinks. How many people one GPU holds is Phase 13's `team-capacity`.
 
-**Scenarios**
-- **Measured on 2026-12-24** (`bench/team`): `team-capacity` at 1M and 512K, with the KV cache as the catalog sets it, and `team-everyday` (`-scenario everyday`): ordinary conversations, 1 to 32 at once, and what a teammate who opens a very long context does to the others. Each session's conversation grows by about 2,000 tokens a question. While one member's 1M context was read for the first time (49 s), four others decoded at 11 tokens/s instead of 132, and while a 512K one was (21 s), at 113 instead of 142, one of them waiting 20.9 s for its first token (`bench/results/team-everyday-2026-12-24.json`).
-- `team-capacity`: on one g7e.2xlarge (96 GB), with Qwen4 35B-A3B at FP8, N simultaneous coding sessions (the `single-agent` workload) at 512k and at 1M tokens of context each, with the KV cache at FP8 and at the lowest precision the engine supports. It finds the largest N for which TTFT p95 and per-session decode speed stay within thresholds that the result file records, and it records memory at that N. Done for Qwen4: 5 people at 1M or 10 at 512K. Each other team model needs its own.
-- `scale-out`: a pool with three context classes under a ramp of sessions from zero: the time to add a GPU (cold, and with the weights already in S3), TTFT during the ramp, whether each session landed on its class, and how many requests the fallback answered while a class had no instance.
+**Needs:** Phase 13A. The rules, limits and file format are Phase 13's.
+
+**Scenarios**, in a new `bench/scale`:
+- `scale-out`: a pool with two context classes under a ramp of sessions from zero: the time to add a GPU (cold, and with the weights already in S3), the wait for the first token during the ramp, whether each session landed on its class, and how many requests the fallback answered while a class had no instance.
 - `scale-in`: sessions end and the pool shrinks: the number of streams cut off (must be zero), and the time until the last GPU is gone.
 - `scale-cost`: dollars per active session-hour at 1, 5, 10 and 20 sessions, with the load balancer's hours counted, against the same load on separate solo stacks.
 
 **Done when**
-- [ ] The scenarios are in the harness with unit tests of the thresholds' logic and the schema; `docs/benchmarks.md` regenerates from the result files and its CI check passes.
-- [x] `team-capacity` is committed and its result replaces "not measured yet" in PLAN.md and VRAMLESS.md; `up` and `team context` enforce it.
-- [ ] The CI check that ties each number to a file passes.
+- [ ] The scenarios are in `bench/scale`, with unit tests of the pass limits and the cost calculation.
 
-**🟠 Live check:** `team-capacity`, `scale-out`, `scale-in` and `scale-cost` each run once on the real stack; results and the regenerated docs are committed (`bench/results/team-capacity-<date>.json`, `scale-<date>.json`).
+**🟠 Live check**
+- [ ] Each scenario run once on a real pool, with its result committed (`bench/results/scale-<scenario>-<date>.json`).
 
 **Cost cap:** $50.
 
@@ -1531,11 +1553,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Goal:** a shorter cold start, measured the same way as in Phase 9.
 
 **Changes**
-- `vramless image build`: an EC2 Image Builder pipeline (or Packer) in the user's account that bakes the pinned vLLM image and the agent into an AMI; the profile uses it when present.
+- `vramless image build`: an EC2 Image Builder pipeline (or Packer) in the user's account that bakes the pinned engine image and the agent into an AMI; the stack uses it when it is there.
 - Documentation of why ASG warm pools aren't used (they don't support Spot).
 
 **Done when**
-- [ ] Image Builder Terraform validates, and the profile → AMI selection logic is tested.
+- [ ] Image Builder Terraform validates, and the choice of the AMI for a model is tested.
 
 **🟠 Live check:** at least 5 cold starts with the baked AMI, compared with the Phase 9 file in `bench/results/coldstart-ami-<date>.json`.
 
@@ -1550,7 +1572,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Changes**
 - Trace propagation gateway → agent → vLLM (using vLLM's OTel support if the pinned version has it; otherwise spans end at the agent).
 - `deploy/observability/docker-compose.yml` (OTel Collector, Prometheus, Tempo, Grafana) for solo mode, scraping the gateway and `/agent/metrics` through it.
-- Dashboards as JSON: Requests, GPU, Cost, Scale. Alert rules: GPU running with zero requests for more than 30 min; fallback share above 50 % for 15 min; hybrid Bedrock $ today above a set amount; quota rejections spiking.
+- Dashboards as JSON: Requests, GPU, Cost, Scale. Alert rules: GPU running with zero requests for more than 30 min; fallback share above 50 % for 15 min; hybrid Bedrock $ today above a set amount; members refused because the GPU is full.
 
 **Done when**
 - [ ] Dashboards JSON lint (`grafana-dashboard-linter` or a schema check) and promtool checks on the alert rules pass.
@@ -1569,9 +1591,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - `evals/`:
   - **tool-call conformance:** about 50 opencode-style requests with real tool schemas (valid JSON args, correct tool, parallel calls, no call when none is needed);
   - **coding:** a fixed subset of a public executable benchmark, plus 10 hand-written repo-edit tasks with tests;
-  - **latency SLO** from the `single-agent` scenario.
+  - **speed:** the wait for the first token and the writing speed, with Phase 13's limits.
 - The runner writes `evals/results/<model>-<revision>-<date>.json`.
-- The coding and conformance suites also run against the frontier models through the gateway (billed per token by their provider, within the cap), so `vramless models` shows Vramless's own score as a second bar next to Epoch's, on the same scale for the GPU models and the frontier models (D12).
+- The coding and conformance suites also run against the frontier models through the gateway (billed per token by their provider, within the cap), so `vramless models` can show Vramless's own score next to Terminal-Bench 4.1 (D34), on the same scale for the GPU models and the frontier models (D12).
 - CI:
   - the PR smoke eval runs `dev-tiny` through the gateway (conformance subset);
   - `eval-gpu.yml` is a manual workflow that uses GitHub OIDC into the account, brings a stack up, runs the suites, tears it down, and has a hard timeout;
@@ -1595,19 +1617,13 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - Grow the Phase 11 page in `site/` into the docs site (vramless.com): quickstart, how it works (the three diagrams), security and privacy, costs (generated from result files), team and hybrid guides, FAQ.
 - A GIF of a real session in the README.
 - Ads #2 "Scale to zero" and #3 "Spot node reclaimed", built only from result files.
-- **Issues for what's coming:** a short, clear and simple GitHub issue for each planned release and each open contribution, each with what it is, why, and how to start in a few lines, labelled `good first issue` where it is one. The roadmap on the site and in the README link to them.
+- **Issues for what's coming** (done 2026-12-25): one for each phase of v1.0.0 and each open contribution, linked from the README's roadmap, with `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct and templates. Left: the same links on the site.
 
 **Done when**
 - [ ] The docs-source CI check passes on the site.
 - [ ] The quickstart has been tested by someone who isn't the author, and their notes are in `docs/live-checks.md`.
 
 **Cost cap:** $0.
-
----
-
-### Phase 18 — Your own OpenAI-compatible API (taken into Phase 10A)
-
-Built in Phase 10A, on the same backend as OpenRouter (docs/decisions.md, D20): `apis.<name>` in the config, its key in SSM, and `X-Vramless-Backend: api`.
 
 ---
 
@@ -1630,9 +1646,9 @@ Built in Phase 10A, on the same backend as OpenRouter (docs/decisions.md, D20): 
 | 11D State in S3 | $5 |
 | 12 Team on ASG | $10 |
 | 12B More models per tier | $15 |
-| 13 Benchmarks | $40 |
+| 13 Solo and team benchmarks | $40 |
 | 13A Scale mode | $40 |
-| 13B Team and scale benchmarks | $50 |
+| 13B Scale benchmarks | $50 |
 | 14 Baked AMI | $10 |
 | 15 Observability | $5 |
 | 16 Evals | $20 |

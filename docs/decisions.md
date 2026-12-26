@@ -64,7 +64,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Decision.** Teams share the solo Auto Scaling group (team mode).
 
-**Why.** No control-plane or load-balancer cost for as many people as one GPU holds (measured in Phase 13B).
+**Why.** No control-plane or load-balancer cost for as many people as one GPU holds (measured in Phase 13).
 
 **Turned down.** Kubernetes (D10).
 
@@ -248,7 +248,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Why.** AWS set this account's quota for every Claude model to 0 and refused an increase, so new users would likely hit the same wall. Kimi K3.1 is open-weight, leads the independent coding scores among the models reachable from ca-central-1 without a quota request (Phase 10 commits them), and has a usable quota in a new account, so the GPU quota is the only request a new user makes. Only Claude has a Canada route from ca-central-1, so "stays in Canada" would mean a model most accounts can't use. The other Bedrock models are one choice away in the Frontier box, each with one coding score on the same scale and its price per 1M tokens; `routing: country` keeps Canada-only routing for those who need it.
 
-**Turned down.** Sonnet 5.5 as the default (a quota AWS refuses); keeping "stays in Canada" as the promise; the person's own OpenAI-compatible API in Phase 10 (left to a later phase for contributors, Phase 18); vendor-reported benchmarks (each vendor picks its own). Its provider choice was superseded by D20, then restored by D21.
+**Turned down.** Sonnet 5.5 as the default (a quota AWS refuses); keeping "stays in Canada" as the promise; the person's own OpenAI-compatible API in Phase 10 (built later, in Phase 10A); vendor-reported benchmarks (each vendor picks its own). Its provider choice was superseded by D20, then restored by D21.
 
 ---
 
