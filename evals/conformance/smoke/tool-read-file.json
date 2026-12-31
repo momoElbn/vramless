@@ -1,0 +1,20 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What does internal/cart/cart.go do?"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "internal/cart/cart\\.go$"
+        }
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

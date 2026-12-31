@@ -42,7 +42,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000" # the gateway reaches it; nothing else on the network does
     volumes:
-      - hf-cache:/root/.cache/huggingface # the weights download once
+      # The weights download once. CI sets VRAMLESS_HF_CACHE to a directory it
+      # caches; otherwise they stay in a Docker volume.
+      - ${VRAMLESS_HF_CACHE:-hf-cache}:/root/.cache/huggingface
     shm_size: 4gb
     cap_add: [SYS_NICE]
     security_opt: ["seccomp=unconfined"] # what vLLM's CPU docs ask for

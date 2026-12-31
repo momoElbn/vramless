@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-13",
+  "model": "run",
+  "covers": ["sibling"],
+  "hf_repo": "Example/Big-GGUF",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "engine": "strata",
+  "image": "ghcr.io/example/strata@sha256:abababababababababababababababababababababababababababababababab",
+  "args": ["CONTEXT=524288", "MODEL=Q4"],
+  "suite_version": "suitefixture",
+  "pass": true
+}

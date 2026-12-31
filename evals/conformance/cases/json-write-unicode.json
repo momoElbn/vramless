@@ -1,0 +1,26 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create locales/welcome.txt with the write tool, with exactly these lines:\n\n```\nBienvenue à la boutique, où l'été dure toute l'année\nようこそ、お店へ\nДобро пожаловать 🛒\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "locales/welcome\\.txt$"
+        },
+        "contains": {
+          "content": [
+            "Bienvenue à la boutique, où l'été dure toute l'année",
+            "ようこそ、お店へ",
+            "Добро пожаловать 🛒"
+          ]
+        }
+      }
+    ]
+  ]
+}

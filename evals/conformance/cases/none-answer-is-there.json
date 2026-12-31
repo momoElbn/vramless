@@ -1,0 +1,28 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Which port does the API listen on by default?"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/internal/api/server.go\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: package api\n2: \n3: import \"net/http\"\n4: \n5: const defaultPort = 8087\n6: \n7: // New returns the shop's HTTP server.\n8: func New(h http.Handler) *http.Server {\n9: \treturn &http.Server{Addr: \":8087\", Handler: h}\n10: }",
+      "tool_call_id": "call_1"
+    }
+  ]
+}

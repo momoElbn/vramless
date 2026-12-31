@@ -1,0 +1,46 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "In web/src/CartBadge.tsx, only show the count when it is over 0: `{count > 0 && <span>{count}</span>}`. Edit the file."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/web/src/CartBadge.tsx\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: export function CartBadge({ count, onOpen }: Props) {\n2:   return (\n3:     <button className=\"badge\" onClick={onOpen}>\n4:       {count}\n5:     </button>\n6:   );\n7: }",
+      "tool_call_id": "call_1"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "edit",
+        "match": {
+          "path": "CartBadge\\.tsx$"
+        },
+        "contains": {
+          "newString": [
+            "{count > 0 && <span>{count}</span>}"
+          ],
+          "oldString": [
+            "{count}"
+          ]
+        }
+      }
+    ]
+  ]
+}

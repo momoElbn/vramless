@@ -1,0 +1,55 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Total in internal/cart/cart.go forgets the quantity. Fix it."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/internal/cart/cart.go\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: package cart\n2: \n3: import \"errors\"\n4: \n5: // ErrOutOfStock is returned when the store has less than was asked for.\n6: var ErrOutOfStock = errors.New(\"out of stock\")\n7: \n8: // Line is one product in the cart.\n9: type Line struct {\n10: \tSKU      string\n11: \tQuantity int\n12: \tPrice    int // cents\n13: }\n14: \n15: // Total is the price of all lines, in cents.\n16: func Total(lines []Line) int {\n17: \tsum := 0\n18: \tfor _, l := range lines {\n19: \t\tsum += l.Price\n20: \t}\n21: \treturn sum\n22: }",
+      "tool_call_id": "call_1"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"path\": \"/home/dev/shop/internal/cart/cart.go\", \"oldString\": \"\\t\\tsum += l.Price\", \"newString\": \"\\t\\tsum += l.Price * l.Quantity\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "Edit applied successfully.",
+      "tool_call_id": "call_2"
+    },
+    {
+      "role": "assistant",
+      "content": "Total now multiplies each line's price by its quantity."
+    },
+    {
+      "role": "user",
+      "content": "Why was it wrong before? Explain it to me with an example, no code changes."
+    }
+  ]
+}

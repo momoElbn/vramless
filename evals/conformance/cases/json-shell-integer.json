@@ -1,0 +1,20 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Run `go test ./...` with a timeout of 5 minutes."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "shell",
+        "match": {
+          "command": "go test \\./\\.\\.\\.",
+          "timeout": "^300000$"
+        }
+      }
+    ]
+  ]
+}

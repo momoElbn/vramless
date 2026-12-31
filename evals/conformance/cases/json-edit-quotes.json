@@ -1,0 +1,43 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "In config/shop.json, change the message to: Free shipping from \"75 $\"\nKeep it valid JSON."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/config/shop.json\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: {\n2:   \"currency\": \"CAD\",\n3:   \"free_shipping_from\": 5000,\n4:   \"message\": \"Free shipping from \\\"50 $\\\"\"\n5: }",
+      "tool_call_id": "call_1"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "edit",
+        "match": {
+          "path": "config/shop\\.json$"
+        },
+        "contains": {
+          "newString": [
+            "\\\"75 $\\\""
+          ]
+        }
+      }
+    ]
+  ]
+}

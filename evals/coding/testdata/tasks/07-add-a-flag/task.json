@@ -1,0 +1,5 @@
+{
+  "module": "example.com/wordcount",
+  "instruction": "Add a flag `-min` to this program: `-min 4` leaves out the words with fewer than 4 letters, so that `-top` counts only the others. Without the flag, nothing changes. A letter is a character, not a byte: \"été\" has 3. A value under 1 is refused as `-top` does it: a message on standard error, and exit code 2.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

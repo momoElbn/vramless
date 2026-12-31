@@ -14,17 +14,22 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/momoElbn/vramless/evals"
 	"github.com/momoElbn/vramless/internal/catalog"
 )
 
 // TestCatalogIsValid is the CI gate for models/catalog.yaml, including the
-// rule that a stable model needs a results file in evals/results/.
+// rule that a stable model needs a passing results file in evals/results/.
 func TestCatalogIsValid(t *testing.T) {
 	c, err := catalog.Parse(catalogYAML)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if err := c.Validate(evalResults(t)); err != nil {
+	suite, err := evals.Version(evals.Files)
+	if err != nil {
+		t.Fatalf("suite version: %v", err)
+	}
+	if err := c.Validate(evalResults(t), suite); err != nil {
 		t.Fatalf("Validate:\n%v", err)
 	}
 }

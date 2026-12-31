@@ -1,0 +1,21 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Read 50 lines of internal/api/server.go, starting at line 200."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "internal/api/server\\.go$",
+          "offset": "^200$",
+          "limit": "^50$"
+        }
+      }
+    ]
+  ]
+}

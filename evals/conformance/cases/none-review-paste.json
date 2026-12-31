@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Here is a function I'm thinking about. Is there a security problem in it? Answer from what you see here.\n\n```go\n// Stock is how many of a product are left.\nfunc Stock(db *sql.DB, sku string) (int, error) {\n\tvar n int\n\terr := db.QueryRow(\"SELECT quantity FROM stock WHERE sku = '\" + sku + \"'\").Scan(&n)\n\treturn n, err\n}\n```"
+    }
+  ]
+}

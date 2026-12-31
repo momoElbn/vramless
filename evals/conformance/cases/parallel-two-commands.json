@@ -1,0 +1,27 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Run `git status --short` and `go vet ./...` as two separate shell calls. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "shell",
+        "match": {
+          "command": "git status --short"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "shell",
+        "match": {
+          "command": "go vet \\./\\.\\.\\."
+        }
+      }
+    ]
+  ]
+}

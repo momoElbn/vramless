@@ -1,0 +1,46 @@
+# The sibling is stable; the run was of the other entry of the same build.
+models:
+  - id: run
+    family: test
+    variant: 512K
+    tier: premium
+    status: candidate
+    hf_repo: Example/Big-GGUF
+    revision: 0123456789abcdef0123456789abcdef01234567
+    served_name: vramless/run
+    instance_types: [g7.2xlarge]
+    root_gb: 120
+    engine: strata
+    image: ghcr.io/example/strata@sha256:abababababababababababababababababababababababababababababababab
+    files: [Q4/a.gguf, Q4/b.gguf]
+    args: [CONTEXT=524288, MODEL=Q4]
+    max_concurrency: 1
+  - id: sibling
+    family: test
+    variant: 1M
+    tier: premium
+    status: stable
+    hf_repo: Example/Big-GGUF
+    revision: 0123456789abcdef0123456789abcdef01234567
+    served_name: vramless/sibling
+    instance_types: [g7.4xlarge]
+    root_gb: 120
+    engine: strata
+    image: ghcr.io/example/strata@sha256:abababababababababababababababababababababababababababababababab
+    files: [Q4/a.gguf, Q4/b.gguf]
+    args: [CONTEXT=1048576, MODEL=Q4]
+    max_concurrency: 1
+
+fallbacks:
+  sonnet:
+    name: Example Model 1
+    bedrock_model_id: example.model-1
+    default: true
+    endpoint: converse
+    profiles: { ca: ca.example.model-1, global: global.example.model-1 }
+    context: 1000000
+    max_output: 128000
+    prices:
+      ca: { in: 1.25, out: 2.5, cache_read: 0.125, cache_write: 1.5 }
+      global: { in: 1.1, out: 2.2 }
+    price_date: 2026-12-13

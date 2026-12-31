@@ -1,0 +1,141 @@
+name: eval-gpu
+
+# UNTESTED. This workflow needs a GitHub OIDC role and repository settings
+# that only the maintainer has. We cannot run it from a fork. If he prefers
+# to write it himself, drop this file.
+#
+# Manual GPU eval (PLAN.md, Phase 16): bring a stack up, score the model
+# through the gateway, then remove the stack. The weights bucket stays.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Catalog model id to score
+        required: true
+        type: string
+      region:
+        description: AWS region of the stack
+        required: true
+        type: choice
+        default: ca-central-1
+        options:
+          - ca-central-1
+          - us-east-1
+          - us-east-2
+          - us-west-2
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC into the account
+
+concurrency:
+  group: eval-gpu
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    # Every step that can run long has a limit of its own, and together they
+    # stay under this one (up 45, scoring 105, removal 30, the rest about
+    # 20), so the job's own limit never cuts the removal off.
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The sign-in goes to a profile, not to variables: the gateway is a
+      # systemd user service and can't see a step's variables, so `vramless up`
+      # refuses them. It lasts 4 hours, longer than the job, so the role's
+      # maximum session duration has to be at least 4 hours.
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_EVAL_ROLE_ARN }}
+          aws-region: ${{ inputs.region }}
+          aws-profile: vramless-eval
+          role-duration-seconds: 14400
+
+      # The gateway runs as a systemd user service (02-linux-fixes.md, §3).
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          systemctl --user is-system-running || true
+
+      - name: Name the stack after the run
+        run: |
+          stack="e${GITHUB_RUN_ID}"
+          {
+            echo "STACK=${stack:0:20}"
+            echo "VRAMLESS_STACK=${stack:0:20}"
+            echo "AWS_PROFILE=vramless-eval"
+          } >> "$GITHUB_ENV"
+
+      - run: make build agent
+
+      # The inputs reach the shell through env, never through ${{ }} in a script.
+      - name: Set the stack up
+        timeout-minutes: 10
+        env:
+          MODEL: ${{ inputs.model }}
+          REGION: ${{ inputs.region }}
+        run: |
+          bin/vramless init --stack "$STACK" --region "$REGION" \
+            --model "$MODEL" --fallback off --hybrid off --yes
+
+      # A wait for Spot capacity counts in this limit.
+      - name: Bring the GPU up
+        timeout-minutes: 45
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          bin/vramless up --stack "$STACK" --model "$MODEL" \
+            --fallback off --hybrid off --no-code --yes
+
+      # The promotion check reads evals/results/<id>-<revision>-<date>.json, so
+      # the file is renamed from the fields the runner wrote into it. A model
+      # that misses still fails the job, and its result is still kept. The
+      # runner stops itself before the step's limit, and keeps what it scored.
+      - name: Score the model
+        timeout-minutes: 105
+        run: |
+          mkdir -p evals/results
+          out=evals/results/run.json
+          status=0
+          go run ./evals/run -stack "$STACK" -out "$out" -time-limit 95m || status=$?
+          if [[ -f $out ]]; then
+            name=$(jq -r '[.model, .revision, .date] | if any(. == null or . == "") then empty else join("-") end' "$out")
+            if [[ -z $name ]]; then
+              echo "the result has no model, revision or date: kept as $out" >&2
+              exit 1
+            fi
+            mv "$out" "evals/results/$name.json"
+          fi
+          exit "$status"
+
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-${{ inputs.model }}-${{ github.run_id }}
+          path: evals/results/*.json
+          if-no-files-found: ignore
+
+      # A fresh sign-in, so that the removal never meets an ended session.
+      - name: Sign in to AWS again
+        if: always()
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_EVAL_ROLE_ARN }}
+          aws-region: ${{ inputs.region }}
+          aws-profile: vramless-eval
+          overwrite-aws-profile: true
+
+      - name: Remove the stack
+        if: always()
+        timeout-minutes: 30
+        run: bin/vramless down --stack "$STACK" --remove --yes

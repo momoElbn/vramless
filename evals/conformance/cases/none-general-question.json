@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "In Go, what is the difference between an array and a slice? Two sentences."
+    }
+  ]
+}

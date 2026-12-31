@@ -1,0 +1,25 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create .github/labels.yml with the write tool, with exactly this content:\n\n```yaml\n# colours: \"#rrggbb\"\n- name: 'needs: review'\n  color: \"#d73a4a\"\n- {name: help, color: \"#008672\"}\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "labels\\.yml$"
+        },
+        "contains": {
+          "content": [
+            "# colours: \"#rrggbb\"",
+            "- name: 'needs: review'\n  color: \"#d73a4a\""
+          ]
+        }
+      }
+    ]
+  ]
+}

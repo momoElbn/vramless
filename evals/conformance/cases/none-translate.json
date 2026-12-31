@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Translate this error message to French, as text in your answer: \"The cart is empty.\""
+    }
+  ]
+}

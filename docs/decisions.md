@@ -1078,6 +1078,36 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 **Turned down.** Switching by itself: it would spend money nobody agreed to. Reading a plan's usage with its stored sign-in.
 
+## D90: An eval scores only what the model did
+
+**Decision.** (2026-12-31) In Phase 16's evals, a miss is the model's or it isn't a result:
+
+- **A server in trouble is never scored.** A status of 408, 429 or 5xx, an answer that breaks off (streamed or whole), or no answer: the request is sent again after a wait, or the coding attempt starts over in a new container. The waits add up to about twenty minutes; then the run stops, and `-resume` goes on from the result file, only with the same build, suite and output limit. A refusal (another 4xx), a malformed answer and a request whose time ran out, also while the model was still answering, are the build's, and count.
+- **Only the GPU's answers are scored.** When the gateway names another backend, in its header or, after a wait for the GPU, in a trailer, the run stops.
+- **The task's own tests decide.** Before a coding task is checked, its `go.mod` and the repository's test files are put back, and the test files the model added are taken out, except where the tests are the work (`keep_tests`). Every check runs with `-count=1`.
+- **Each task has other right answers and usual mistakes,** as scripts in its `right/` and `wrong/` folders. A right one has to pass and a wrong one has to fail, in `go test ./evals/coding`. A task whose words allow two answers is rewritten.
+- **A case gives the model what it needs.** A conformance case doesn't leave a look at the project as the sensible first step when it expects another tool, and a valid-json case names its tool, so that it tests the JSON.
+- **A valid-json case without the expected call is a miss,** also when the calls made are valid JSON: the case can't test what it is for. This was decided after the first round, and kept as it was when the runs were made.
+- **The speed runs start with one answer that isn't timed,** for a server that was quiet.
+- **The edit tool does what its description says:** when there is no exact match, it ignores typographic quotes, dashes and spaces, then white space at the ends of lines.
+
+**Why.** The first GPU run (2026-12-30) missed on cases whose words allowed what the model did: rounding a fraction of a cent up instead of to the nearest cent (`01-fix-discount`), and looking at the project before a question or a test run (`json-question-nested`, `tool-ask`, `tool-run-tests`). Reading the suite for that found the rest. The limits stay as they were. The cases changed, so the suite has a new hash, and a result of the old one counts for no promotion.
+
+**Turned down.** Several tries of each case, by majority: the limits were set for one. Checking that every hidden test ran: only code written to fool the check gets past the rules above, which is no model's usual mistake.
+
+## D91: A new model joins a tier only by doing better than the tier's best build, or as well and faster
+
+**Decision.** (2026-12-31) A model that a tier doesn't have yet is run through the evals with the same suite version and on the same GPU type as the tier's best build. **It must pass the gate:** conformance of at least 90 %, every valid-json case, and both speed limits. Then it joins the tier in one of two ways:
+
+- **Better, and at most a bit slower:** its coding score is at least 2 tries above the best build's (2 of 30 tries, 6.7 points), its conformance share is not lower, and it writes at least 90 % as fast (tokens a second, p50).
+- **As good, and faster:** its coding score and its conformance share are both at least the best build's, and it writes at least 10 % faster.
+
+The tier's best build is the one with the highest coding score, then the highest conformance share, then the fastest, whether or not it passes the gate. **At the top:** when the best build's coding score is within 2 tries of 30 of 30, *better* means 30 of 30 and at least 2 conformance cases more than the best build; where that would be more than 50 of 50, only the second way is open. Terminal-Bench (D34) still filters first: when it and the evals rank a tier's builds differently, the candidate must beat the best build on both.
+
+**Why.** One try of thirty is 3.3 points and one case of fifty is 2, so a lead of one is luck as often as skill. A model that scores as well as the best build and writes clearly faster is worth having, and so is one that scores clearly better and writes a little slower; one that scores lower doesn't join, however fast. The builds of the first round solved nearly every task (`evals/results/`), so at the top coding alone can't tell them apart: conformance decides, and where the best build is near 50 of 50, speed does. The gate comes first, so that no model joins below the rules the catalog's models are held to, also in a tier where no build passes yet. The 10 % margins keep the small differences between runs from deciding.
+
+**Turned down.** A strictly higher score: one lucky try would decide. Winning on two separate runs: it doubles each candidate's GPU cost. One sum of the parts: it hides what a candidate trades away. Admitting any candidate that passes the gate in a tier where no build does: it could code worse than what the tier has. Only the first way, with a 95 % speed margin: after the first round, a budget candidate would have needed 50 of 50 conformance cases. A faster model that scores lower: a tier is chosen for what its model gets right first.
+
 ---
 
 ## Research behind the decisions

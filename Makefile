@@ -34,7 +34,7 @@ define arch_copy
 { printf '<!-- Copy of %s at the repository root. Edit that file, then run `make docs`. -->\n\n' "$(1)"; cat "$(1)"; }
 endef
 
-.PHONY: build agent lint test tf-lint tf-test e2e-local bench-overhead cloud-leaks docs docs-check
+.PHONY: build agent lint test tf-lint tf-test e2e-local eval-smoke bench-overhead cloud-leaks docs docs-check
 
 ## build: build bin/vramless and bin/vramless-agent (static, no CGO)
 build: agent
@@ -77,6 +77,10 @@ tf-test:
 ## e2e-local: gateway + opencode config against a local CPU model (starts deploy/dev/docker-compose.yml; E2E_BACKEND_URL uses your own server)
 e2e-local:
 	scripts/e2e-local.sh
+
+## eval-smoke: CI conformance subset against local dev-tiny, then the same model with the wrong tool-call parser
+eval-smoke:
+	scripts/eval-smoke.sh
 
 ## bench-overhead: measure what the gateway adds, with the mock backend (writes bench/results/gateway-overhead-<date>.json)
 bench-overhead:

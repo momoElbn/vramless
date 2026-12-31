@@ -1,0 +1,5 @@
+{
+  "module": "example.com/report",
+  "instruction": "`Print` in `report.go` has the same code three times, once for each table. Move it into one function that prints a table, and use it for all three. The output must stay exactly the same, byte for byte, and `Print` keeps its signature.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

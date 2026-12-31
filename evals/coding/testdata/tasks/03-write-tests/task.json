@@ -1,0 +1,6 @@
+{
+  "module": "example.com/version",
+  "instruction": "`version.go` has no tests. Write them, in `version_test.go`: they should cover everything the comments promise, so that a mistake in any of it makes a test fail. Don't change `version.go`.",
+  "check": "bash check.sh",
+  "keep_tests": true
+}

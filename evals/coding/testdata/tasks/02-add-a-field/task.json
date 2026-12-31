@@ -1,0 +1,5 @@
+{
+  "module": "example.com/crm",
+  "instruction": "A customer can now have a phone number. Add a field `Phone` (a string, which may be empty) to `customer.Customer`, and carry it through the project:\n\n- the JSON file has it as `phone`, and leaves the key out when the number is empty. Files written before this change must still load.\n- the CSV export has it as its last column, `phone`.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

@@ -1,0 +1,27 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Search the code for STRIPE_KEY and, separately, for PAYPAL_KEY: two searches. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "STRIPE_KEY"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "PAYPAL_KEY"
+        }
+      }
+    ]
+  ]
+}

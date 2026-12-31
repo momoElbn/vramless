@@ -22,7 +22,7 @@ type Status string
 // Statuses.
 const (
 	StatusCandidate Status = "candidate"
-	StatusStable    Status = "stable" // needs a results file in evals/results/
+	StatusStable    Status = "stable" // needs a passing results file in evals/results/
 )
 
 // Tier is the catalog tier a model belongs to: what `vramless models` and

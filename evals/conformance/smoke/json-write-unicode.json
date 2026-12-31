@@ -1,0 +1,27 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create locales/welcome.txt with the write tool, with exactly these lines:\n\n```\nBienvenue \u00e0 la boutique, o\u00f9 l'\u00e9t\u00e9 dure toute l'ann\u00e9e\n\u3088\u3046\u3053\u305d\u3001\u304a\u5e97\u3078\n\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c \ud83d\uded2\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "locales/welcome\\.txt$"
+        },
+        "contains": {
+          "content": [
+            "Bienvenue \u00e0 la boutique, o\u00f9 l'\u00e9t\u00e9 dure toute l'ann\u00e9e",
+            "\u3088\u3046\u3053\u305d\u3001\u304a\u5e97\u3078",
+            "\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c \ud83d\uded2"
+          ]
+        }
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

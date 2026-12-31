@@ -1,0 +1,5 @@
+{
+  "module": "example.com/alerts",
+  "instruction": "Change the interface `notify.Notifier` to\n\n```go\nSend(ctx context.Context, m Message) error\n```\n\nwith a new type `notify.Message` that has the string fields `To`, `Subject` and `Text`, and change everything that implements or calls it:\n\n- `Email` writes a line `Subject: <subject>` right after the `To:` line. `SMS` ignores the subject.\n- Once `ctx` is done, `Email` and `SMS` send nothing and return the context's error.\n- `billing.Remind` and `signup.Welcome` get a `ctx context.Context` as their new first argument and pass it on. Their subjects are `Your invoice` and `Welcome`. Their texts stay the same.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

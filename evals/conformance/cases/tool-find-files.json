@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Which Go test files does this project have? I only need their paths."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "glob",
+        "match": {
+          "pattern": "_test\\.go$"
+        }
+      }
+    ]
+  ]
+}

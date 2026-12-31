@@ -1,0 +1,41 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Rename the variable `qty` to `quantity` everywhere in web/src/order.ts. Use one edit call that replaces every occurrence."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/web/src/order.ts\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: export function line(qty: number, price: number) {\n2:   if (qty < 1) throw new Error(`bad qty: ${qty}`);\n3:   return qty * price;\n4: }",
+      "tool_call_id": "call_1"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "edit",
+        "match": {
+          "path": "order\\.ts$",
+          "oldString": "qty",
+          "newString": "quantity",
+          "replaceAll": "^true$"
+        }
+      }
+    ]
+  ]
+}

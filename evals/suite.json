@@ -1,0 +1,19 @@
+{
+  "limits": {
+    "conformance_min_share": 0.9,
+    "conformance_all_of": ["valid-json"],
+    "speed_max_ttft_p95_s": 10,
+    "speed_min_tokens_per_s": 30
+  },
+  "request_timeout_s": 900,
+  "coding": {
+    "repeats": 3,
+    "max_turns": 60,
+    "max_minutes": 20
+  },
+  "speed": {
+    "repeats": 5,
+    "tokens": 512,
+    "prompt": "Explain in detail how a hash map works, how it grows, and what makes it slow. Write at least 800 words, and include an example in Go."
+  }
+}

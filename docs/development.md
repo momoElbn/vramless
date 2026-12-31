@@ -14,6 +14,7 @@ make tf-lint      # terraform fmt and validate, tflint, checkov (needs Terraform
 make tf-test      # plans the Terraform module against a fake AWS; no account needed
 make cloud-leaks  # lists AWS resources tagged vramless:managed=true (read-only)
 make e2e-local    # gateway + opencode config against a local CPU model (Docker; see below)
+make eval-smoke   # CI conformance subset against local dev-tiny, then the wrong tool-call parser
 make bench-overhead  # what the gateway adds, measured with the mock backend
 export VRAMLESS_API_KEY=$(openssl rand -hex 32)            # clients send it as a bearer key; serve won't start without it
 bin/vramless serve --backend-url http://127.0.0.1:8000/v1   # the gateway in front of any OpenAI-compatible server
@@ -78,3 +79,19 @@ bin/vramless up --model qwen4-35b             # the first run copies the weights
 ```
 
 Later starts read the weights from the bucket. `--tier budget` serves the same model at 4-bit (UD-IQ4_XS, with the 8-bit n-gram table) on a much cheaper GPU (one L4) through [Strata](https://github.com/Niko1221/Strata), with 1,048,576 tokens of context; `--tier premium` serves it on one RTX PRO 4500. Its measured speed is in `bench/results/budget-strata-iq4-gemini-2026-12-17.json`.
+
+## Evals
+
+The runner scores a model as Vramless serves it: tool-call conformance, coding tasks, and speed. With `-stack` it reads the gateway and the API key, and changes nothing in AWS.
+
+```sh
+go run ./evals/run -base-url http://127.0.0.1:8000/v1 -model dev-tiny   # a local server
+go run ./evals/run -stack eval-qwen                                      # a stack that is up
+make eval-smoke                                                          # the CI subset, then the broken parser
+```
+
+`make eval-smoke` starts `deploy/dev/docker-compose.yml`, puts the gateway in front, and runs the cases in `evals/conformance/smoke`. It then starts `deploy/dev/docker-compose.broken.yml` and passes only when that run fails. The smoke cases ask for a tool call and run at temperature 0, so a small CPU model can pass them twice. They are not part of the suite hash.
+
+A run waits for a server in trouble (a 5xx, a 429, an answer that breaks off) for about twenty minutes in all, then stops; `-resume <file>` goes on where it stopped, and refuses a file of another build, suite or output limit. Such trouble is never counted against the model; a request whose time runs out is (`docs/decisions.md`, D90).
+
+A coding task is a folder of `evals/coding/testdata/tasks`: `task.json`, `repo/` (what the model gets), `hidden/` (the tests the check adds), `solution/`, and scripts in `right/` and `wrong/` that change the repository as a model might. `go test ./evals/coding` needs Docker: the untouched repository and every `wrong/` script have to fail the check, and the solution and every `right/` script have to pass it.

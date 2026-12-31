@@ -1,0 +1,5 @@
+{
+  "module": "example.com/shop",
+  "instruction": "Customers report two problems with the product list:\n\n- With 25 products, the 10th and the 20th are on no page.\n- The last page says that another page comes after it, and that one is empty.\n\nFind the causes and fix them. The comments say how each function should behave.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

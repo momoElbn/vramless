@@ -15,7 +15,17 @@ import (
 // evalFiles holds the results file that makes testdata/valid.yaml's stable
 // model valid.
 var evalFiles = fstest.MapFS{
-	"big-0123456789abcdef0123456789abcdef01234567-2026-12-13.json": {Data: []byte("{}")},
+	"big-0123456789abcdef0123456789abcdef01234567-2026-12-13.json": {Data: []byte(`{
+  "date": "2026-12-13",
+  "model": "big",
+  "hf_repo": "Example/Big-FP8",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab",
+  "args": ["--enable-prefix-caching", "--max-model-len", "auto"],
+  "suite_version": "suitefixture",
+  "pass": true
+}`)},
 	"README.md": {Data: []byte("not a result")},
 }
 
@@ -33,7 +43,7 @@ func TestValidCatalogLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if err := c.Validate(evalFiles); err != nil {
+	if err := c.Validate(evalFiles, testSuite); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
 
@@ -88,13 +98,13 @@ func TestStableNeedsEvalResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Validate(fstest.MapFS{"big-ffffffffffffffffffffffffffffffffffffffff-2026-12-13.json": {}})
+	err = c.Validate(fstest.MapFS{"big-ffffffffffffffffffffffffffffffffffffffff-2026-12-13.json": {}}, testSuite)
 	want := "status stable needs evals/results/big-0123456789abcdef0123456789abcdef01234567-*.json"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Validate without a matching eval file: err = %v, want %q", err, want)
 	}
 	// Without the eval files (an installed CLI), the evidence check is skipped.
-	if err := c.Validate(nil); err != nil {
+	if err := c.Validate(nil, ""); err != nil {
 		t.Errorf("Validate(nil): %v", err)
 	}
 }
@@ -150,7 +160,7 @@ func TestInvalidFixtures(t *testing.T) {
 			}
 			c, err := load(t, path)
 			if err == nil {
-				err = c.Validate(evalFiles)
+				err = c.Validate(evalFiles, testSuite)
 				// Validate joins one error per line: a fixture must break one rule.
 				if n := strings.Count(fmt.Sprint(err), "\n") + 1; err != nil && n != 1 {
 					t.Errorf("%d errors, want exactly 1:\n%v", n, err)
@@ -177,7 +187,7 @@ func TestValidateEmptyCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Validate(nil); err == nil || !strings.Contains(err.Error(), "has none") {
+	if err := c.Validate(nil, ""); err == nil || !strings.Contains(err.Error(), "has none") {
 		t.Errorf("Validate(empty): err = %v, want one saying there are no models", err)
 	}
 }

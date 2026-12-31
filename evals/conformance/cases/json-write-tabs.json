@@ -1,0 +1,20 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create a Makefile in the project's root with the write tool. It has one target, `test`, that runs `go test ./...`. Makefiles need a tab before the command."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "Makefile$",
+          "content": "(?m)^test:.*\\n\\t@?go test \\./\\.\\.\\."
+        }
+      }
+    ]
+  ]
+}

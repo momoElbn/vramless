@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Write me a one-line commit message for this change. Only the message, I'll commit it myself.\n\n```diff\n-\t\tsum += l.Price\n+\t\tsum += l.Price * l.Quantity\n```"
+    }
+  ]
+}

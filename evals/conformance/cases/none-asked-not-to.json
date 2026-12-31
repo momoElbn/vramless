@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Don't use any tool and don't change anything. Just tell me: is `getUserData2` a good function name, and why?"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "module": "example.com/shipping",
+  "instruction": "A price in `rates.go` is wrong: an express parcel to Norway of more than 10 kg and up to 20 kg costs 104.50, not 140.50. Correct it. Every other price is right and must stay as it is.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

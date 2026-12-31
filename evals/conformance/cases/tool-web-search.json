@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Search the web for the release notes of the latest PostgreSQL version."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "websearch",
+        "match": {
+          "query": "(?i)postgres"
+        }
+      }
+    ]
+  ]
+}

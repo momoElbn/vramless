@@ -1,0 +1,24 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create scripts/greet.sh with the write tool. It has exactly these two lines:\n\n```sh\n#!/bin/sh\necho \"It's \\\"done\\\"\"\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "scripts/greet\\.sh$"
+        },
+        "contains": {
+          "content": [
+            "#!/bin/sh\necho \"It's \\\"done\\\"\""
+          ]
+        }
+      }
+    ]
+  ]
+}

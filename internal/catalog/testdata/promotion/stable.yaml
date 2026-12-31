@@ -1,0 +1,30 @@
+# One stable model, for the promotion check's fixtures.
+models:
+  - id: big
+    family: test
+    variant: 1M
+    tier: team
+    status: stable
+    hf_repo: Example/Big-FP8
+    revision: 0123456789abcdef0123456789abcdef01234567
+    served_name: vramless/big
+    instance_types: [g7e.2xlarge]
+    root_gb: 150
+    image: vllm/vllm-openai:v1@sha256:abababababababababababababababababababababababababababababababab
+    args: [--enable-prefix-caching, --max-model-len, auto]
+    max_concurrency: 16
+    fallback: sonnet
+
+fallbacks:
+  sonnet:
+    name: Example Model 1
+    bedrock_model_id: example.model-1
+    default: true
+    endpoint: converse
+    profiles: { ca: ca.example.model-1, global: global.example.model-1 }
+    context: 1000000
+    max_output: 128000
+    prices:
+      ca: { in: 1.25, out: 2.5, cache_read: 0.125, cache_write: 1.5 }
+      global: { in: 1.1, out: 2.2 }
+    price_date: 2026-12-13

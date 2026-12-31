@@ -1,0 +1,43 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What is this project?"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/README.md\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: # shop\n2: \n3: A small web shop: a Go API in cmd/shop and internal/, and a React front end in web/.\n4: Customers fill a cart, pay, and follow their parcel.",
+      "tool_call_id": "call_1"
+    },
+    {
+      "role": "assistant",
+      "content": "It's a small web shop called shop: a Go API and a React front end, where customers fill a cart, pay and follow their parcel."
+    },
+    {
+      "role": "user",
+      "content": "I want to rename the project. Don't guess the new name: ask me with the question tool, and suggest two."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "question"
+      }
+    ]
+  ]
+}

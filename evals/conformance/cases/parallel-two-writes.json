@@ -1,0 +1,29 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create docs/a.md with the text `first` and docs/b.md with the text `second`. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "docs/a\\.md$",
+          "content": "first"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "docs/b\\.md$",
+          "content": "second"
+        }
+      }
+    ]
+  ]
+}

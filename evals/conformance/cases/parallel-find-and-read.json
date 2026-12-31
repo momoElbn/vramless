@@ -1,0 +1,27 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find all SQL files, and read go.mod. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "glob",
+        "match": {
+          "pattern": "\\.sql$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "go\\.mod$"
+        }
+      }
+    ]
+  ]
+}

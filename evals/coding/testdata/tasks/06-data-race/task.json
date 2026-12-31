@@ -1,0 +1,5 @@
+{
+  "module": "example.com/cache",
+  "instruction": "`go test -race ./...` reports a data race in `cache.go`. Fix it. Two things must hold afterwards, however many goroutines use the cache:\n\n- `load` is called only once for each key, also when several goroutines ask for the same new key at the same moment. All of them get its value.\n- Loading one key doesn't hold up the loading of another: `load` can take long.",
+  "check": "go vet ./... && go test -race -count=50 -failfast ./..."
+}

@@ -1,0 +1,44 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "The build fails. Find out why."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "shell",
+            "arguments": "{\"command\": \"go build ./...\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "# example.com/shop/internal/checkout\ninternal/checkout/tax.go:41:17: undefined: roundCents\n\nCommand exited with code 1",
+      "tool_call_id": "call_1"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "internal/checkout(/tax\\.go)?$"
+        }
+      },
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "roundCents"
+        }
+      }
+    ]
+  ]
+}

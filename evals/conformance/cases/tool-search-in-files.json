@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Find every TODO comment in the TypeScript files."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "TODO"
+        }
+      }
+    ]
+  ]
+}

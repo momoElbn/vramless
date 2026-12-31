@@ -1,0 +1,26 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create config/paths.ini with the write tool, with exactly this content:\n\n```ini\nroot=C:\\Users\\dev\\new\\tables\nversion=^\\d+\\.\\d+$\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "config/paths\\.ini$"
+        },
+        "contains": {
+          "content": [
+            "root=C:\\Users\\dev\\new\\tables",
+            "version=^\\d+\\.\\d+$"
+          ]
+        }
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

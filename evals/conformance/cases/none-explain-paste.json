@@ -1,0 +1,9 @@
+{
+  "group": "no-call",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What does this do? I only pasted it here, it isn't in a file.\n\n```go\nfunc f(n int) bool { return n > 0 && n&(n-1) == 0 }\n```"
+    }
+  ]
+}

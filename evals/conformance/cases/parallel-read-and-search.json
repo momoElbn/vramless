@@ -1,0 +1,27 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Read internal/cart/cart.go and search the project for calls to cart.Total. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "cart/cart\\.go$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "Total"
+        }
+      }
+    ]
+  ]
+}

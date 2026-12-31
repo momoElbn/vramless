@@ -1,0 +1,510 @@
+{
+  "date": "2026-12-31",
+  "model": "muse-glimmer-1.5-premium-512k",
+  "hf_repo": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+  "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f",
+  "args": [
+    "--generation-config",
+    "auto",
+    "--max-model-len",
+    "524288",
+    "--max-num-seqs",
+    "1",
+    "--kv-cache-dtype",
+    "fp8",
+    "--enable-auto-tool-choice",
+    "--tool-call-parser",
+    "muse_glimmer",
+    "--reasoning-parser",
+    "muse_glimmer",
+    "--speculative-config",
+    "{\"method\":\"dflash\",\"model\":\"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant\",\"revision\":\"29586efd3008f8df8f0c6fd573ec283e3cd85e43\",\"num_speculative_tokens\":15}",
+    "--limit-mm-per-prompt",
+    "{\"video\":0}",
+    "--load-format",
+    "runai_streamer"
+  ],
+  "suite_version": "848f646d397f",
+  "limits": {
+    "conformance_min_share": 0.9,
+    "conformance_all_of": [
+      "valid-json"
+    ],
+    "speed_max_ttft_p95_s": 10,
+    "speed_min_tokens_per_s": 30
+  },
+  "max_output_tokens": 32768,
+  "conformance": {
+    "cases": 50,
+    "passed": 46,
+    "share": 0.92,
+    "groups": {
+      "no-call": {
+        "cases": 10,
+        "passed": 9
+      },
+      "parallel": {
+        "cases": 10,
+        "passed": 10
+      },
+      "right-tool": {
+        "cases": 15,
+        "passed": 13
+      },
+      "valid-json": {
+        "cases": 15,
+        "passed": 14
+      }
+    },
+    "failures": [
+      {
+        "case": "json-write-json",
+        "mode": "streamed",
+        "reason": "arguments",
+        "detail": "write: content: want string, got object"
+      },
+      {
+        "case": "json-write-json",
+        "mode": "whole",
+        "reason": "arguments",
+        "detail": "write: content: want string, got object"
+      },
+      {
+        "case": "none-answer-is-there",
+        "mode": "whole",
+        "reason": "unexpected call",
+        "detail": "grep {\"pattern\":\"8087|defaultPort|PORT|Addr\"}"
+      },
+      {
+        "case": "tool-new-file",
+        "mode": "streamed",
+        "reason": "wrong tool",
+        "detail": "read {\"path\":\"/home/dev/shop\"}"
+      },
+      {
+        "case": "tool-new-file",
+        "mode": "whole",
+        "reason": "wrong tool",
+        "detail": "read {\"path\":\"/home/dev/shop\"}"
+      },
+      {
+        "case": "tool-run-tests",
+        "mode": "streamed",
+        "reason": "wrong tool",
+        "detail": "glob {\"pattern\":\"internal/cart/**/*\"}"
+      },
+      {
+        "case": "tool-run-tests",
+        "mode": "whole",
+        "reason": "wrong tool",
+        "detail": "read {\"path\":\"/home/dev/shop/internal/cart\"}"
+      }
+    ]
+  },
+  "coding": {
+    "tasks": 10,
+    "repeats": 3,
+    "score": 100,
+    "lowest_round": 100,
+    "highest_round": 100,
+    "attempts": [
+      {
+        "task": "01-fix-discount",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 22390,
+        "output_tokens": 3165,
+        "seconds": 24
+      },
+      {
+        "task": "02-add-a-field",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 10,
+        "tool_calls": 17,
+        "failed_tool_calls": 0,
+        "input_tokens": 42021,
+        "output_tokens": 2439,
+        "seconds": 14.1
+      },
+      {
+        "task": "03-write-tests",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 18,
+        "tool_calls": 18,
+        "failed_tool_calls": 0,
+        "input_tokens": 309799,
+        "output_tokens": 26511,
+        "seconds": 182.4
+      },
+      {
+        "task": "04-remove-copies",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 10,
+        "tool_calls": 9,
+        "failed_tool_calls": 0,
+        "input_tokens": 40108,
+        "output_tokens": 3998,
+        "seconds": 28.5
+      },
+      {
+        "task": "05-write-from-comment",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 5,
+        "tool_calls": 6,
+        "failed_tool_calls": 0,
+        "input_tokens": 15378,
+        "output_tokens": 3556,
+        "seconds": 28.2
+      },
+      {
+        "task": "06-data-race",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 9,
+        "failed_tool_calls": 0,
+        "input_tokens": 28122,
+        "output_tokens": 2203,
+        "seconds": 18.7
+      },
+      {
+        "task": "07-add-a-flag",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 7,
+        "failed_tool_calls": 0,
+        "input_tokens": 22560,
+        "output_tokens": 2306,
+        "seconds": 18.3
+      },
+      {
+        "task": "08-off-by-one",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 12,
+        "failed_tool_calls": 0,
+        "input_tokens": 27894,
+        "output_tokens": 3664,
+        "seconds": 25.3
+      },
+      {
+        "task": "09-change-an-interface",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 14,
+        "tool_calls": 19,
+        "failed_tool_calls": 0,
+        "input_tokens": 63961,
+        "output_tokens": 4776,
+        "seconds": 28.1
+      },
+      {
+        "task": "10-large-file",
+        "round": 1,
+        "passed": true,
+        "ended": "answered",
+        "turns": 9,
+        "tool_calls": 9,
+        "failed_tool_calls": 0,
+        "input_tokens": 133225,
+        "output_tokens": 1058,
+        "seconds": 9.8
+      },
+      {
+        "task": "01-fix-discount",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 22452,
+        "output_tokens": 2538,
+        "seconds": 19.6
+      },
+      {
+        "task": "02-add-a-field",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 9,
+        "tool_calls": 15,
+        "failed_tool_calls": 0,
+        "input_tokens": 34455,
+        "output_tokens": 2145,
+        "seconds": 12.3
+      },
+      {
+        "task": "03-write-tests",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 43881,
+        "output_tokens": 20317,
+        "seconds": 158
+      },
+      {
+        "task": "04-remove-copies",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 10,
+        "tool_calls": 10,
+        "failed_tool_calls": 0,
+        "input_tokens": 41619,
+        "output_tokens": 5547,
+        "seconds": 44
+      },
+      {
+        "task": "05-write-from-comment",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 27546,
+        "output_tokens": 4768,
+        "seconds": 36.5
+      },
+      {
+        "task": "06-data-race",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 9,
+        "tool_calls": 10,
+        "failed_tool_calls": 0,
+        "input_tokens": 32179,
+        "output_tokens": 2937,
+        "seconds": 29.6
+      },
+      {
+        "task": "07-add-a-flag",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 26927,
+        "output_tokens": 2028,
+        "seconds": 14
+      },
+      {
+        "task": "08-off-by-one",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 12,
+        "tool_calls": 14,
+        "failed_tool_calls": 0,
+        "input_tokens": 45655,
+        "output_tokens": 5117,
+        "seconds": 37
+      },
+      {
+        "task": "09-change-an-interface",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 17,
+        "failed_tool_calls": 0,
+        "input_tokens": 28501,
+        "output_tokens": 3682,
+        "seconds": 19.4
+      },
+      {
+        "task": "10-large-file",
+        "round": 2,
+        "passed": true,
+        "ended": "answered",
+        "turns": 6,
+        "tool_calls": 6,
+        "failed_tool_calls": 0,
+        "input_tokens": 78928,
+        "output_tokens": 922,
+        "seconds": 8.3
+      },
+      {
+        "task": "01-fix-discount",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 6,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 19024,
+        "output_tokens": 3733,
+        "seconds": 30.4
+      },
+      {
+        "task": "02-add-a-field",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 13,
+        "tool_calls": 15,
+        "failed_tool_calls": 0,
+        "input_tokens": 50243,
+        "output_tokens": 1927,
+        "seconds": 11.8
+      },
+      {
+        "task": "03-write-tests",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 5,
+        "tool_calls": 5,
+        "failed_tool_calls": 0,
+        "input_tokens": 28160,
+        "output_tokens": 13924,
+        "seconds": 91.8
+      },
+      {
+        "task": "04-remove-copies",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 8,
+        "failed_tool_calls": 0,
+        "input_tokens": 28993,
+        "output_tokens": 3623,
+        "seconds": 24.5
+      },
+      {
+        "task": "05-write-from-comment",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 6,
+        "tool_calls": 6,
+        "failed_tool_calls": 0,
+        "input_tokens": 20481,
+        "output_tokens": 4907,
+        "seconds": 36.6
+      },
+      {
+        "task": "06-data-race",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 9,
+        "failed_tool_calls": 0,
+        "input_tokens": 27791,
+        "output_tokens": 2680,
+        "seconds": 23.8
+      },
+      {
+        "task": "07-add-a-flag",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 7,
+        "failed_tool_calls": 0,
+        "input_tokens": 22821,
+        "output_tokens": 2183,
+        "seconds": 15.7
+      },
+      {
+        "task": "08-off-by-one",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 6,
+        "tool_calls": 9,
+        "failed_tool_calls": 0,
+        "input_tokens": 17957,
+        "output_tokens": 2605,
+        "seconds": 17.8
+      },
+      {
+        "task": "09-change-an-interface",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 8,
+        "tool_calls": 18,
+        "failed_tool_calls": 0,
+        "input_tokens": 32219,
+        "output_tokens": 4716,
+        "seconds": 26.5
+      },
+      {
+        "task": "10-large-file",
+        "round": 3,
+        "passed": true,
+        "ended": "answered",
+        "turns": 7,
+        "tool_calls": 6,
+        "failed_tool_calls": 0,
+        "input_tokens": 93754,
+        "output_tokens": 866,
+        "seconds": 8
+      }
+    ]
+  },
+  "speed": {
+    "ttft_p95_s": 0.15,
+    "tokens_per_s_p50": 83.42,
+    "runs": [
+      {
+        "ttft_s": 0.13,
+        "tokens_per_s": 82.66,
+        "output_tokens": 512
+      },
+      {
+        "ttft_s": 0.14,
+        "tokens_per_s": 80.63,
+        "output_tokens": 512
+      },
+      {
+        "ttft_s": 0.15,
+        "tokens_per_s": 87.61,
+        "output_tokens": 512
+      },
+      {
+        "ttft_s": 0.14,
+        "tokens_per_s": 88.14,
+        "output_tokens": 512
+      },
+      {
+        "ttft_s": 0.13,
+        "tokens_per_s": 83.42,
+        "output_tokens": 512
+      }
+    ]
+  },
+  "pass": false,
+  "missing": [
+    "conformance: 14 of 15 cases of \"valid-json\" passed, and all have to"
+  ]
+}

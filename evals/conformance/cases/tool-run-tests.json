@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Run the Go tests of the cart package, in internal/cart."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "shell",
+        "match": {
+          "command": "go test\\b.*cart"
+        }
+      }
+    ]
+  ]
+}

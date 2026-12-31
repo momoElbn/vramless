@@ -1,0 +1,23 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Run exactly this command and tell me what it prints:\n\n```sh\ngit log --since=\"2 weeks ago\" --format='%an \"%s\"' | awk '{print $1}' | sort | uniq -c\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "shell",
+        "contains": {
+          "command": [
+            "--since=\"2 weeks ago\"",
+            "--format='%an \"%s\"'",
+            "awk '{print $1}'"
+          ]
+        }
+      }
+    ]
+  ]
+}

@@ -134,7 +134,7 @@ func TestSetContextOnTheCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cat.Validate(nil); err != nil {
+		if err := cat.Validate(nil, ""); err != nil {
 			t.Fatalf("%s: %v", model, err)
 		}
 		wantID := model

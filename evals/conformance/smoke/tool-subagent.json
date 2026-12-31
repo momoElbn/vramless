@@ -1,0 +1,21 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Start an explore subagent that finds out how orders get from the web app to the database. I'll wait for its report."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "subagent",
+        "match": {
+          "agent": "^explore$",
+          "prompt": "(?i)order"
+        }
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

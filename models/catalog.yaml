@@ -1,6 +1,6 @@
 # Vramless model catalog: PLAN.md, Contracts: Model catalog.
 # Embedded in the CLI by models.go. `go test ./models` validates it, including
-# the rule that `status: stable` needs evals/results/<id>-<revision>-*.json.
+# the rule that `status: stable` needs a passing result for that revision.
 #
 # A model is enabled (deployable) once hf_repo, revision and image are all
 # set. Values that a later phase pins or measures are left out until then.

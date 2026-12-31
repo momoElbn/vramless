@@ -1,0 +1,51 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Read the five files cmd/shop/main.go, internal/api/server.go, internal/cart/cart.go, internal/store/store.go and go.mod. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "cmd/shop/main\\.go$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "api/server\\.go$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "cart/cart\\.go$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "store/store\\.go$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "go\\.mod$"
+        }
+      }
+    ]
+  ]
+}

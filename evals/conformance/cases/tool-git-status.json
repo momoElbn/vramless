@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Do I have uncommitted changes?"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "shell",
+        "match": {
+          "command": "git (-C \\S+ )?(status|diff)"
+        }
+      }
+    ]
+  ]
+}

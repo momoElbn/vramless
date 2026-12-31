@@ -1,0 +1,5 @@
+{
+  "module": "example.com/pricing",
+  "instruction": "`go test ./...` fails. Find out why and fix the code, so that it does what its comments say. Don't change the test.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

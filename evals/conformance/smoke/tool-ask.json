@@ -1,0 +1,17 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "I want to rename the project. Don't guess the new name: ask me with the question tool, and suggest two."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "question"
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

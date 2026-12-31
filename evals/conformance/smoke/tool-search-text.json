@@ -1,0 +1,20 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Where is ErrOutOfStock used?"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "ErrOutOfStock"
+        }
+      }
+    ]
+  ],
+  "tool_choice": "required"
+}

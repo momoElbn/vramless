@@ -1,0 +1,5 @@
+{
+  "module": "example.com/textwrap",
+  "instruction": "`Wrap` in `textwrap.go` isn't written yet. Write it, so that it does what its comment says.",
+  "check": "go vet ./... && go test -count=1 ./..."
+}

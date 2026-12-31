@@ -1,0 +1,61 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Rename the package clause of both files from `package main` to `package tools`. Do it in one step, with parallel tool calls."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/tools/seed.go\"}"
+          }
+        },
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "read",
+            "arguments": "{\"path\": \"/home/dev/shop/tools/clean.go\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "1: package main\n2: \n3: func seed() {}",
+      "tool_call_id": "call_1"
+    },
+    {
+      "role": "tool",
+      "content": "1: package main\n2: \n3: func clean() {}",
+      "tool_call_id": "call_2"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "edit",
+        "match": {
+          "path": "tools/seed\\.go$",
+          "newString": "package tools"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "edit",
+        "match": {
+          "path": "tools/clean\\.go$",
+          "newString": "package tools"
+        }
+      }
+    ]
+  ]
+}

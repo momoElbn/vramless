@@ -1,0 +1,35 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Three things: list the files that match web/src/**/*.tsx, search for `useCart` in the project, and read web/package.json. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "glob",
+        "match": {
+          "pattern": "\\.tsx$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "grep",
+        "match": {
+          "pattern": "useCart"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "web/package\\.json$"
+        }
+      }
+    ]
+  ]
+}

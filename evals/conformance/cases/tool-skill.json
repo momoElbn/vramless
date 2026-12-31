@@ -1,0 +1,19 @@
+{
+  "group": "right-tool",
+  "messages": [
+    {
+      "role": "user",
+      "content": "How do I add an MCP server to opencode's configuration?"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "skill",
+        "match": {
+          "id": "^opencode$"
+        }
+      }
+    ]
+  ]
+}

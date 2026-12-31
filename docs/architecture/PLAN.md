@@ -38,7 +38,9 @@ As of 2026-12-31, the latest release is **v0.9.2**: the desktop app with the per
 | 13 | Benchmarks of the solo and team tiers | Yes | None |
 | 13A | Scale mode (after v1.0.0) | No | |
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
-| 14–17 | Faster cold starts, observability, evals, launch | No | |
+| 14–15 | Faster cold starts, observability | No | |
+| 16 | Evals and model promotion | In part | `qwen4-35b` promoted to `stable` through the GPU workflow |
+| 17 | Launch | No | |
 
 **Next:** v0.8.x, for what the first people who install it run into. After that v1.0.0, which means that the app is solid for one person or a small team (D65). The rest of its work is in [its milestone](https://github.com/momoElbn/vramless/milestone/1), one issue per phase. The open live checks have [issues](https://github.com/momoElbn/vramless/issues) too, for anyone with the machine or the account they need.
 
@@ -100,9 +102,9 @@ vramless/
 ├── models/       # catalog.yaml, embedded in the CLI by models.go
 ├── bench/   (overhead, coldstart, context, sweep, team, agentic; internal/live for the ones that use a deployed stack; results/*.json)
 ├── test/e2e/ (the real binary against a stub backend, or a local model with `make e2e-local`)
-├── evals/   (suites, runner, results/*.json; Phase 16, not built)
+├── evals/   (suites, runner, results/*.json; Phase 16)
 ├── packaging/ (the app's installers: the macOS disk image and cask, the Windows setup and WinGet manifest, the Linux menu entry)
-├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, check-mac-app, check-windows-setup, e2e-local, reconcile, test-notifications)
+├── scripts/ (preflight, cloud-leaks, check-budget-model, check-release, check-mac-app, check-windows-setup, e2e-local, eval-smoke, reconcile, test-notifications)
 ├── docs/    (user guides, decisions.md, live-checks.md, architecture/, diagrams/)
 ├── site/    (the vramless.com product site, several pages; full docs from Phase 17)
 ├── .github/workflows/
@@ -391,7 +393,7 @@ Validation rules:
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
 - A `fallbacks` entry has at least one profile, keyed `ca`, `us` or `global`, and exactly one entry is `default: true` (from Phase 10). From Phase 10A an entry has Bedrock profiles, an `openrouter` id, or both, and a stack's `fallback` and `hybrid` are refused when the entry lacks the fields of the stack's provider.
-- `status: stable` requires a pinned revision and a file `evals/results/<id>-<revision>-*.json`.
+- `status: stable` requires a pinned revision and a passing result for that revision and the current suite. The result is `evals/results/<id>-<revision>-<date>.json`, or a result whose `covers` names the id. A result file holds `date`, `model`, `covers`, `hf_repo`, `revision`, `engine`, `image`, `args`, `suite_version`, `limits`, the conformance, coding and speed parts, and `pass`. A `covers` entry is accepted only when that model shares `hf_repo`, `revision`, `engine`, `image` and `files` with the model that was run. Either way the result's `hf_repo`, `engine`, `image` and `args` must still be those of the catalog entry that was run: a new image or new arguments need a new result.
 
 Other rules:
 - Values shown as `<…>` are left out of the file until the phase that pins or measures them.
@@ -1976,23 +1978,26 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 16 — Evals and model promotion
 
+**Status:** built in part. The runner, the promotion check and the local smoke run are in. The public coding subset is still to do. The smoke workflow ran on PR #127: the broken parser failed all ten cases. `eval-gpu.yml` is written and untested. No catalog model is `stable`.
+
 **Goal:** a model becomes `stable` only after passing evals.
 
 **Changes**
 - `evals/`:
-  - **tool-call conformance:** about 50 opencode-style requests with real tool schemas (valid JSON args, correct tool, parallel calls, no call when none is needed);
-  - **coding:** a fixed subset of a public executable benchmark, plus 10 hand-written repo-edit tasks with tests;
+  - **tool-call conformance:** 50 opencode-style requests with real tool schemas (valid JSON args, correct tool, parallel calls, no call when none is needed);
+  - **coding:** 10 hand-written repo-edit tasks with tests. Each has other right answers and usual mistakes, as scripts that `go test` checks pass and fail. A public executable subset is still to do;
   - **speed:** the wait for the first token and the writing speed, with Phase 13's limits.
-- The runner writes `evals/results/<model>-<revision>-<date>.json`.
-- The coding and conformance suites also run against the frontier models through the gateway (billed per token by their provider, within the cap), so `vramless models` can show Vramless's own score next to Terminal-Bench 4.1 (D34), on the same scale for the GPU models and the frontier models (D12).
+- The runner writes `evals/results/<model>-<revision>-<date>.json`. `-stack` names the catalog id. A server in trouble is never scored: the runner waits for it, then stops, and `-resume` goes on from a file of the same build (D90).
+- A new model joins a tier only by passing the gate and then doing better than the tier's best build, or as well and faster, with the same suite version and on the same GPU type (D91).
+- The coding and conformance suites also run against the frontier models through the gateway (billed per token by their provider, within the cap), so `vramless models` can show Vramless's own score next to Terminal-Bench 4.1 (D34), on the same scale for the GPU models and the frontier models (D12). That scoring is later.
 - CI:
-  - the PR smoke eval runs `dev-tiny` through the gateway (conformance subset);
-  - `eval-gpu.yml` is a manual workflow that uses GitHub OIDC into the account, brings a stack up, runs the suites, tears it down, and has a hard timeout;
-  - a `catalog-promotion` check blocks `status: stable` without a passing results file for that exact revision.
+  - `make eval-smoke` runs a conformance subset of `dev-tiny` through the gateway, then the same model with the wrong tool-call parser, which has to fail;
+  - `eval-gpu.yml` is a manual workflow that uses GitHub OIDC into the account, brings a stack up, runs the suites and tears it down. Each long step has a time limit, together under the job's, and the job signs in again before the teardown. It is untested: it needs a role (with a maximum session of at least 4 hours) and repository settings only the maintainer has;
+  - `status: stable` needs a passing result for the build the catalog names (revision, image and arguments) and the current suite, or a passing result whose `covers` names the id and whose build matches (Contracts: Model catalog).
 
 **Done when**
-- [ ] A deliberately broken candidate (wrong tool parser) fails conformance in CI.
-- [ ] The promotion check is tested with fixtures.
+- [x] A deliberately broken candidate (wrong tool parser) fails conformance in CI.
+- [x] The promotion check is tested with fixtures.
 
 **🟠 Live check:** `qwen4-35b` is promoted to `stable` through the GPU workflow.
 

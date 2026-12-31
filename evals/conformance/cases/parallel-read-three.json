@@ -1,0 +1,35 @@
+{
+  "group": "parallel",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Compare README.md, docs/setup.md and docs/deploy.md: do they name the same Go version? Read the three first. Do it in one step, with parallel tool calls."
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "README\\.md$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "docs/setup\\.md$"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "read",
+        "match": {
+          "path": "docs/deploy\\.md$"
+        }
+      }
+    ]
+  ]
+}

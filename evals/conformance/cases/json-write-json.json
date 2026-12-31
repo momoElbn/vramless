@@ -1,0 +1,25 @@
+{
+  "group": "valid-json",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Create config/banner.json with the write tool, with exactly this content:\n\n```json\n{\"title\": \"Sale \\\"-20 %\\\"\", \"query\": \"{\\\"sku\\\": [1, 2]}\", \"empty\": {}}\n```"
+    }
+  ],
+  "expect": [
+    [
+      {
+        "tool": "write",
+        "match": {
+          "path": "config/banner\\.json$"
+        },
+        "contains": {
+          "content": [
+            "\"Sale \\\"-20 %\\\"\"",
+            "\"{\\\"sku\\\": [1, 2]}\""
+          ]
+        }
+      }
+    ]
+  ]
+}
