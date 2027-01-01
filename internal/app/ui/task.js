@@ -208,7 +208,6 @@
   }
 
   // ---- a question of the agent's: one at a time, a button for each answer. The message box takes one in the person's words.
-  const RECOMMENDED = / *\(recommended\)$/i;
   function question(t, req, by) {
     const a = VR.answering(req), all = VR.fieldsOf(req, a.values), at = Math.min(a.at, all.length - 1), f = all[at];
     if (!f) return null;
@@ -225,7 +224,7 @@
         const on = many ? picks.includes(c.value) : before === c.value, label = String(c.label || c.value);
         return h("button", { class: "opt" + (on ? " on" : ""), role: many ? "checkbox" : null, "aria-checked": many ? String(on) : null, "data-key": `opt-${req.id}-${f.key}-${i}`, disabled: a.sending, onclick: () => many ? toggle(c.value) : say(c.value) },
           many && h("span", { class: "tick" + (on ? " on" : "") }, on && I("check", 11)),
-          h("span", { class: "grow" }, h("span", {}, label.replace(RECOMMENDED, "")), RECOMMENDED.test(label) && h("span", { class: "tag" }, "Recommended"), c.description && h("div", { class: "sub" }, c.description.replace(/`/g, ""))));
+          h("span", { class: "grow" }, h("span", {}, label.replace(VR.RECOMMENDED, "")), VR.RECOMMENDED.test(label) && h("span", { class: "tag" }, "Recommended"), c.description && h("div", { class: "sub" }, c.description.replace(/`/g, ""))));
       })),
       h("div", { class: "row" }, h("span", { class: "grow faint" }, a.sending ? "Sending" : own.length ? "Also: " + own.join(", ") : VR.canWrite(f) ? (many ? "Add your own below" : choices.length ? "Or write your own answer below" : "Write your answer below") : ""),
         at > 0 && h("button", { class: "btn plain", disabled: a.sending, onclick: () => VR.answerBack(req) }, "Back"),
@@ -289,6 +288,8 @@
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
   }
   function box(t, key, placeholder, onSend, under) {
+    const hint = !S.drafts[key] && !(S.pics[key] || []).length && VR.hintNow(S, t); // gray in the empty box; Tab writes it
+    const take = () => { S.drafts[key] = hint; VR.set({}); requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(hint.length, hint.length); } }); };
     const queues = t && t.running && !VR.byAgy(t) && !(t.asks.length && t.asks[0].action === "form"); // what is written then is the answer
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const pics = S.pics[key] || [], command = VR.commandOf(value), runs = command != null, cant = t ? VR.byAgy(t) : VR.agyModel(model), blind = !runs && pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (runs ? command && !cant : value.trim() || pics.length) && onSend && !blind;
@@ -312,8 +313,8 @@
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" + (runs ? " runs" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
-      h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
+    return [h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
+      h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder: hint || placeholder, title: hint ? "Tab writes: " + hint : null, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
         onclick: e => look(e.currentTarget),
         onpaste: e => { const c = e.clipboardData, all = [...c.files]; if (all.length && !c.types.includes("text/plain")) { e.preventDefault(); VR.addPictures(key, all); } },
@@ -325,9 +326,11 @@
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return VR.pickFile(key, S.at.list[S.at.on]); }
             if (e.key === "Escape") { e.stopPropagation(); return VR.set({ at: null }); }
           }
+          if (hint && e.key === "Tab" && !e.shiftKey && !VR.mod(e) && !e.altKey && !e.currentTarget.value) { e.preventDefault(); return take(); }
           if (/^(Arrow(Left|Right)|Home|End)$/.test(e.key)) { const el = e.currentTarget; requestAnimationFrame(() => look(el)); }
           if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(VR.mod(e)); }
         } }),
+      hint && h("button", { class: "tab-key", tabindex: -1, title: "Write this", "aria-label": "Write: " + hint, onclick: take }, "Tab"),
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),

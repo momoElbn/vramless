@@ -7,11 +7,11 @@ VR.api = (() => {
     if (new URL(url, location.origin).pathname !== url.split(/[?#]/)[0]) throw new Error("that isn't a path of Vramless's");
     return url;
   };
-  const send = async (url, method, body) => {
+  const send = async (url, method, body, signal) => {
     const headers = {};
     if (VR.shown != null) headers["X-Vramless-Computer"] = VR.shown || "here"; // what is on this page is that computer's
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const res = await fetch(checked(url), { method: method || "GET", headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(checked(url), { method: method || "GET", headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
     if (res.status === 204) return null;
     let out = null;
     try { out = await res.json(); } catch { /* an empty body is fine */ }
@@ -105,7 +105,7 @@ VR.api = (() => {
     skills: what => send("/api/app/skills", "POST", what),
     openPage: url => send("/api/app/open", "POST", { url }),
     oc: (path, query) => send("/api/oc" + path + (query || "")),
-    ocPost: (path, body) => send("/api/oc" + path, "POST", body === undefined ? {} : body),
+    ocPost: (path, body, signal) => send("/api/oc" + path, "POST", body === undefined ? {} : body, signal),
     ocPatch: (path, body) => send("/api/oc" + path, "PATCH", body),
     ocPut: (path, body) => send("/api/oc" + path, "PUT", body),
     ocDelete: path => send("/api/oc" + path, "DELETE"),

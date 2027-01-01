@@ -47,7 +47,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	dirB := t.TempDir()
 	s := testServer(t, serverConfig{})
 
-	body := fmt.Sprintf(`{"projects":[%q,%q],"model":{"providerID":"anthropic","id":"claude"},"plan":{"providerID":"vramless","id":"vramless/ergo"},"plan_at":"ergo","access":"ask","quiet":true,"limit":5,"limit_stop":true}`, dirA, dirB)
+	body := fmt.Sprintf(`{"projects":[%q,%q],"model":{"providerID":"anthropic","id":"claude"},"plan":{"providerID":"vramless","id":"vramless/ergo"},"plan_at":"ergo","access":"ask","quiet":true,"limit":5,"limit_stop":true,"suggest":"never"}`, dirA, dirB)
 	w := prefsReq(t, s, "PUT", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT answered %d: %s", w.Code, w.Body.String())
@@ -66,7 +66,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	if len(got.Projects) != 2 || got.Projects[0] != dirA || got.Projects[1] != dirB {
 		t.Errorf("projects = %v, want [%q %q]", got.Projects, dirA, dirB)
 	}
-	if got.Model == nil || got.Model.ID != "claude" || got.Access != "ask" || !got.Quiet || got.Limit != 5 || !got.LimitStop {
+	if got.Model == nil || got.Model.ID != "claude" || got.Access != "ask" || !got.Quiet || got.Limit != 5 || !got.LimitStop || got.Suggest != "never" {
 		t.Errorf("got = %v", got)
 	}
 

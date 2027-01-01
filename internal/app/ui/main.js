@@ -239,6 +239,21 @@
     VR.set({});
   };
 
+  // ---- what to write next (D100): the task's model is asked once per answer, and not any longer once the person sends something.
+  let hinting = null;
+  const hint = async t => {
+    const id = VR.hintFor(S, t, Date.now());
+    if (!id || (S.hints[t.id] || {}).for === id) return;
+    S.hints[t.id] = { for: id, text: "" };
+    dropHint();
+    const mine = hinting = new AbortController(), late = setTimeout(() => mine.abort(), 45e3);
+    try { S.hints[t.id] = { for: id, text: VR.cleanHint((await api.ocPost(`/session/${t.id}/generate`, { prompt: VR.HINT }, mine.signal)).data.text) }; } catch { /* then there is none */ }
+    clearTimeout(late);
+    if (hinting === mine) hinting = null;
+    VR.set({});
+  };
+  const dropHint = () => { if (hinting) hinting.abort(); hinting = null; };
+
   // ---- what is said when the person is in another program, and the daily limit
   VR.tell = (title, body) => { if (!S.prefs.quiet && !document.hasFocus()) api.notify(title, body).catch(() => {}); }; // where there are none, there are none
   const finished = (t, e) => {
@@ -270,7 +285,7 @@
   VR.openTask = (id, panel) => {
     if (dirOf(S.tasks[id]) !== here()) S.changes = [];
     VR.go("task", { open: id, project: VR.projectOf(S, S.tasks[id]) || S.project, panel: panel || null, sub: null, confirm: null });
-    return refreshTask(S.tasks[id]);
+    return refreshTask(S.tasks[id]).then(() => { if (S.view === "task" && S.open === id) hint(S.tasks[id]); });
   };
   // origin's default branch is fetched while the person writes, so that sending needn't wait for it.
   const freshen = folder => { if (!S.prefs.inplace) api.fetch(folder).catch(() => {}); };
@@ -435,6 +450,7 @@
     }
   };
   VR.sendPrompt = outFirst(async (t, text, more) => {
+    dropHint();
     if (S.prefs.no_gpu && !VR.byAgy(t) && t.model && t.model.providerID === "vramless" && !VR.replan(S, t)) { const e = new Error("This task's model needs your GPU. Start a new task to go on with another."); fail(e); throw e; }
     within(VR.replan(S, t) || t.model || S.defaultModel);
     try { await leads(more && more.skills, VR.byAgy(t) ? { providerID: "antigravity" } : null, dirOf(t), t.id); } catch (e) { if (!S.dialog) fail(e); throw e; }
@@ -475,6 +491,7 @@
   };
   // "! " and a command: it runs in the task's folder, and the agent hears what it said with the next message.
   VR.runCommand = async (t, command) => {
+    dropHint();
     t.error = null;
     try {
       if (t.revert) throw new Error("Press Redo, or send a message, before you run a command.");
@@ -940,7 +957,7 @@
       if (sub && (ENDS.includes(e.type) || e.type === "session.step.ended")) loadSub(); // as for a task: whole again
       if (asks && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, asks); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
       else if (asks) wants(t || S.tasks[S.children[id]], asks);
-      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); if (VR.usedGitHub(t)) loadGitHub(true); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
+      if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); if (shown && !summing && e.type === ENDS[0]) hint(t); if (VR.usedGitHub(t)) loadGitHub(true); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
       if (t && /^session\.(compaction\.(ended|failed)|revert\.(committed|cleared))$/.test(e.type) && shown) loadMessages(t).then(() => VR.set({}), () => {});
       if (e.type === "vcs.branch.updated") loadGits();

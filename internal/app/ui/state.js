@@ -18,7 +18,8 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false, backup: null, openrouter: false },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false, backup: null, openrouter: false, suggest: "free" },
+  hints: {}, // by task: {for: the answer's id, text} of what to write next
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -699,6 +700,39 @@ VR.paidBy = (state, m) => {
   if (a.id === OR) return "OpenRouter";
   const plan = m.providerID === AGY || m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
   return plan ? `Your ${a.plan}` : "Your API key";
+};
+// Whether one more question to m costs nothing more: on hardware that runs anyway, or in a plan. GitHub
+// Copilot's plan counts each question, so it isn't one.
+VR.costsNothing = (state, m) => !!m && (m.providerID === LOCAL || (VR.ownModel(state.setup, m) ? (state.gpu || {}).state === "ready"
+  : /^Your .* plan$/.test(VR.paidBy(state, m) || "") && m.providerID !== "github-copilot"));
+// What to write next (D100). The answer to ask the model about, or null: one that just came, while its
+// conversation is still in the model's cache, and that nothing else follows.
+const FRESH = 5 * 60e3;
+VR.hintFor = (state, t, now) => {
+  const how = state.prefs.suggest, m = t && VR.shownMsgs(t).at(-1), at = m && m.time && (m.time.completed || m.time.created);
+  if (!m || m.kind !== "assistant" || m.error || t.error || t.running || t.archived || t.revert || t.asks.length || VR.waiting(t).length || VR.byAgy(t) || VR.planned(t)) return null;
+  if (how === "never" || (how !== "always" && !VR.costsNothing(state, t.model))) return null;
+  return at && now - at < FRESH && m.content.some(p => p.type === "text" && p.text.trim()) ? m.id : null;
+};
+VR.HINT = "Write the message I will most likely send you next, as I would write it: in my language, one line, at most 12 words. If you asked me something, answer it as I most likely would. "
+  + "Don't use tools, quotes or explanations. If nothing likely follows, write only NONE.";
+// What the model wrote, if it can be a message: one short line.
+VR.cleanHint = text => {
+  const line = String(text || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/\p{Cf}/gu, "").trim().replace(/^(["'`“«]+)([\s\S]*?)["'`”»]+$/, "$2").trim();
+  return !line || /[\n\r]/.test(line) || line.length > 120 || /^none\b\W*$/i.test(line) ? "" : line;
+};
+VR.RECOMMENDED = / *\(recommended\)$/i;
+// What Tab writes in the task's empty message box now: the answer the agent recommends to its question, or what the model proposed.
+VR.hintNow = (state, t) => {
+  if (!t || state.prefs.suggest === "never") return "";
+  const req = t.asks[0];
+  if (req) {
+    const a = req.action === "form" && state.answers[req.id], f = req.action === "form" && VR.fieldsOf(req, (a && a.values) || {})[(a && a.at) || 0];
+    const c = f && f.type !== "multiselect" && VR.canWrite(f) && VR.choicesOf(f).find(c => VR.RECOMMENDED.test(c.label || ""));
+    return c ? c.label.replace(VR.RECOMMENDED, "") : "";
+  }
+  const h = state.hints[t.id], m = VR.shownMsgs(t).at(-1);
+  return h && m && h.for === m.id && !t.running && !VR.waiting(t).length ? h.text : "";
 };
 // The models of an account to show first: the newest of each line, without the variants of one. OpenAI
 // alone lists 81, while Antigravity's own list is short and shown whole. {main, more}: more is how many there are besides.

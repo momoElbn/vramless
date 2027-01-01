@@ -565,6 +565,33 @@ test("what waits is known again after a reload", () => {
   same(ids(VR.waitingOf([item("u", "steer")], [user])), [["u"], []], "read between the two calls");
 });
 
+test("what to write next: when the model is asked, and what of its answer is shown", () => {
+  const now = 1e9, local = { providerID: "vramless-local", id: "q" }, said = { kind: "assistant", id: "m", content: [{ type: "text", text: "Done. Add a test too?" }], time: { completed: now - 1000 } };
+  const task = more => ({ id: "s", agent: "build", model: local, asks: [], msgs: [said], ...more });
+  const state = { prefs: { suggest: "free" }, hints: {}, answers: {}, accounts: [], models: [], setup: null, gpu: null };
+  const may = (t, prefs) => VR.hintFor({ ...state, prefs: prefs || state.prefs }, task(t), now);
+  assert.equal(may(), "m");
+  for (const no of [{ running: true }, { revert: {} }, { asks: [{}] }, { waiting: [{ id: "w" }] }, { error: "x" }, { agent: "plan" }, { msgs: [] }, { msgs: [{ ...said, error: "x" }] }, { msgs: [{ ...said, time: { completed: now - 6 * 60e3 } }] }, { msgs: [said, { kind: "user", id: "u" }] }])
+    assert.equal(may(no), null, JSON.stringify(no));
+  const billed = { model: { providerID: "openrouter", id: "x" } };
+  assert.equal(may(billed), null, "a model that bills each question isn't asked");
+  assert.equal(may(billed, { suggest: "always" }), "m");
+  assert.equal(may({}, { suggest: "never" }), null);
+  const free = (providerID, using) => VR.costsNothing({ ...state, accounts: [{ id: "openai", using }] }, { providerID, id: "x" });
+  same([free("claude-agent"), free("anthropic"), free("openai", ["plan"]), free("openai", ["key"]), free("github-copilot"), free("amazon-bedrock")], [true, false, true, false, false, false]);
+  const gpu = { models: [{ served: "q", id: "q" }], frontier: [], gpu: true }, mine = { providerID: "vramless", id: "q" };
+  same([VR.costsNothing({ ...state, setup: gpu, gpu: { state: "ready" } }, mine), VR.costsNothing({ ...state, setup: gpu, gpu: { state: "off" } }, mine)], [true, false], "while the GPU is off a billed model answers");
+
+  same(["Yes, add one.", '"Yes, add one."', " `go on` \n", "NONE", "none.", "Two\nlines", "x".repeat(121), "", null, "<think>hm</think>Yes", "None of these work"].map(VR.cleanHint),
+    ["Yes, add one.", "Yes, add one.", "go on", "", "", "", "", "", "", "Yes", "None of these work"]);
+
+  const shown = (t, more) => VR.hintNow({ ...state, hints: { s: { for: "m", text: "Yes" } }, ...more }, task(t));
+  same([shown(), shown({ running: true }), shown({ msgs: [said, { kind: "user", id: "u" }] }), shown({}, { prefs: { suggest: "never" } })], ["Yes", "", "", ""]);
+  const ask = (more, label = "Blue (Recommended)") => shown({ running: true, asks: [{ id: "r", action: "form", fields: [{ key: "k", type: "string", custom: true, options: [{ value: "r", label: "Red" }, { value: "b", label }], ...more }] }] });
+  same([ask(), ask({}, "Blue"), ask({ custom: false }), ask({ type: "multiselect" })], ["Blue", "", "", ""], "a question: what the agent recommends");
+  assert.equal(shown({ asks: [{ id: "p", action: "shell" }] }), "", "an approval has buttons");
+});
+
 test("the issue a task started from", () => {
   const url = "https://github.com/acme/shop/issues/42", t = { metadata: { vramless: { issue: url } } };
   same(VR.issueOf({ github: { issues: [{ url, title: "Wrong total" }] } }, t), { url, n: "42", title: "Wrong total" });

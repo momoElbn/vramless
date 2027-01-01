@@ -56,6 +56,7 @@ var (
 		{"session", "{id}", "model"},
 		{"session", "{id}", "permission", "{id}", "reply"},
 		{"session", "{id}", "form", "{id}", "reply"},
+		{"session", "{id}", "generate"}, // a suggested next message: the conversation stays as it is
 		{"pty"},
 	}
 	ocPut    = []ocRoute{{"pty", "{id}"}}                                           // the terminal's size
