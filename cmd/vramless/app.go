@@ -202,19 +202,20 @@ func runServer(ctx context.Context, out, errOut io.Writer, load catalogLoader, e
 			})
 			return environ
 		},
-		Reload:     reload,
-		GPU:        gpu,
-		Stack:      gpu,
-		SignIn:     newSignIn(env.frontier.browser, profile, func(string) { changed() }),
-		Command:    newCommandLink(env),
-		Upgrade:    newUpgrade(env),
-		OpenURL:    env.frontier.browser,
-		Notify:     notify.New(env.goos, env.notifyRun).Notify,
-		UseProfile: profile,
-		Dir:        dir,
-		AtLogin:    atLogin(env, home, dir),
-		Logger:     slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
-		Out:        out,
+		Reload:        reload,
+		GPU:           gpu,
+		Stack:         gpu,
+		SignIn:        newSignIn(env.frontier.browser, profile, func(string) { changed() }),
+		Command:       newCommandLink(env),
+		Upgrade:       newUpgrade(env),
+		OpenURL:       env.frontier.browser,
+		Notify:        notify.New(env.goos, env.notifyRun).Notify,
+		UseProfile:    profile,
+		Dir:           dir,
+		AtLogin:       atLogin(env, home, dir),
+		StartsAtLogin: func(ctx context.Context) bool { return hostService(env, home).StartsAtLogin(ctx, "") },
+		Logger:        slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Out:           out,
 	}
 	if host == nil {
 		o.Open, o.PickFolder, o.Front = win.Open, win.PickFolder, win.Front

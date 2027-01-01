@@ -140,9 +140,11 @@
   const change = async what => { try { VR.set({ host: await api.changeHost(what) }); VR.loadHost(); return true; } catch (e) { S.dialog ? put({ error: e.message, busy: false }) : VR.toast(e.message); return false; } };
   VR.computerRows = () => {
     const c = S.host, list = (S.hosts || {}).hosts || [];
+    const byLogin = `Start Vramless when I log in to ${VR.hostNow(S) ? S.hosts.name : "this computer"}`;
     const title = `Let my other computers use ${VR.hostNow(S) ? S.hosts.name : "this one"}`; // the rest of the page is the other computer's
     return [c && line(title, c.problem || (c.on ? (c.addresses.length ? "At " + c.addresses.join(" or ") : "Looking for your network") + ". It goes on when you close the window" : "Its projects, agents, terminal and models, from your laptop"),
       VR.switch(title, c.on, () => c.on ? change({ on: false }) : VR.openDialog("letin"))),
+    c && c.on && c.at_login != null && line(byLogin, c.at_login ? "Your other computers can use it after a restart, once you log in" : "After a restart, open Vramless here before you use it from elsewhere", VR.switch(byLogin, c.at_login, () => change({ at_login: !c.at_login }))),
     c && c.on && c.paired.map(p => line(p.name, p.here ? "Connected" : "Last here " + VR.when(p.seen), h("button", { class: "btn plain", "aria-label": "Remove " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name, guest: true }) }, "Remove"))),
     c && c.on && line("Add a computer", "With a code that works once", h("button", { class: "btn", onclick: async () => { if (await change({ code: true })) VR.openDialog("letin"); } }, "Show a code")),
     list.map(p => line(p.name, !VR.hostNow(S) && (S.prefs.local || {}).computer === p.id ? "Its model answers here" : VR.lineSays(p) || "Another computer", [h("button", { class: "btn plain", "aria-label": "Forget " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name }) }, "Remove"),

@@ -158,7 +158,7 @@ func (s *server) turnOff() {
 	if !s.host.Letting() {
 		return
 	}
-	if _, err := s.letIn(s.life, false); err != nil {
+	if err := s.letIn(s.life, false); err != nil {
 		s.log.Warn("other computers can still use this one", slog.String("error", err.Error()))
 	}
 }

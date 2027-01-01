@@ -105,6 +105,8 @@ type Options struct {
 	// AtLogin has the system start `vramless host` at each sign-in, or no
 	// longer; nil when it can't.
 	AtLogin func(ctx context.Context, on bool) error
+	// StartsAtLogin reports whether the system does.
+	StartsAtLogin func(ctx context.Context) bool
 
 	// Tray shows the icon that says that others may use this computer, until ctx
 	// is done; nil where there is none. Its menu opens the window: Front brings
@@ -265,6 +267,7 @@ func Run(ctx context.Context, o Options) error {
 		Host:       host,
 		Hosting:    hosting,
 		AtLogin:    o.AtLogin,
+		ByLogin:    o.StartsAtLogin,
 		Front:      o.Front,
 		OpenApp:    o.OpenApp,
 		PickFolder: o.PickFolder,

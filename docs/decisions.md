@@ -1174,6 +1174,16 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** Doing the same things less visibly, such as another way to start at sign-in: a person should be able to see and stop it. Telling people to turn their antivirus off.
 
+## D97: Starting at login is a choice of its own
+
+**Decision.** (2027-01-01) "Let my other computers use this one" no longer has the system start Vramless at each login. A second switch under it does, and it is off at first. Turning the first one off ends both. `vramless host --install` still does both: a computer without a screen needs it.
+
+**Why.** Someone who uses their desktop from the sofa now and then got a program that always runs, and the switch didn't say so. A program that adds itself to the login is also what an antivirus looks at (D96). Who needs it after a restart can say so.
+
+**Who had the first switch on keeps both,** since the system still starts it, and the second switch shows that.
+
+**Turned down.** Asking at the first switch: one more question before the address and the code, for something most people can decide later.
+
 ---
 
 ## Research behind the decisions
