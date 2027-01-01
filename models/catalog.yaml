@@ -45,7 +45,7 @@ models:
     max_concurrency: 16
     fallback: ergo
 
-  - id: mistral-5-nano-team-1m # not enabled: waits for its live check (Phase 12B)
+  - id: mistral-5-nano-team-1m
     status: candidate
     tier: team
     family: mistral-5-nano
@@ -59,10 +59,9 @@ models:
     # to models, needs an agreement with Mistral first (LICENSE.md, section 2).
     hf_repo: mistralai/NemoChonk-Nano-95B-A7B-Preview
     revision: 001e8a39c5a0559a4da5683056bcc5547f0a2a18
-    # image is left out, so the model can't be deployed, until the live check
-    # passes. The one to check (no vLLM release has the model yet; on
-    # Blackwell this build needs an NVIDIA driver R595 or newer):
-    # vllm/vllm-openai:nightly-c389fd6fa035d0f650b1ceb9e653d3a9dcbd1247@sha256:d4d8a98813b8d517e2fb826ca58ca73021be93c485b36428db15b956ae691cc3
+    # A nightly build: no vLLM release has the model yet. On Blackwell it
+    # needs an NVIDIA driver R595 or newer; it ran on the GPU AMI of 2027-01-01.
+    image: vllm/vllm-openai:nightly-c389fd6fa035d0f650b1ceb9e653d3a9dcbd1247@sha256:d4d8a98813b8d517e2fb826ca58ca73021be93c485b36428db15b956ae691cc3
     served_name: vramless/mistral-5-nano
     quant: MXFP4
     # init and up show this when the model is chosen, and ask whether to go on.
@@ -70,18 +69,24 @@ models:
       Mistral 5 Nano has its own license: a company that made more than $1B in
       revenue over 12 months, or that sells access to models, needs an
       agreement with Mistral before using it.
-    # vLLM's recipe for one RTX PRO 6000, text only
+    # vLLM's recipe for one RTX PRO 6000, with pictures
     # (recipes.vllm.ai/mistralai/NemoChonk-Nano-95B-A7B-Preview, 2026-12-23),
     # reading the weights from S3. The sampling is the model card's: vLLM
-    # doesn't apply its min_p by itself. context and max_output are left out
-    # until bench/context has measured them.
+    # doesn't apply its min_p by itself. How many people it holds, and how
+    # fast it answers them:
+    # bench/results/team-capacity-mistral-5-nano-team-1m-2027-01-01.json and
+    # team-everyday-mistral-5-nano-team-1m-2027-01-01.json.
     args: [--tokenizer-mode, mistral, --config-format, mistral, --max-model-len, "1048576",
                 --max-num-seqs, "32",
                 --enable-auto-tool-choice, --tool-call-parser, mistral, --reasoning-parser, mistral,
                 --speculative-config, '{"method":"mtp","num_speculative_tokens":3}',
                 --override-generation-config, '{"temperature":1.0,"top_p":1.0,"min_p":0.005}',
-                --language-model-only,
                 --load-format, runai_streamer]
+    context: 1048576   # measured: bench/results/context-mistral-5-nano-team-1m-2027-01-01.json
+    max_output: 32768
+    images: true
+    efforts: [low, high, max]
+    speed: {tokens_per_s: 105.0, eight_people_tokens_per_s: 73.6, source: bench/results/team-everyday-mistral-5-nano-team-1m-2027-01-01.json}
     max_concurrency: 16
     fallback: ergo
 
@@ -231,6 +236,35 @@ models:
     speed: {tokens_per_s: 30.6, code_tokens_per_s: 59.2, source: bench/results/budget-glimmer-g6-2xlarge-512k-2026-12-25.json}
     max_concurrency: 1
 
+  - id: mistral-5-nano-budget-1m # not enabled: waits for its live check (Phase 12B)
+    status: candidate
+    tier: budget
+    family: mistral-5-nano
+    variant: 1M
+    # 16 vCPUs and 64 GiB of RAM or more: the experts that don't fit the L4
+    # are kept in RAM, and the g6.2xlarge's 32 GiB is too tight for them.
+    instance_types: [g6.4xlarge, gr6.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # The files and settings of mistral-5-nano-premium-1m, where they are
+    # explained. image is left out, so the model can't be deployed, until a
+    # live check on an L4 passes with the same one.
+    hf_repo: ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF
+    revision: e91443894077fb5c48c426c242fe05e277bf9137
+    served_name: vramless/mistral-5-nano-budget
+    quant: 3-bit IQ3_S
+    notice: >-
+      Mistral 5 Nano has its own license: a company that made more than $1B in
+      revenue over 12 months, or that sells access to models, needs an
+      agreement with Mistral before using it.
+    engine: strata
+    files: [NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf]
+    args: [CONTEXT=1048576, FAMILY=nemochonk, MODEL=GSQ-RCO-IQ3_S, PARALLEL=1, KV=q8_0,
+           VISION=cpu, TUNE=skip, DRAFTING=mtp]
+    images: true
+    efforts: [low, high, max]
+    max_concurrency: 1
+
   - id: qwen4-35b-premium-1m # selected by --tier premium, 1M context
     status: candidate
     tier: premium
@@ -358,6 +392,48 @@ models:
     images: true
     efforts: [low, medium, high, xhigh]
     speed: {tokens_per_s: 88.8, code_tokens_per_s: 224.8, source: bench/results/premium-glimmer-g7-2xlarge-512k-2026-12-25.json}
+    max_concurrency: 1
+
+  - id: mistral-5-nano-premium-1m
+    status: candidate
+    tier: premium
+    family: mistral-5-nano
+    variant: 1M
+    instance_types: [g7.4xlarge]
+    root_gb: 120
+    spot_allocation: price-capacity-optimized
+    # Mistral 5 Nano (see mistral-5-nano-team-1m) in IST Austria's 3-bit
+    # GSQ-RCO build, served by Strata: a mixture of experts, so the experts
+    # used most stay on the GPU and the rest in RAM. The revision is the one
+    # Strata 0.2.48 pins.
+    hf_repo: ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF
+    revision: e91443894077fb5c48c426c242fe05e277bf9137
+    image: ghcr.io/niko1221/strata:0.2.48-cuda13@sha256:0f6952342bcd189cf592fa5b1c63c4a662c6d94d52962c3561184dcb43b9b32f
+    served_name: vramless/mistral-5-nano-premium
+    quant: 3-bit IQ3_S
+    notice: >-
+      Mistral 5 Nano has its own license: a company that made more than $1B in
+      revenue over 12 months, or that sells access to models, needs an
+      agreement with Mistral before using it.
+    engine: strata
+    # The model (37.2 GiB). Strata's engine for it reads only Strata's own
+    # drafter, picture reader and tokenizer, which are in another repository:
+    # Strata fetches them from Hugging Face at each start, checksummed.
+    files: [NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf]
+    # Measured with exactly these settings in
+    # bench/results/premium-mistral-5-nano-g7-4xlarge-2027-01-01.json:
+    # - KV=q8_0: the 8-bit cache. This engine doesn't know the name int8 and
+    #   would fall back to a 16-bit one;
+    # - DRAFTING=mtp: Strata's drafter for this model (DMTP5);
+    # - VISION=cpu: as in qwen4-35b-budget-1m;
+    # - no STRATA_SET: the engine places the experts by itself.
+    args: [CONTEXT=1048576, FAMILY=nemochonk, MODEL=GSQ-RCO-IQ3_S, PARALLEL=1, KV=q8_0,
+           VISION=cpu, TUNE=skip, DRAFTING=mtp]
+    context: 1048576   # measured: bench/results/context-mistral-5-nano-premium-1m-2027-01-01.json
+    max_output: 32768
+    images: true
+    efforts: [low, high, max]
+    speed: {tokens_per_s: 176.1, code_tokens_per_s: 203.3, source: bench/results/premium-mistral-5-nano-g7-4xlarge-2027-01-01.json}
     max_concurrency: 1
 
   # Local development only: the CPU backend of deploy/dev and the tests.

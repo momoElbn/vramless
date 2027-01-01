@@ -453,3 +453,28 @@ Findings:
 | `vramless notify-test` shows both toasts, headed "Vramless" with its icon | pass | seen by momoElbn |
 | Both stay in the notification center | pass | after two runs, Windows' history for `Vramless.Gateway` listed four toasts, two of each |
 | No console window opens when the program has no console, like the gateway | pass | no new window while it ran; the same watch did see PowerShell started in a window of its own |
+
+## Phase 12B: Mistral 5 Nano on the Premium and Team tiers (2027-01-01)
+
+- Result: **pass** on both. `mistral-5-nano-premium-1m` and `mistral-5-nano-team-1m` are enabled (D102). Budget wasn't tested.
+- Run by: Claude Code, at momoElbn's request, on two throwaway stacks, both on Spot and removed afterwards with `down --remove` (never `--purge`): `nano-prem`, a g7.4xlarge in ca-central-1a, and `nano-team`, g7e.2xlarge in us-east-1b, 1c and 1d.
+- Files: [premium](../bench/results/premium-mistral-5-nano-g7-4xlarge-2027-01-01.json), [team-opencode](../bench/results/team-opencode-mistral-5-nano-team-1m-2027-01-01.json), [team-capacity](../bench/results/team-capacity-mistral-5-nano-team-1m-2027-01-01.json), [team-everyday](../bench/results/team-everyday-mistral-5-nano-team-1m-2027-01-01.json), and both models' evals in `evals/results/`
+
+| Check | Premium | Team |
+|---|---|---|
+| Ready, on a first boot | 313 s after launch | first answer 745 s and 756 s after the wake |
+| Context served | 1,048,576 | 1,048,576 |
+| Speed | 3844.6 to 3916.1 tokens/s reading a 19k-token prompt, 165.0 to 178.4 writing prose, 188.7 to 204.1 writing code | 9275.3 to 9743.5 reading, 91.7 to 101.6 writing prose, 101.0 to 110.8 writing code |
+| A made-up picture | pass, read on the CPU | pass |
+| Hidden text found | 100,163, 470,869 and 962,123 tokens; the last after 366.359 s | 100,171, 470,855 and 952,617 tokens; the last after 173.006 s |
+| Three opencode tasks | pass, 42 tool calls, none failed | pass, 38 tool calls, none failed |
+| Evals | coding 30 of 30, conformance 49 of 50 | coding 30 of 30, conformance 49 of 50 |
+| Full contexts | one person | 3 people at 1M; 8 at 512K, when the run's time limit came during the ninth |
+| Conversations of 100,000 tokens | one person | passes with 24 people, fails with 32 |
+
+Findings:
+- Team was first started for text only, and everyday use was measured then. The rest was run again with pictures on, which takes about 3 GiB from the contexts.
+- At 944,723 tokens the text-only Team start refused to repeat a hidden password. Team's recall was then checked with a harmless build label.
+- A fourth person at 1M on Team makes vLLM read whole contexts again: that step was stopped by hand.
+- The evals' one miss on each tier was a valid-json case where the model looked at the project's files first. So neither passes D91's gate.
+- The test programs were killed once when the app restarted. The GPU turned itself off after its 20 idle minutes, and the evals went on from their file with `-resume`.

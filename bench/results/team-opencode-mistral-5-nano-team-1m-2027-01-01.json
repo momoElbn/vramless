@@ -1,0 +1,218 @@
+{
+  "date": "2027-01-01",
+  "stack": "nano-team",
+  "region": "us-east-1",
+  "model": "mistral-5-nano-team-1m",
+  "hf_repo": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+  "revision": "001e8a39c5a0559a4da5683056bcc5547f0a2a18",
+  "engine": "vllm",
+  "image": "vllm/vllm-openai:nightly-c389fd6fa035d0f650b1ceb9e653d3a9dcbd1247@sha256:d4d8a98813b8d517e2fb826ca58ca73021be93c485b36428db15b956ae691cc3",
+  "args": [
+    "--tokenizer-mode",
+    "mistral",
+    "--config-format",
+    "mistral",
+    "--max-model-len",
+    "1048576",
+    "--max-num-seqs",
+    "32",
+    "--enable-auto-tool-choice",
+    "--tool-call-parser",
+    "mistral",
+    "--reasoning-parser",
+    "mistral",
+    "--speculative-config",
+    "{\"method\":\"mtp\",\"num_speculative_tokens\":3}",
+    "--override-generation-config",
+    "{\"temperature\":1.0,\"top_p\":1.0,\"min_p\":0.005}",
+    "--load-format",
+    "runai_streamer"
+  ],
+  "gpu_profile": "team",
+  "instance_type": "g7e.2xlarge",
+  "az": "us-east-1c",
+  "vramless_version": "v0.9.3-0.20270101195710-895306d98ae1+dirty",
+  "served_context": 1048576,
+  "method": {
+    "measured": "on the laptop, through the gateway, from the streamed answer: vLLM returns no timings of its own. ttft_s is the time to the first token, network included; prompt_tokens_per_s is prompt_tokens over it; decode_tokens_per_s is the tokens after the first over the time from the first to the last",
+    "prefill": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, then a request for a one-sentence summary; one token of output",
+    "decode": "an explanation of hash maps, 512 tokens; the runs with prompt=code write a Go LRU cache, 1500 tokens. The drafter guesses code better than prose",
+    "recall": "this repository's Go files, repeated to the size, with one made-up build label in a comment at 40% of the text; found says the answer had it. One run per size. Asked for a password instead, the model refused to repeat it at 944,723 tokens",
+    "picture": "a made-up 320x200 picture: a red left half, a blue right half, a green square in the middle; passed says the answer named the three colours"
+  },
+  "boot_note": "first answer 745 s and 756 s after the wake request, on two first boots",
+  "prefill": [
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 2.08,
+      "finish": "length",
+      "ttft_s": 2.076,
+      "prompt_tokens_per_s": 9275.3,
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 2.01,
+      "finish": "length",
+      "ttft_s": 2.015,
+      "prompt_tokens_per_s": 9558.6,
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 1.98,
+      "finish": "length",
+      "ttft_s": 1.977,
+      "prompt_tokens_per_s": 9743.5,
+      "backend": "gpu"
+    }
+  ],
+  "decode": [
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 5.16,
+      "finish": "length",
+      "ttft_s": 0.13,
+      "prompt_tokens_per_s": 299.8,
+      "decode_tokens_per_s": 101.6,
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1500,
+      "wall_s": 14.56,
+      "finish": "length",
+      "ttft_s": 0.104,
+      "prompt_tokens_per_s": 394.2,
+      "decode_tokens_per_s": 103.7,
+      "backend": "gpu",
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 5.67,
+      "finish": "length",
+      "ttft_s": 0.101,
+      "prompt_tokens_per_s": 384.4,
+      "decode_tokens_per_s": 91.7,
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1500,
+      "wall_s": 14.95,
+      "finish": "length",
+      "ttft_s": 0.107,
+      "prompt_tokens_per_s": 382.7,
+      "decode_tokens_per_s": 101.0,
+      "backend": "gpu",
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 5.64,
+      "finish": "length",
+      "ttft_s": 0.11,
+      "prompt_tokens_per_s": 356.1,
+      "decode_tokens_per_s": 92.3,
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1500,
+      "wall_s": 13.63,
+      "finish": "length",
+      "ttft_s": 0.105,
+      "prompt_tokens_per_s": 390.4,
+      "decode_tokens_per_s": 110.8,
+      "backend": "gpu",
+      "prompt": "code"
+    }
+  ],
+  "recall": [
+    {
+      "prompt_tokens": 100171,
+      "output_tokens": 117,
+      "wall_s": 12.35,
+      "finish": "stop",
+      "ttft_s": 11.414,
+      "prompt_tokens_per_s": 8776.1,
+      "decode_tokens_per_s": 124.6,
+      "backend": "gpu",
+      "found": true,
+      "hidden": "a build label",
+      "answer": "vxa8v8v76uv7"
+    },
+    {
+      "prompt_tokens": 470855,
+      "output_tokens": 9,
+      "wall_s": 67.69,
+      "finish": "stop",
+      "ttft_s": 67.63,
+      "prompt_tokens_per_s": 6962.3,
+      "decode_tokens_per_s": 252.2,
+      "backend": "gpu",
+      "found": true,
+      "hidden": "a build label",
+      "answer": "sm8exw6qafsk"
+    },
+    {
+      "prompt_tokens": 952617,
+      "output_tokens": 184,
+      "wall_s": 174.59,
+      "finish": "stop",
+      "ttft_s": 173.006,
+      "prompt_tokens_per_s": 5506.3,
+      "decode_tokens_per_s": 116.1,
+      "backend": "gpu",
+      "found": true,
+      "hidden": "a build label",
+      "answer": "5mwf9r6k3trq"
+    }
+  ],
+  "picture": {
+    "prompt_tokens": 140,
+    "output_tokens": 89,
+    "wall_s": 0.88,
+    "finish": "stop",
+    "ttft_s": 0.276,
+    "prompt_tokens_per_s": 507.5,
+    "decode_tokens_per_s": 146.5,
+    "backend": "gpu",
+    "passed": true,
+    "answer": "The left half is **red**, the right half is **blue**, and the square in the middle is **green**."
+  },
+  "opencode": {
+    "repo": "a made-up Go module of three files",
+    "tasks": [
+      {
+        "task": "add a field across three files, sort the items",
+        "wall_s": 17,
+        "tool_calls": 13,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "write tests for two packages",
+        "wall_s": 22,
+        "tool_calls": 12,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "remove duplicated code without changing the output",
+        "wall_s": 17,
+        "tool_calls": 13,
+        "failed_tool_calls": 0,
+        "passed": true
+      }
+    ],
+    "passed_means": "go vet, go test and go run succeeded afterwards; the third task left the output unchanged"
+  }
+}
