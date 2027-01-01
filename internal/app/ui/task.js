@@ -3,7 +3,7 @@
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
   const EDITS = ["edit", "write", "patch", "multiedit"];
-  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", skill: "skill", shell: "terminal", bash: "terminal", subagent: "agents", delete: "x" };
+  const ICON = { read: "eye", edit: "edit", write: "edit", patch: "edit", multiedit: "edit", grep: "search", glob: "search", search: "search", code_search: "search", websearch: "search", webfetch: "external", skill: "skill", question: "question", shell: "terminal", bash: "terminal", subagent: "agents", delete: "x" };
 
   const MOST = 400; // lines of one result; the rest is counted
   // Numbered lines, of a file or of a change, in the colors of its language. on is what a click on one does.
@@ -141,14 +141,14 @@
   }
   const on = (t, a) => { const m = VR.otherModel(S, t, a); return m && h("span", { class: "on-model cut" }, VR.modelName(m)); };
   // How a subagent stands: in a word, and as a sign.
-  const doing = a => a.asks ? "needs your approval" : { running: "working", done: "done", failed: "didn't finish" }[a.state];
+  const doing = a => a.asks ? "needs your answer" : { running: "working", done: "done", failed: "didn't finish" }[a.state];
   const mark = a => a.state === "running" ? h("span", { class: "spin" }) : h("span", { class: a.state === "done" ? "good" : "bad" }, I(a.state === "done" ? "check" : "x", 13));
 
   // ---- the subagents, in the panel: all of them, or the work of one
   function agentsPanel(t) {
     const all = VR.agentsOf(S, t), sub = S.sub;
     if (!sub) return h("div", { class: "in", "data-scroll": "panel-agents" }, !all.length ? note("This task has no subagents.") : h("div", { class: "agent-list" }, all.map(a =>
-      h("button", { class: "agent-row", disabled: !a.child, title: a.name, onclick: () => VR.openAgent(t, a) }, mark(a), h("span", { class: "grow cut" }, a.name), on(t, a), h("span", { class: a.asks ? "ask-tag" : "faint" }, a.asks ? "Approve" : doing(a)[0].toUpperCase() + doing(a).slice(1)), I("chevron-right", 13)))));
+      h("button", { class: "agent-row", disabled: !a.child, title: a.name, onclick: () => VR.openAgent(t, a) }, mark(a), h("span", { class: "grow cut" }, a.name), on(t, a), h("span", { class: a.asks ? "ask-tag" : "faint" }, a.asks ? VR.asksFor(t, a.child) : doing(a)[0].toUpperCase() + doing(a).slice(1)), I("chevron-right", 13)))));
     // One of a subagent's own isn't in the task's list: its session says how it stands.
     const a = all.find(x => x.child === sub.id) || { state: sub.running ? "running" : (sub.msgs[sub.msgs.length - 1] || {}).error ? "failed" : "done", asks: t.asks.some(r => r.sessionID === sub.id) };
     const begun = sub.msgs.length > 0;
@@ -162,6 +162,7 @@
   function ask(t, from) {
     const req = (from || t).asks[0], by = !from && req && req.sessionID !== t.id && VR.agentsOf(S, t).find(a => a.child === req.sessionID);
     if (!req) return null;
+    if (req.action === "form") return question(t, req, by);
     const dir = VR.dirOf(t), save = (req.save || []).join(", "), where = req.scope === "task" ? "task" : "project";
     // Antigravity asks for a choice of its own, which no rule can answer.
     if (req.action === "question") return h("div", { class: "ask", role: "group", "aria-label": "Question" }, h("div", { class: "grow" }, (req.resources || []).join(" ") || "Antigravity asks you to choose"),
@@ -175,6 +176,32 @@
         h("button", { class: "btn plain", onclick: () => VR.reply(t, req, "reject") }, "Deny"),
         save && h("button", { class: "btn", title: `Never ask again in this ${where} for: ${save}`, onclick: () => VR.reply(t, req, "always", save) }, "Always allow"),
         h("button", { class: "btn primary", onclick: () => VR.reply(t, req, "once") }, "Allow")));
+  }
+
+  // ---- a question of the agent's: one at a time, a button for each answer. The message box takes one in the person's words.
+  const RECOMMENDED = / *\(recommended\)$/i;
+  function question(t, req, by) {
+    const a = VR.answering(req), all = VR.fieldsOf(req, a.values), at = Math.min(a.at, all.length - 1), f = all[at];
+    if (!f) return null;
+    const many = f.type === "multiselect", choices = VR.choicesOf(f), before = a.values[f.key], picks = a.picks || (many && before) || [], text = VR.questionText(f), head = f.title && f.title !== text ? f.title : "";
+    const toggle = v => { a.picks = picks.includes(v) ? picks.filter(x => x !== v) : [...picks, v]; VR.set({}); };
+    const say = v => VR.answer(t, req, v).catch(() => {});
+    const typed = VR.canWrite(f) ? (S.drafts[t.id] || "").trim() : ""; // in the message box: it goes along
+    const own = picks.filter(v => !choices.some(c => c.value === v));
+    return h("div", { class: "ask question", role: "group", "aria-label": "Question" },
+      h("div", { class: "q-top" }, h("span", { class: "grow cut" }, [by && by.name, head].filter(Boolean).join(": ") || "Question"), all.length > 1 && h("span", { class: "num" }, `${at + 1} of ${all.length}`)),
+      h("div", { class: "q" }, VR.still(text, "div", { class: "msg" }, () => VR.renderText(text))),
+      f.type === "external" && h("button", { class: "opt", onclick: () => VR.openPage(f.url) }, I("external", 15), h("span", { class: "grow cut" }, f.url)),
+      choices.length > 0 && h("div", { class: "opts", role: many ? "group" : null }, choices.map((c, i) => {
+        const on = many ? picks.includes(c.value) : before === c.value, label = String(c.label || c.value);
+        return h("button", { class: "opt" + (on ? " on" : ""), role: many ? "checkbox" : null, "aria-checked": many ? String(on) : null, "data-key": `opt-${req.id}-${f.key}-${i}`, disabled: a.sending, onclick: () => many ? toggle(c.value) : say(c.value) },
+          many && h("span", { class: "tick" + (on ? " on" : "") }, on && I("check", 11)),
+          h("span", { class: "grow" }, h("span", {}, label.replace(RECOMMENDED, "")), RECOMMENDED.test(label) && h("span", { class: "tag" }, "Recommended"), c.description && h("div", { class: "sub" }, c.description.replace(/`/g, ""))));
+      })),
+      h("div", { class: "row" }, h("span", { class: "grow faint" }, a.sending ? "Sending" : own.length ? "Also: " + own.join(", ") : VR.canWrite(f) ? (many ? "Add your own below" : choices.length ? "Or write your own answer below" : "Write your answer below") : ""),
+        at > 0 && h("button", { class: "btn plain", disabled: a.sending, onclick: () => VR.answerBack(req) }, "Back"),
+        h("button", { class: "btn plain", disabled: a.sending, title: "The agent goes on without your answer", onclick: () => VR.skipQuestion(t, req, "They skipped this question. Go on with your own best judgment.") }, "Skip"),
+        (many || f.type === "external") && h("button", { class: "btn primary", disabled: a.sending || (many && !picks.length && !typed), onclick: () => { if (many && typed) S.drafts[t.id] = ""; say(many ? [...picks, ...(typed ? [typed] : [])] : undefined); } }, at === all.length - 1 ? "Done" : "Next")));
   }
 
   // ---- a plan ran out (D89): above the box, what the task can do now.
@@ -325,6 +352,9 @@
         h("span", { class: "faint cut" }, own ? `${g.branch} into ${g.default || "main"}` : "On a new branch")));
   }
 
+  // Whether the message box holds the answer to a question now.
+  const writes = t => { const req = t.asks[0]; if (!req || req.action !== "form") return false; const a = VR.answering(req), f = VR.fieldsOf(req, a.values)[a.at]; return !!f && VR.canWrite(f); };
+
   VR.views.task = () => {
     const t = S.tasks[S.open], branch = VR.branchOf(S, t), cost = VR.costOf(t), u = S.usage && S.usage.tasks[t.id];
     const tab = (id, name) => h("button", { class: "tab" + (S.panel === id ? " on" : ""), "aria-pressed": String(S.panel === id), onclick: () => VR.set({ panel: id, sub: null, confirm: null }) }, name);
@@ -333,7 +363,7 @@
       toggle: [VR.statusOf(t) === "idle" && (VR.isSettled(S, t) ? VR.iconBtn("undo", "Take this task up again", () => VR.settle(t, false)) : VR.iconBtn("check", "Settle this task", () => VR.settle(t, true))),
         VR.iconBtn("panel-right", S.panel ? "Hide the panel" : "Show the changes", () => VR.set({ panel: S.panel ? null : "changes", sub: null }), !!S.panel)],
       body: h("div", { class: "chat", ondrop: drop(t.id) }, glance(t), flow(t), h("div", { class: "dock" }, limit(t), ask(t),
-        box(t, t.id, "Ask for a change", (v, more) => VR.sendPrompt(t, v, more), [
+        box(t, t.id, writes(t) ? "Write your own answer" : "Ask for a change", (v, more) => VR.writeAnswer(t, v, more), [
           room(t),
           S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
           h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, cost == null ? "Usage" : VR.usd(cost))]))),

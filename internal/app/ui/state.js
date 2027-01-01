@@ -70,6 +70,7 @@ VR.newState = () => ({
   changes: [],            // the changes of the open folder
   closed: {},             // file -> folded away in the changes panel
   toolOpen: {},           // tool id -> opened
+  answers: {},            // question id -> the answers so far: {at, values, picks, sending}
   confirm: null,          // the button that asks once more
   busy: null,             // the button whose work is under way
   tab: "issues",          // the GitHub screen: "issues" | "prs"
@@ -101,7 +102,7 @@ VR.glimpses = S => ({ state: "connected", home: S.info && S.info.home, projects:
 // What happened on another computer between two looks: a task that finished, or one that asks now.
 VR.newsFrom = (was, now) => !was || was.state !== "connected" || now.state !== "connected" ? [] : now.tasks.flatMap(t => {
   const old = was.tasks.find(x => x.id === t.id), before = old && old.state;
-  return t.state === "needs-you" && before !== "needs-you" ? [{ task: t, what: "Needs your approval" }] : t.state === "idle" && before === "running" ? [{ task: t, what: "Finished" }] : [];
+  return t.state === "needs-you" && before !== "needs-you" ? [{ task: t, what: "Needs your answer" }] : t.state === "idle" && before === "running" ? [{ task: t, what: "Finished" }] : [];
 });
 // "2 hours ago" for a time as the server writes it.
 VR.when = time => {
@@ -175,8 +176,9 @@ VR.ACCESS = [
     rules: [{ action: "shell", resource: "*", effect: "allow" }, { action: "edit", resource: "*", effect: "allow" }] }
 ];
 
-// The agent asks in its answer, not with opencode's question form, which this app doesn't show.
-VR.rulesOf = id => [...VR.accessById(id).rules, { action: "question", resource: "*", effect: "deny" }];
+VR.rulesOf = id => [...VR.accessById(id).rules];
+// A task from before the app showed questions may not ask any: its rules without that one, or null when it may.
+VR.mayAsk = permissions => (permissions || []).some(r => r.action === "question" && r.effect === "deny") ? permissions.filter(r => r.action !== "question") : null;
 VR.accessById = id => VR.ACCESS.find(a => a.id === id) || VR.ACCESS[1];
 // The choice a session's rules amount to, or null when they are none of the three.
 VR.accessOf = permissions => {
@@ -220,7 +222,25 @@ function applyPermission(state, type, d) {
   return state;
 }
 
+// A question of the agent's, which opencode calls a form, waits among the approvals.
+VR.askOfForm = f => ({ id: f.id, sessionID: f.sessionID, action: "form", title: f.title || "", fields: f.fields || [], resources: [VR.questionText((f.fields || [])[0])], source: { id: ((f.metadata || {}).tool || {}).id || null } });
+VR.questionText = f => f ? f.description || f.title || "" : "";
+const MATCHES = (w, v) => w.op === "neq" ? v !== w.value : v === w.value;
+// The fields to answer, given the answers so far: one can depend on another.
+VR.fieldsOf = (req, values) => req.fields.filter(f => !f.hidden && (f.when || []).every(w => MATCHES(w, values[w.key])));
+// What can be chosen, and whether an answer of one's own can be written instead.
+VR.choicesOf = f => f.type === "boolean" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }] : f.options || [];
+VR.canWrite = f => f.type !== "external" && f.type !== "boolean" && (!VR.choicesOf(f).length || f.custom === true);
+// What was written, as the field takes it; undefined when it can't be that.
+VR.written = (f, text) => {
+  if (f.type !== "number" && f.type !== "integer") return f.type === "multiselect" ? [text] : text;
+  const n = Number(text.replace(",", "."));
+  return !text || !Number.isFinite(n) || (f.type === "integer" && !Number.isInteger(n)) ? undefined : n;
+};
+
 VR.applyEvent = (state, e) => {
+  if (e.type === "form.created" && e.data && e.data.form) return applyPermission(state, "permission.asked", VR.askOfForm(e.data.form));
+  if (e.type === "form.replied" || e.type === "form.cancelled") return applyPermission(state, "permission.replied", { sessionID: e.data.sessionID, requestID: e.data.id });
   const d = e.data || {}, id = findTask(state, d.sessionID);
   if (id && (e.type === "session.archived" || e.type === "session.unarchived")) { id.archived = e.type === "session.archived" ? e.created || Date.now() : 0; return state; }
   if (e.type.startsWith("permission.")) return applyPermission(state, e.type, d);
@@ -541,6 +561,8 @@ VR.branchAsk = (t, req) => {
 VR.awaitsAws = t => !!t.retry && !!t.model && t.model.providerID === "vramless" && /AWS sign-in|AWS refuses/.test(t.retry);
 // Why there is no answer yet. Vramless's own gateway may just be starting.
 VR.retryText = t => VR.awaitsAws(t) && /sign-in has ended/.test(t.retry) ? "Your AWS sign-in has ended. This goes on once you sign in" : t.model && t.model.providerID === "vramless" && /ECONNREFUSED|unable to connect/i.test(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
+// What the task waits for, in a word.
+VR.asksFor = (t, child) => (t.asks.find(r => !child || r.sessionID === child) || {}).action === "form" ? "Answer" : "Approve";
 VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";
 // The command that runs now, if any.
 VR.liveCommand = t => {
@@ -914,6 +936,7 @@ VR.toolTitle = (dir, t) => {
   if (t.name === "websearch") return { verb: "Searched the web for", what: input.query || "" };
   if (t.name === "subagent") return { verb: running ? "A subagent works on" : failed ? "A subagent couldn't do" : "A subagent did", what: input.description || input.agent || "" };
   if (t.name === "skill") return { verb: running ? "Reading the skill" : failed ? "Couldn't read the skill" : "Used the skill", what: (t.state.metadata || {}).name || input.id || "" };
+  if (t.name === "question") { const all = input.questions || []; return { verb: running ? "Asking" : failed ? "Asked, without an answer" : "Asked", what: all.length ? all[0].question + (all.length > 1 ? ` and ${all.length - 1} more` : "") : "" }; }
   return { verb: "Used", what: t.name };
 };
 // The +a −d of an edit, from the files its metadata lists, or a new file's own lines.
@@ -931,6 +954,10 @@ VR.toolResult = (dir, t) => {
   if (st.status === "error") return { error: (st.error && st.error.message) || text };
   const files = st.metadata && st.metadata.files;
   if (files && files.length) return { files };
+  if (t.name === "question" && st.metadata && st.metadata.answers) {
+    const given = st.metadata.answers.map(a => [].concat(a || []).join(", ") || "No answer"), all = (st.input && st.input.questions) || [];
+    return { out: given.flatMap((a, i) => [...(i ? [""] : []), ...(all[i] ? [all[i].question] : []), "  " + a]), detail: given.length === 1 ? given[0] : "" };
+  }
   // A subagent in the background answers with notes for the model: what it was asked says more.
   if (t.name === "subagent" && st.metadata && st.metadata.status === "running") return { out: String((st.input && st.input.prompt) || "").split("\n") };
   if (EDIT.includes(t.name) && st.input && st.input.content != null) return { lines: contentLines(t).map((text, i) => ({ k: created(t) ? "+" : " ", text, old: null, now: i + 1 })) };

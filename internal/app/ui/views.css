@@ -58,6 +58,16 @@ button.tool:hover > svg:first-child, button.tool[aria-expanded="true"] > svg:fir
 .ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--raise); margin-bottom: 8px; }
 .ask code { font-size: var(--md); }
 .ask .grow { flex-basis: 220px; }
+/* a question: its answers are buttons, one under the other */
+.question { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; max-height: min(62vh, 560px); }
+.question .grow { flex-basis: 0; }
+.question .q-top { display: flex; gap: 10px; font-size: var(--sm); color: var(--faint); }
+.question .q { flex: none; max-height: 30vh; overflow-y: auto; } .question .q .msg { font-size: var(--text); }
+.opts { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 64px; }
+.opt { display: flex; align-items: flex-start; gap: 10px; flex: none; text-align: left; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-lg); font-size: var(--md); transition: border-color .12s, background .12s; }
+.opt:hover:not(:disabled), .opt:focus-visible { border-color: var(--primary); background: var(--hover); } .opt.on { border-color: var(--primary); } .opt:disabled { opacity: .6; }
+.opt .tag { margin-left: 8px; } .opt .tick { margin: 3px 0 0; flex: none; } .opt .sub { font-size: var(--sm); color: var(--muted); overflow-wrap: anywhere; }
+.ask.question > .row { margin-left: 0; font-size: var(--sm); }
 .box { border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--raise); transition: border-color .15s; }
 .box:focus-within { border-color: var(--faint); }
 .box textarea { display: block; width: 100%; min-height: 48px; max-height: 160px; resize: none; background: none; border: 0; outline: none; padding: 13px 16px 4px; font-size: var(--text); line-height: 1.5; }

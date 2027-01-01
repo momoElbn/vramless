@@ -54,12 +54,16 @@ func TestTheTasksOfAnotherComputer(t *testing.T) {
 			}
 			data = sessions
 		case "/api/session/active":
-			data = map[string]any{"ses_works": map[string]string{}, "ses_child": map[string]string{}}
+			data = map[string]any{"ses_works": map[string]string{}, "ses_child": map[string]string{}, "ses_question": map[string]string{}}
 		case "/api/session/ses_child":
 			data = map[string]string{"id": "ses_child", "parentID": "ses_asks"}
 		case "/api/permission/request":
 			if r.URL.Query().Get("location[directory]") == shop {
 				data = []map[string]string{{"id": "per_1", "sessionID": "ses_child"}}
+			}
+		case "/api/form": // a question
+			if r.URL.Query().Get("location[directory]") == shop {
+				data = []map[string]string{{"id": "frm_1", "sessionID": "ses_question"}}
 			}
 		default:
 			t.Errorf("opencode was asked for %s", r.URL.Path)
@@ -73,6 +77,7 @@ func TestTheTasksOfAnotherComputer(t *testing.T) {
 	}
 	task("ses_works", shop, 5, nil)
 	task("ses_asks", shop, 4, nil)
+	task("ses_question", shop, 1, nil)
 	task("ses_idle", aCopy(t, desktop.s, shop, "idle", "0123456789abcdef"), 3, nil)
 	task("ses_merged", aCopy(t, desktop.s, shop, "merged", "ref: refs/heads/fix/total"), 9, nil)
 	task("ses_again", aCopy(t, desktop.s, shop, "again", "ref: refs/heads/fix/total"), 2, map[string]any{"active": true})
@@ -90,7 +95,7 @@ func TestTheTasksOfAnotherComputer(t *testing.T) {
 	if v.State != remote.Connected || v.Home == "" || len(v.Projects) != 1 || v.Projects[0] != shop {
 		t.Fatalf("the desktop has %+v", v)
 	}
-	want := []glimpse{{ID: "ses_works", State: "running", Updated: 5}, {ID: "ses_asks", State: "needs-you", Updated: 4}, {ID: "ses_idle", State: "idle", Updated: 3}, {ID: "ses_again", State: "idle", Updated: 2}}
+	want := []glimpse{{ID: "ses_works", State: "running", Updated: 5}, {ID: "ses_asks", State: "needs-you", Updated: 4}, {ID: "ses_idle", State: "idle", Updated: 3}, {ID: "ses_again", State: "idle", Updated: 2}, {ID: "ses_question", State: "needs-you", Updated: 1}}
 	if len(v.Tasks) != len(want) {
 		t.Fatalf("its tasks are %+v", v.Tasks)
 	}

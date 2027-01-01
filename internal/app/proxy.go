@@ -29,6 +29,7 @@ var (
 		{"model", "default"},
 		{"event"},
 		{"permission", "request"},
+		{"form"}, // the questions that wait
 		{"session"},
 		{"session", "active"},
 		{"session", "{id}"},
@@ -51,11 +52,12 @@ var (
 		{"session", "{id}", "agent"},
 		{"session", "{id}", "model"},
 		{"session", "{id}", "permission", "{id}", "reply"},
+		{"session", "{id}", "form", "{id}", "reply"},
 		{"pty"},
 	}
 	ocPut    = []ocRoute{{"pty", "{id}"}} // the terminal's size
 	ocPatch  = []ocRoute{{"session", "{id}"}}
-	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"pty", "{id}"}}
+	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"session", "{id}", "form", "{id}"}, {"pty", "{id}"}}
 )
 
 func ocRoutesMatch(routes []ocRoute, segments []string) bool {

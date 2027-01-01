@@ -13,7 +13,7 @@
     const idle = status === "idle", about = [VR.titleOf(t), branch || VR.shortPath(VR.dirOf(t), S.info && S.info.home), d.a + d.d > 0 && `+${d.a} −${d.d}`, who && who.name, live && "Running " + live].filter(Boolean).join("\n");
     return h("div", { class: "task-row" + (idle ? " can" : "") }, h("button", { class: "task" + (on ? " on" : "") + (status === "needs-you" ? " unread" : ""), title: about, onclick: () => VR.openTask(t.id) },
       h("span", { class: "t cut" }, VR.titleOf(t)),
-      status === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : status === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated)),
+      status === "needs-you" ? h("span", { class: "ask-tag" }, VR.asksFor(t)) : status === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated)),
       pr && VR.prMark(pr), h("span", { class: "mk" }, who && VR.modelLogo(who.logo, 14))),
       idle && h("button", { class: "settle", "aria-label": "Settle " + VR.titleOf(t), title: "Settle: done with it for now", onclick: () => VR.settle(t, true) }, I("check", 14)));
   }
@@ -32,7 +32,7 @@
     const on = c.shown && S.going && S.going.task === t.id;
     return h("div", { class: "task-row" }, h("button", { class: "task" + (on ? " on" : "") + (t.state === "needs-you" ? " unread" : ""), title: [VR.titleOf(t), "On " + c.name].join("\n"), onclick: () => VR.goTo(c.id, { task: t.id, title: VR.titleOf(t), project: t.project }) },
       h("span", { class: "t cut" }, VR.titleOf(t)),
-      t.state === "needs-you" ? h("span", { class: "ask-tag" }, "Approve") : t.state === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated)),
+      t.state === "needs-you" ? h("span", { class: "ask-tag" }, "Needs you") : t.state === "running" ? h("span", { class: "spin" }) : h("span", { class: "when" }, VR.ago(t.updated)),
       h("span", { class: "mk" }, t.model && VR.modelLogo(t.model, 14))));
   };
   const folds = (key, away) => ({ "aria-expanded": String(!away), onclick: () => VR.set({ folded: { ...S.folded, [key]: !away } }) });

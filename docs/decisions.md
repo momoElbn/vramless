@@ -1108,6 +1108,19 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** A strictly higher score: one lucky try would decide. Winning on two separate runs: it doubles each candidate's GPU cost. One sum of the parts: it hides what a candidate trades away. Admitting any candidate that passes the gate in a tier where no build does: it could code worse than what the tier has. Only the first way, with a 95 % speed margin: after the first round, a budget candidate would have needed 50 of 50 conformance cases. A faster model that scores lower: a tier is chosen for what its model gets right first.
 
+## D92: The agent's questions are buttons
+
+**Decision.** (2026-12-31) The app shows the questions of opencode's question tool above the message box, one at a time, with a button for each answer. The message box takes an answer in the person's own words. Until now the app denied the tool, and the agent asked in its text.
+
+**Why.** An agent that asks in its text ends its turn there, and the person has to write what a click can say. With the tool the same turn goes on with the answer.
+
+- **One click answers.** A question with one answer goes on at the click, and **Back** changes an earlier one. A question with several answers has boxes to tick, and a button that goes on.
+- **Skip** tells the agent to go on with its own judgment. A message with a picture or a skill can't be an answer: it skips the question and goes out as a message.
+- **The task needs the person** while it waits, as with an approval: in the sidebar, in the notification and on the other computers.
+- **Tasks from before** had a rule that denies the tool. It goes when the person writes to them again.
+
+**Known limit.** Antigravity has no form for a question, and goes on asking in its text.
+
 ---
 
 ## Research behind the decisions

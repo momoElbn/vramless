@@ -41,6 +41,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.
 - Type `/` to ask for a skill (see below).
 - **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
+- When the agent has a question, it stands above the message box with a button for each answer. Write in the message box to answer in your own words. **Skip** lets the agent go on without one. A Google account's agent asks in its answer.
 - When a plan is ready, **Start building** hands it to Build.
 - Under each answer is the model that gave it. The ring under the message box shows how full the model's context is; press it to shorten the conversation.
 
