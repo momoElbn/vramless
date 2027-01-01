@@ -305,3 +305,4 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 /* what to write next, gray in the empty box */
 .box.hints textarea { padding-right: 64px; } .box.hints textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab-key { position: absolute; top: 13px; right: 12px; height: 22px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 5px; font-size: var(--sm); color: var(--faint); } .tab-key:hover { color: var(--ink); border-color: var(--faint); }
+.due { color: var(--warn); }

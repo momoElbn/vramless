@@ -41,10 +41,20 @@
   document.addEventListener("mousedown", e => { if (copying && !copying.contains(e.target)) copied(); }, true);
   for (const e of ["keydown", "scroll", "resize", "blur"]) addEventListener(e, copied, true);
 
-  // One draw per animation frame, never more.
-  let queued = false;
-  const schedule = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; render(); }); };
-  VR.set = patch => { Object.assign(S, patch); schedule(); };
+  // One draw per animation frame, never more. Typing only draws the message box again (D104): a long
+  // conversation would hold every letter back.
+  let queued = false, whole = false, part = null;
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      const all = whole, one = part;
+      queued = whole = false; part = null;
+      if (all) render(); else if (one && one.el.isConnected) renderPart(one);
+    });
+  };
+  VR.set = patch => { Object.assign(S, patch); whole = true; schedule(); };
+  VR.redraw = (el, make) => { part = { el, make }; schedule(); };
   VR.go = (view, extra) => VR.set(Object.assign({ view, menu: null, sending: null }, extra));
 
   // An element whose inside depends on key alone. It is only filled when the page doesn't show it yet:
@@ -234,10 +244,19 @@
   }
   const isFlow = key => /^(flow|live)-/.test(key); // live: what a command says
   const FULL = ["setup", "connect", "welcome"]; // the screens without the sidebar
+  const atEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const heldIn = () => { const s = getSelection(); return !s.isCollapsed && s.anchorNode; }; // what someone selects doesn't move away
+  // The message box is as tall as its text.
+  const fit = el => { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; };
+  function renderPart({ el, make }) {
+    const was = el.offsetHeight, held = heldIn(), ends = [...app.querySelectorAll("[data-scroll^='flow-']")].filter(f => atEnd(f) && !(held && f.contains(held)));
+    morph(el, make());
+    el.querySelectorAll("textarea").forEach(fit);
+    if (el.offsetHeight !== was) for (const f of ends) f.scrollTop = f.scrollHeight;
+  }
   function render() {
     // A conversation stays at its end while the person is there.
-    const lists = new Map([...app.querySelectorAll("[data-scroll]")].map(el =>
-      [el, { key: el.dataset.scroll, end: el.scrollHeight - el.scrollTop - el.clientHeight < 40 }]));
+    const lists = new Map([...app.querySelectorAll("[data-scroll]")].map(el => [el, { key: el.dataset.scroll, end: atEnd(el) }]));
     shown = null;
     let view = S.view === "task" && !S.tasks[S.open] ? "new" : S.view;
     if ((S.ocDown || (view === "task" && !VR.ocReady())) && ["task", "new"].includes(view)) view = "down"; // opencode doesn't answer
@@ -266,9 +285,8 @@
       VR.placeTerminal();
     }
     app.querySelectorAll("[data-draw]").forEach(el => VR.drawChart(el));
-    const picked = getSelection(), held = !picked.isCollapsed && picked.anchorNode; // what someone selects doesn't move away
-    // The message box is as tall as its text.
-    app.querySelectorAll(".box textarea").forEach(el => { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; });
+    const held = heldIn();
+    app.querySelectorAll(".box textarea").forEach(fit);
     app.querySelectorAll("[data-scroll]").forEach(el => {
       const key = el.dataset.scroll, old = lists.get(el), same = old && old.key === key;
       if (isFlow(key) ? !same || (old.end && !S.hold && !(held && el.contains(held))) || (S.toEnd && key.startsWith("flow-")) : !same) el.scrollTop = isFlow(key) ? el.scrollHeight : 0;

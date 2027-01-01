@@ -40,11 +40,20 @@ func addrOf(a net.Addr) netip.Addr {
 // left out, and there is no setting for that. So is one of a network that is
 // only inside this computer: no other could call it.
 func ownAddresses() []netip.Addr {
+	var out []netip.Addr
+	for _, n := range ownNetworks() {
+		out = append(out, n.Addr())
+	}
+	return out
+}
+
+// ownNetworks are ownAddresses, each with the network it is on.
+func ownNetworks() []netip.Prefix {
 	cards, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	var out []netip.Addr
+	var out []netip.Prefix
 	for _, c := range cards {
 		if c.Flags&net.FlagUp == 0 || inside(c.Name, c.HardwareAddr) {
 			continue
@@ -76,8 +85,8 @@ func inside(name string, mac net.HardwareAddr) bool {
 	return insideNames.MatchString(name)
 }
 
-func privateOf(nets []net.Addr) []netip.Addr {
-	var out []netip.Addr
+func privateOf(nets []net.Addr) []netip.Prefix {
+	var out []netip.Prefix
 	for _, n := range nets {
 		ip, ok := n.(*net.IPNet)
 		if !ok {
@@ -90,10 +99,11 @@ func privateOf(nets []net.Addr) []netip.Addr {
 		a = a.Unmap()
 		// Tailscale gives a computer one address of its own. An internet provider
 		// that uses the same range gives it a network, with strangers on it.
-		if ones, bits := ip.Mask.Size(); shared.Contains(a) && ones != bits {
+		ones, bits := ip.Mask.Size()
+		if shared.Contains(a) && ones != bits {
 			continue
 		}
-		out = append(out, a)
+		out = append(out, netip.PrefixFrom(a, ones))
 	}
 	return out
 }

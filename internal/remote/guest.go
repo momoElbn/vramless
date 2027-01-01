@@ -76,7 +76,7 @@ func (g *Guest) dial(ctx context.Context, address, key string) (*tls.Conn, error
 	defer cancel()
 	if err := t.HandshakeContext(ctx); err != nil {
 		_ = c.Close()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errOther, err)
 	}
 	return t, nil
 }
@@ -109,7 +109,7 @@ func (g *Guest) Pair(ctx context.Context, address, code string) (Computer, error
 	}
 	if err != nil {
 		g.log.Debug("no host there", slog.String("error", err.Error()))
-		return Computer{}, errors.New("no Vramless answers at that address. Check that other computers may use that one, and that both are on the same network")
+		return Computer{}, g.whyNot(address, err)
 	}
 	defer c.Close()
 	if end, ok := ctx.Deadline(); ok {

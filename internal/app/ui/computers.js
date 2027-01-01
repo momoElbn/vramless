@@ -138,16 +138,17 @@
     if (S.host && S.host.on && (S.view === "settings" || (S.dialog || {}).kind === "letin")) timer = setTimeout(VR.loadHost, 2000);
   };
   const change = async what => { try { VR.set({ host: await api.changeHost(what) }); VR.loadHost(); return true; } catch (e) { S.dialog ? put({ error: e.message, busy: false }) : VR.toast(e.message); return false; } };
+  const says = (how, p) => { const v = VR.versionSays(S, p); return p.older ? [how + ". ", h("span", { class: "due" }, v)] : v ? `${how}. ${v}` : how; };
   VR.computerRows = () => {
     const c = S.host, list = (S.hosts || {}).hosts || [];
     const byLogin = `Start Vramless when I log in to ${VR.hostNow(S) ? S.hosts.name : "this computer"}`;
     const title = `Let my other computers use ${VR.hostNow(S) ? S.hosts.name : "this one"}`; // the rest of the page is the other computer's
-    return [c && line(title, c.problem || (c.on ? (c.addresses.length ? "At " + c.addresses.join(" or ") : "Looking for your network") + ". It goes on when you close the window" : "Its projects, agents, terminal and models, from your laptop"),
+    return [c && line(title, c.problem || (c.on ? (VR.waysOf(c).map(w => `${w.name}: ${w.all.join(" or ")}`).join(". ") || "Looking for your network") + ". It goes on when you close the window" : "Its projects, agents, terminal and models, from your laptop"),
       VR.switch(title, c.on, () => c.on ? change({ on: false }) : VR.openDialog("letin"))),
     c && c.on && c.at_login != null && line(byLogin, c.at_login ? "Your other computers can use it after a restart, once you log in" : "After a restart, open Vramless here before you use it from elsewhere", VR.switch(byLogin, c.at_login, () => change({ at_login: !c.at_login }))),
     c && c.on && c.paired.map(p => line(p.name, p.here ? "Connected" : "Last here " + VR.when(p.seen), h("button", { class: "btn plain", "aria-label": "Remove " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name, guest: true }) }, "Remove"))),
     c && c.on && line("Add a computer", "With a code that works once", h("button", { class: "btn", onclick: async () => { if (await change({ code: true })) VR.openDialog("letin"); } }, "Show a code")),
-    list.map(p => line(p.name, !VR.hostNow(S) && (S.prefs.local || {}).computer === p.id ? "Its model answers here" : VR.lineSays(p) || "Another computer", [h("button", { class: "btn plain", "aria-label": "Forget " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name }) }, "Remove"),
+    list.map(p => line(p.name, !VR.hostNow(S) && (S.prefs.local || {}).computer === p.id && p.state !== "unpaired" ? says("Its model answers here", p) : says(VR.lineSays(p) || "Another computer", p), [h("button", { class: "btn plain", "aria-label": "Forget " + p.name, onclick: () => VR.openDialog("unpair", { id: p.id, name: p.name }) }, "Remove"),
       p.id === S.hosts.active ? h("button", { class: "btn", onclick: () => useComputer("") }, "Leave") : h("button", { class: "btn", "aria-label": "Open " + p.name, onclick: () => VR.openDialog("paired", { id: p.id, name: p.name }) }, "Use")])),
     line("Use another computer", "Its model for the projects here, or everything on it in this window", h("button", { class: "btn", onclick: () => VR.pairComputer() }, "Connect"))];
   };
@@ -159,9 +160,9 @@
     if (!c.on) return { icon, title: "Let your other computers use this one?", body: [say("Another computer of yours can then work here: with your projects, your terminal and your models. You pair it once, with a code."),
       note("Whoever has a paired computer can run any command on this one. It works on your home network, or a private one such as Tailscale, and never over the open internet."), wrong(d.error)],
     actions: [button("Cancel", () => VR.closeDialog()), button("Turn on", async () => { put({ busy: true, error: null }); await change({ on: true }); put({ busy: false }); }, true, d.busy)] };
-    const asks = /^Win/.test(navigator.platform) && note("Windows asks once whether Vramless may use private networks: allow it."); // this window is always on the host
-    return { icon, title: "On your other computer", body: [say("Open Settings, press Connect next to “Use another computer”, and enter these."),
-      h("div", { class: "ask-for" }, "Address", (c.addresses || []).map(a => h("button", { class: "code small", title: "Copy", onclick: () => VR.copy(a) }, a))),
+    const ways = VR.waysOf(c), asks = /^Win/.test(navigator.platform) && note("Windows asks once whether Vramless may use private networks: allow it."); // this window is always on the host
+    return { icon, title: "On your other computer", body: [say(`Open Settings, press Connect next to “Use another computer”, and enter the code and ${ways.length > 1 ? "one of these addresses" : "the address"}.`),
+      ways.map(w => h("div", { class: "ask-for" }, h("b", {}, w.name), h("div", {}, w.note), w.all.map(a => h("button", { class: "code small", title: "Copy", onclick: () => VR.copy(a) }, a)))),
       c.code ? h("div", { class: "ask-for" }, "Code", h("button", { class: "code", title: "Copy", onclick: () => VR.copy(c.code) }, c.code)) : h("p", { class: "or" }, h("button", { class: "link", onclick: () => change({ code: true }) }, "Show a code")),
       c.code && note("It works once, for ten minutes."), asks, wrong(d.error || c.problem)], actions: button("Done", () => VR.closeDialog(), true) };
   };

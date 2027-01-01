@@ -151,23 +151,37 @@ func (s *server) hostsHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	type place struct {
+		remote.Place
+		Older string `json:"older,omitempty"` // as below
+	}
 	v := struct {
-		Name   string         `json:"name"`            // this computer's
-		Active string         `json:"active"`          // the host the window shows; empty: this computer
-		State  string         `json:"state,omitempty"` // of the line to it
-		Older  string         `json:"older,omitempty"` // here or there: the one that needs an update
-		Hosts  []remote.Place `json:"hosts"`
-	}{Name: remote.ThisName(), Hosts: list}
+		Name    string  `json:"name"` // this computer's
+		Version string  `json:"version"`
+		Active  string  `json:"active"`          // the host the window shows; empty: this computer
+		State   string  `json:"state,omitempty"` // of the line to it
+		Older   string  `json:"older,omitempty"` // here or there: the one that needs an update
+		Hosts   []place `json:"hosts"`
+	}{Name: remote.ThisName(), Version: s.release, Hosts: []place{}}
+	for _, p := range list {
+		v.Hosts = append(v.Hosts, place{p, s.older(p.Version)})
+	}
 	if l := s.guest.Active(); l != nil {
-		v.Active, v.State = l.Host().ID(), l.State()
-		switch there := l.Version(); {
-		case newer(there, s.release):
-			v.Older = "here"
-		case newer(s.release, there):
-			v.Older = "there"
-		}
+		v.Active, v.State, v.Older = l.Host().ID(), l.State(), s.older(l.Version())
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// older says which of this computer and one with that version needs an update:
+// here, there, or neither.
+func (s *server) older(there string) string {
+	switch {
+	case newer(there, s.release):
+		return "here"
+	case newer(s.release, there):
+		return "there"
+	}
+	return ""
 }
 
 func (s *server) pairHandler(w http.ResponseWriter, r *http.Request) {

@@ -1239,6 +1239,22 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Known limits.** A task from before this opens a terminal until it is set up again: turn **Start Vramless when I log in to this computer** off and on, or run `vramless up` for the gateway's.
 
+## D103: A connection that fails says why
+
+**Decision.** (2027-01-01) When two computers don't find each other, the message names the likely reason and what to do: Tailscale isn't on here, the other computer doesn't let others in, the two are on different networks, or macOS keeps the app off the network. The addresses say where they work, **At home** or **Anywhere, with Tailscale**. An IPv6 address is only shown when there is no shorter one. Settings shows the version on each computer and which one to update.
+
+**Why.** All of these had the same message, "no Vramless answers at that address". Someone with three addresses in front of them can't know that one of them needs another program on both sides, or that a Mac has a switch for this.
+
+**What it can't know.** macOS gives the same error for a missing permission and for a computer that is off, so the message names both. A private address is taken for one at home, also when it is another VPN's.
+
+## D104: Typing draws only the message box
+
+**Decision.** (2027-01-01) The page is described whole and drawn again on every change, as before, with two exceptions. A letter in the message box only draws that box. The line of a tool call is only made again when the call changes.
+
+**Why.** Every letter went through the whole conversation, and worked out again what each of its tool calls had given. In a long task the letters came late.
+
+**What follows from it.** Nothing outside the box may show what is being written. While the agent waits for an answer to a question, its card does, so then the whole page is drawn. A call's fields are replaced and never changed inside, since that is how the page sees that a call is another.
+
 ---
 
 ## Research behind the decisions

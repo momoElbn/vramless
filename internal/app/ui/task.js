@@ -20,19 +20,22 @@
   }
 
   // One line for each tool call or command. It opens to show the code, the change or the output.
+  // It is only made again when something it shows is another: there can be hundreds.
   function toolRow(t, p) {
-    const later = p.name === "subagent" && S.working[(p.state.metadata || {}).sessionID]; // it works on after its call has ended
-    const dir = VR.dirOf(t), { verb, what } = VR.toolTitle(dir, later ? { ...p, state: { ...p.state, status: "running" } } : p), r = VR.toolResult(dir, p), d = VR.toolDelta(p), open = !!S.toolOpen[p.id];
-    const running = later || ["streaming", "running"].includes(p.state.status), child = p.name === "subagent" && (p.state.metadata || {}).sessionID;
-    return h("div", { class: "call" + (running ? " running" : "") },
-      h("button", { class: "tool", "data-key": "tool-" + p.id, "aria-expanded": String(open), onclick: () => VR.set({ toolOpen: { ...S.toolOpen, [p.id]: !open }, hold: true }) },
+    const dir = VR.dirOf(t), child = p.name === "subagent" && (p.state.metadata || {}).sessionID, on = child && VR.agentModel(S, child), open = !!S.toolOpen[p.id];
+    const later = !!(child && S.working[child]), running = later || ["streaming", "running"].includes(p.state.status); // it works on after its call has ended
+    return VR.still([p.id, VR.toolBrief(dir, p).n, open, running, on && on.name].join(), "div", { class: "call" + (running ? " running" : "") }, () => toolLine(t, p, dir, child, open, later, running));
+  }
+  function toolLine(t, p, dir, child, open, later, running) {
+    const { verb, what } = VR.toolTitle(dir, later ? { ...p, state: { ...p.state, status: "running" } } : p), r = open ? VR.toolResult(dir, p) : VR.toolBrief(dir, p), d = VR.toolDelta(p);
+    return [h("button", { class: "tool", "data-key": "tool-" + p.id, "aria-expanded": String(open), onclick: () => VR.set({ toolOpen: { ...S.toolOpen, [p.id]: !open }, hold: true }) },
         I(r.error != null ? "x" : ICON[p.name] || "file", 14), h("span", { class: "name cut" }, verb, what && " ", what && h("code", {}, what)),
         d ? VR.delta(d.a, d.d) : r.detail && h("span", { class: "faint", style: "white-space:nowrap" }, r.detail), h("span", { class: "turn" }, I("chevron-right", 13))),
       child && runsOn(child),
-      open && h("div", { class: "result", tabindex: 0, role: "region", "aria-label": verb + " " + what, "data-scroll": "result-" + p.id },
+      open && VR.still(r, "div", { class: "result", tabindex: 0, role: "region", "aria-label": verb + " " + what, "data-scroll": "result-" + p.id }, () => [
         r.error != null ? h("pre", {}, r.error) : r.files ? r.files.map(f => { const l = VR.parsePatch(f.patch); return [r.files.length > 1 && h("pre", {}, h("b", {}, VR.relPath(f.file, dir))), lines(l, VR.langOf(f.file)), more(l.length)]; })
           : r.lines ? [lines(r.lines, VR.langOf((p.state.input || {}).path || (p.state.input || {}).filePath)), more(r.lines.length)] : r.out && r.out.length ? [output(r.out), more(r.out.length)] : h("pre", {}, running ? "Working" : "Nothing to show"),
-        child && h("button", { class: "its-work", onclick: () => VR.openAgent(t, { child, name: what, agent: (p.state.input || {}).agent }) }, "Show its work", I("chevron-right", 13))));
+        child && h("button", { class: "its-work", onclick: () => VR.openAgent(S.tasks[t.id] || t, { child, name: what, agent: (p.state.input || {}).agent }) }, "Show its work", I("chevron-right", 13))])];
   }
 
   // What went wrong with the model, in opencode's own words.
@@ -288,6 +291,12 @@
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
   }
   function box(t, key, placeholder, onSend, under) {
+    const model = t ? t.model || S.defaultModel : VR.newModel(), effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort, access = t ? VR.accessOf(t.permissions) : S.prefs.access;
+    return [writing(t, key, placeholder, onSend), h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
+  }
+  // The box itself. It alone is drawn again while the person types, so nothing else may show what is in it,
+  // but the agent's question.
+  function writing(t, key, placeholder, onSend) {
     const hint = !S.drafts[key] && !(S.pics[key] || []).length && VR.hintNow(S, t); // gray in the empty box; Tab writes it
     const take = () => { S.drafts[key] = hint; VR.set({}); requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(hint.length, hint.length); } }); };
     const queues = t && t.running && !VR.byAgy(t) && !(t.asks.length && t.asks[0].action === "form"); // what is written then is the answer
@@ -310,12 +319,10 @@
       catch { if (!S.drafts[key]) { S.drafts[key] = text; S.picked[key] = picked; } if (!(S.pics[key] || []).length) S.pics[key] = mine; } // the caller shows the error; the message comes back
       VR.set({});
     };
-    const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
-    const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
+    return h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder: hint || placeholder, title: hint ? "Tab writes: " + hint : null, value,
-        oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
+        oninput: e => { S.drafts[key] = e.target.value; look(e.target); if (t && t.asks.length) VR.set({}); else VR.redraw(e.target.closest(".box"), () => writing(t, key, placeholder, onSend)); },
         onclick: e => look(e.currentTarget),
         onpaste: e => { const c = e.clipboardData, all = [...c.files]; if (all.length && !c.types.includes("text/plain")) { e.preventDefault(); VR.addPictures(key, all); } },
         onkeydown: e => {
@@ -336,8 +343,7 @@
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
           options: modelOptions(model, t ? VR.byAgy(t) : null), note: t && S.models.some(m => VR.agyModel(m) !== VR.byAgy(t)) && (VR.byAgy(t) ? "Antigravity runs this task. Other models need a new one." : "The models of your Google account need a new task."), pick: pickModel(m => VR.setModel(t, m)) }),
         t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
-          : h("button", { class: "send", "aria-label": runs ? "Run" : "Send", title: runs ? "Run the command (Enter)" : queues ? `Send for after its work (Enter), or steer it now (${VR.keyName("Enter")})` : "Send (Enter)", disabled: !ready, onclick: () => go() }, I("arrow-up", 16))), files(key)),
-      h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
+          : h("button", { class: "send", "aria-label": runs ? "Run" : "Send", title: runs ? "Run the command (Enter)" : queues ? `Send for after its work (Enter), or steer it now (${VR.keyName("Enter")})` : "Send (Enter)", disabled: !ready, onclick: () => go() }, I("arrow-up", 16))), files(key));
   }
   // A picture dropped anywhere on the conversation goes into its box.
   const drop = key => e => { const all = [...e.dataTransfer.files]; if (all.length) { e.preventDefault(); VR.addPictures(key, all); } };

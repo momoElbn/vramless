@@ -159,6 +159,6 @@
       S.projects.length > 0 && sect("Projects", S.projects.map(f => line(VR.base(f), VR.shortPath(f, S.info && S.info.home), h("button", { class: "btn plain", title: "The folder stays on your computer", "aria-label": "Remove " + VR.base(f) + " from the list", onclick: () => VR.removeProject(f) }, "Remove")))),
       sect("Connected", programRows()),
       sect("Your own editor", line("The vramless command", S.info && S.info.command === false ? "Use the same GPU with opencode in your editor or terminal" : "Run vramless up in a project folder: it opens opencode there, on the same GPU", S.info && S.info.command === false && h("button", { class: "btn", onclick: VR.installCommand }, "Install"))),
-      h("p", { class: "note", style: "margin-top:32px" }, `Vramless ${(S.info && S.info.version) || ""}`, S.update && [". ", (({ text, does }) => h("button", { class: "link", disabled: !does, onclick: () => VR.update(does) }, text))(VR.updateRow(S.update))]))) };
+      h("p", { class: "note", style: "margin-top:32px" }, `Vramless ${(S.info && S.info.version) || ""}`, VR.hostNow(S) && ` on ${VR.hostNow(S).name}, ${S.hosts.version} on ${S.hosts.name}`, S.update && [". ", (({ text, does }) => h("button", { class: "link", disabled: !does, onclick: () => VR.update(does) }, text))(VR.updateRow(S.update))]))) };
   };
 })();
