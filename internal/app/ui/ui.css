@@ -154,7 +154,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
   .glance .of-pr { position: relative; } .of-pr .line { height: auto; align-items: flex-start; padding: 6px 8px; } .of-pr .line .pr { padding-top: 2px; }
   .of-pr .grow { flex-direction: column; align-items: flex-start; gap: 3px; min-height: 0; } .of-pr .title { white-space: normal; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .of-pr .num { height: 20px; } .of-pr .ready { position: absolute; right: 6px; bottom: 5px; }
-  .glance .line.one { display: flex; padding-left: 31px; height: 26px; color: var(--muted); }
+  .glance .line.one { display: flex; padding: 4px 8px 4px 31px; height: auto; min-height: 26px; text-align: left; color: var(--muted); }
   .glance .one .spin { width: 11px; height: 11px; margin: 0 1px; }
   .glance .line + .agents { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); }
   /* the conversation makes room, and stays in the middle once there is enough */
@@ -162,11 +162,14 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 }
 
 /* the subagents in the panel: all of them, or what one was given and does */
-.agent-list { padding: 6px 8px; } .agent-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border-radius: var(--r); text-align: left; color: #c9c9c9; font-size: var(--md); }
+.agent-list { padding: 6px 8px; } .agent-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px; border-radius: var(--r); text-align: left; color: #c9c9c9; font-size: var(--md); }
 .agent-row:hover:not(:disabled) { color: var(--ink); background: var(--hover); } .agent-row > svg { color: var(--faint); } .agent-row .spin, .agent-top .spin { width: 11px; height: 11px; margin: 0 1px; }
-.on-model { flex: none; max-width: 50%; font-size: var(--sm); color: var(--faint); }
+/* a subagent's name, and its model in small under it */
+.named { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .named > .cut { max-width: 100%; }
+.on-model { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font-size: 11px; line-height: 14px; color: var(--faint); } .on-model .mlogo { flex: none; }
+.call > .on-model { padding: 0 0 5px 23px; }
 .agent-row .faint, .agent-top .faint { flex: none; font-size: var(--sm); }
-.agent-top { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 16px 0 8px; border-bottom: 1px solid var(--line); font-size: var(--md); }
+.agent-top { display: flex; align-items: center; gap: 8px; flex: none; min-height: 40px; padding: 5px 16px 5px 8px; border-bottom: 1px solid var(--line); font-size: var(--md); }
 .agent-asks { flex: none; padding: 0 12px 12px; } .agent-asks .ask { margin: 0; flex-wrap: wrap; }
 .panel .flow > div { padding: 16px 18px 24px; gap: 14px; } .panel .flow > div > * { margin-right: 0; }
 .given { padding: 10px 13px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--raise); font-size: var(--md); color: var(--muted); }

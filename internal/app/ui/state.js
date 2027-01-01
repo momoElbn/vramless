@@ -603,8 +603,15 @@ VR.agentsOf = (state, t) => t.msgs.flatMap(m => m.content || []).filter(p => p.t
   const input = p.state.input || {}, child = (p.state.metadata || {}).sessionID, called = ["streaming", "running"].includes(p.state.status);
   return { id: p.id, child: child || null, name: input.description || input.agent || "Subagent", agent: input.agent || "", asks: !!child && t.asks.some(r => r.sessionID === child), state: (called && t.running) || state.working[child] ? "running" : p.state.status === "completed" ? "done" : "failed" };
 }).reverse().filter((a, i, all) => !a.child || all.findIndex(x => x.child === a.child) === i).sort((a, b) => (b.state === "running") - (a.state === "running"));
-// A subagent's model, when it isn't the task's.
-VR.otherModel = (state, t, a) => { const m = state.runsOn[a.child]; return m && !(t.model && t.model.providerID === m.providerID && t.model.id === m.id) ? m : null; };
+// The model a subagent runs on, {name, logo}, or null while that isn't known.
+VR.agentModel = (state, child) => {
+  const m = child && state.runsOn[child];
+  if (!m) return null;
+  const s = state.setup, own = VR.ownModel(s, m);
+  if (own) return { name: own.family, logo: own.brand };
+  const f = m.providerID === "vramless" && served(s && s.frontier, m), b = VR.bedrockOf(s, m), known = state.models.find(k => same(k, m));
+  return f ? { name: f.name, logo: VR.frontierBrand(f) } : { name: b ? b.name : (known && known.name) || m.id, logo: VR.brand(m.id) || VR.brand(known && known.name) };
+};
 // The lines a task's edits changed, when its folder isn't its own.
 VR.editsOf = t => {
   let a = 0, d = 0;

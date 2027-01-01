@@ -1030,6 +1030,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 - **It is the subagent's own session,** drawn like a task's: what it was given, its commands with their output, and its answer. It is read only. Its changes are among the task's. Its questions are asked where the task's are, with its name, and under its work too.
 - **The box at the top right leads there,** and so does the subagent's line in the conversation. The box also has the issue that the task started from.
+- **Each one says whose model it runs on** (2027-01-01): the company's logo and the model's name, in small under its line, in the box, the panel and the conversation. It used to be said only when it wasn't the task's model, so nothing there could also mean that nobody knew.
 - **Deleting is for settled tasks only, and asks first.** The conversation, those of its subagents and the task's copy of the project go. Its branch and its pull request stay: they are git's.
 - **Work that is only in the copy is said before it goes.** With changes that aren't committed, or commits on no branch, nothing is deleted until the person agrees to that too.
 
