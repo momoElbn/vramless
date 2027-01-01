@@ -1185,6 +1185,20 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** Asking at the first switch: one more question before the address and the code, for something most people can decide later.
 
+## D98: "! " runs a command, as in Claude Code
+
+**Decision.** (2027-01-01) A message that begins with `! ` is a command of the person's own. opencode runs it in the task's folder, shows what it says while it runs, and gives that to the agent with the next message. The message box says so before it is sent. Agents are told to ask for a command this way when it needs the person, such as a sign-in.
+
+**Why.** An agent whose AWS sign-in has ended can't sign in for the person, and said "run `! aws sso login`", which did nothing here. Claude Code and opencode's own terminal both have it, so people know it and models write it. The terminal next to the task is in the project's folder rather than the task's copy, and the agent doesn't see it.
+
+**The space counts.** `!important` and `![picture](a.png)` stay messages: a message that runs by mistake is worse than a command that is sent as a message.
+
+**No permission is asked.** The person typed it. A computer that may open a task's conversation from elsewhere has the terminal already, so this gives it nothing new.
+
+**Known limits.** A command can't read what is typed while it runs. Antigravity has no such call, and its tasks say so. opencode forgets what a stopped command said, so the agent only learns that it was stopped.
+
+**Turned down.** Sending it to the terminal: the agent would have to be told what came out. Any leading `!`, as Claude Code takes it.
+
 ---
 
 ## Research behind the decisions

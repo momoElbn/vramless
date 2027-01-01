@@ -152,6 +152,8 @@ func TestProxyAllowList(t *testing.T) {
 		{"POST", "/api/oc/session"},
 		{"POST", "/api/oc/session/abc/prompt"},
 		{"POST", "/api/oc/session/abc/interrupt"},
+		{"GET", "/api/oc/shell/sh_1/output"},
+		{"DELETE", "/api/oc/shell/sh_1"},
 		{"POST", "/api/oc/session/abc/agent"},
 		{"POST", "/api/oc/session/abc/model"},
 		{"POST", "/api/oc/session/abc/permission/xyz/reply"},
@@ -177,7 +179,8 @@ func TestProxyAllowList(t *testing.T) {
 		{"GET", "/api/oc/fs/list"},
 		{"GET", "/api/oc/fs/read"},
 		{"POST", "/api/oc/session/abc/revert/commit"},
-		{"POST", "/api/oc/session/x/shell"},
+		{"GET", "/api/oc/shell"},
+		{"POST", "/api/oc/shell"}, // a command belongs to a task
 		{"GET", "/api/oc/session/x/../../config"},
 		{"GET", "/api/oc/pty"},
 		{"POST", "/api/oc/pty/pty_1/connect-token"},

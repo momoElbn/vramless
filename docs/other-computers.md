@@ -56,6 +56,8 @@ On Linux it runs while you are signed in. `loginctl enable-linger` keeps it runn
 
 ## From outside your home
 
+On a project of another computer, `! ` and a command runs there. `! aws sso login` would open its page on that computer, where you aren't: `! aws sso login --use-device-code` prints an address and a code that you can open where you are.
+
 Vramless only listens on private addresses, and never opens a port in your router. To reach your desktop from elsewhere, put both computers on a private network such as [Tailscale](https://tailscale.com). Do it before you connect them, and the app finds the right address by itself.
 
 ## Good to know

@@ -564,6 +564,8 @@ func (s *server) serveOc(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, ocPromptBodyLimit)
 	switch {
 	case s.serveAgy(w, r, path):
+	case isOwnCommand(r, path):
+		s.ownCommand(w, r, path)
 	case path == "event":
 		s.serveEvents(w, r)
 	default:

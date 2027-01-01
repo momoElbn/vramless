@@ -291,3 +291,8 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .plans { margin-bottom: 32px; } .plans h2 { margin-bottom: 8px; } .plans .kv .bar { width: 180px; flex: none; margin: 0; } .plans .share { min-width: 76px; text-align: right; font-size: var(--sm); color: var(--muted); }
 .plans .bar.full i { background: var(--warn); }
 .gpu .l2.plan { display: block; width: 100%; margin-top: 8px; text-align: left; } .gpu .l2.plan:hover { color: var(--muted); } .gpu .l2.plan.high { color: var(--warn); }
+
+/* a command of the person's own, and the box while one is written */
+.ran { margin-left: 0; } .ran > .row { gap: 8px; } .ran .tool { flex: 1; min-width: 0; } .ran .name code { color: var(--ink); } .result a { color: #fff; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.box.runs { border-color: var(--muted); } .box.runs textarea { font-family: var(--mono); font-size: var(--md); } .strip .note { margin: 0; font-size: var(--sm); }
+.layer.copying { min-width: 120px; }

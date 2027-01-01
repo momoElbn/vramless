@@ -37,15 +37,17 @@ var (
 		{"vcs"},
 		{"vcs", "status"},
 		{"location"},
-		{"skill"},                  // what / offers
-		{"agent"},                  // whether the helper is there
-		{"fs", "find"},             // the files that @ offers
-		{"pty", "{id}", "connect"}, // a WebSocket: the terminal
+		{"skill"},                   // what / offers
+		{"agent"},                   // whether the helper is there
+		{"fs", "find"},              // the files that @ offers
+		{"pty", "{id}", "connect"},  // a WebSocket: the terminal
+		{"shell", "{id}", "output"}, // what the person's own command says, while it runs
 	}
 	ocPost = []ocRoute{
 		{"session"},
 		{"session", "{id}", "prompt"},
 		{"session", "{id}", "synthetic"}, // a note to the agent
+		{"session", "{id}", "shell"},     // the person's own command: "! " and the command
 		{"session", "{id}", "interrupt"},
 		{"session", "{id}", "compact"},
 		{"session", "{id}", "revert", "stage"}, // undo, to a message
@@ -57,7 +59,7 @@ var (
 	}
 	ocPut    = []ocRoute{{"pty", "{id}"}} // the terminal's size
 	ocPatch  = []ocRoute{{"session", "{id}"}}
-	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"session", "{id}", "form", "{id}"}, {"pty", "{id}"}}
+	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"session", "{id}", "form", "{id}"}, {"pty", "{id}"}, {"shell", "{id}"}}
 )
 
 func ocRoutesMatch(routes []ocRoute, segments []string) bool {

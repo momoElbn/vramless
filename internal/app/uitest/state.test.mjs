@@ -978,3 +978,27 @@ test("an id from another computer can't lead a call elsewhere", async () => {
     await assert.rejects(api.ocPost(`/session/${id}/interrupt`), /isn't a path/, id);
   assert.equal(asked.length, 3);
 });
+
+test("a command of the person's own", () => {
+  for (const [text, command] of [["! aws sso login", "aws sso login"], ["  ! ls", "ls"], ["! ", ""], ["!\nls", "ls"], ["!important", null], ["!", null], ["![a](b.png)", null], ["Run ! ls", null], ["", null], [undefined, null]])
+    assert.equal(VR.commandOf(text), command, JSON.stringify(text));
+
+  const state = VR.newState(), t = state.tasks.ses_1 = { id: "ses_1", msgs: [], asks: [], syncedAt: 100, agent: "plan" };
+  const on = (type, created, shell, output) => VR.applyEvent(state, { id: "evt_" + created, type, created, data: { sessionID: "ses_1", shell, output } });
+  t.msgs.push({ kind: "assistant", id: "a", agent: "plan", content: [{ type: "text", ord: 0, text: "The plan." }] });
+  on("session.shell.started", 50, { id: "sh_0", command: "old", status: "running" }); // the fetch had it
+  assert.equal(t.msgs.length, 1);
+  on("session.shell.started", 200, { id: "sh_1", command: "aws sso login", status: "running" });
+  on("session.shell.started", 200, { id: "sh_1", command: "aws sso login", status: "running" }); // heard twice
+  same(t.msgs[1], { kind: "shell", id: "msg_200", shell: "sh_1", command: "aws sso login", status: "running", exit: null, out: "", content: [] });
+  assert.equal(VR.ranHow(t.msgs[1]), null);
+  assert.ok(VR.planned(t), "a command doesn't take the plan away");
+  on("session.shell.ended", 300, { id: "sh_1", command: "aws sso login", status: "exited", exit: 1 }, { output: "no\n" });
+  assert.equal(t.msgs[1].out, "no\n");
+  assert.equal(VR.ranHow(t.msgs[1]), "Exit code 1");
+  assert.equal(VR.thoughtOf(t), "");
+  for (const [m, how] of [[{ status: "exited", exit: 0 }, null], [{ status: "killed" }, "Stopped"], [{ status: "timeout" }, "Took too long"]]) assert.equal(VR.ranHow(m), how);
+
+  assert.equal(VR.plain("\u001b[32mok\u001b[0m\r\n10%\r50%\r100%\ndone\r"), "ok\n100%\ndone");
+  assert.ok(VR.pushes("git -C x push") && !VR.pushes("git status"));
+});
