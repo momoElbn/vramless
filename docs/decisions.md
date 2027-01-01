@@ -796,7 +796,7 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 - **Gemini.** Google forbids using Gemini CLI's sign-in from other software, and that sign-in no longer takes the free, Pro and Ultra plans. opencode offers a Google AI Ultra plan as a pilot, whose prompts Google may read and train on, or an API key. The pilot is for [seven listed apps](https://aistudio.google.com/docs/google-ai-plan-in-other-apps), opencode among them and Vramless not, and ends on 2027-01-09. Google's way for any other app is to run Antigravity, unmodified, over the Agent Client Protocol: its [terms](https://antigravity.google/terms) allow "wrapping it with a third-party user interface", and forbid using its sign-in outside of it. opencode can't do that, so it would be an agent of its own in the app. D76 does so. Until then the app took only a key: a person who uses the plan in an app that isn't listed can lose it.
 - **ChatGPT and GitHub Copilot** have a sign-in in opencode for the person's plan.
 
-**Known limit.** Claude through opencode uses opencode's tools and permissions. It reads `AGENTS.md` and opencode's skills, not `CLAUDE.md`, hooks, MCP servers or memory of Claude Code.
+**Known limit.** Claude through opencode uses opencode's tools and permissions. It reads `AGENTS.md` and opencode's skills, not the hooks, MCP servers or memory of Claude Code. (Corrected 2026-12-31: this said that it doesn't read `CLAUDE.md`. It does, when there is no `AGENTS.md`; see D93.)
 
 **Turned down.** Running Claude Code, Codex, Gemini CLI and Copilot CLI as agents of their own, as T3 Code does: four sets of tools, permissions and histories in one window, where opencode has one. It can come later through the Agent Client Protocol, which has an adapter or a mode for each. Copying a plan's token into Vramless: the services forbid it, and it is a secret to keep.
 
@@ -1120,6 +1120,19 @@ The tier's best build is the one with the highest coding score, then the highest
 - **Tasks from before** had a rule that denies the tool. It goes when the person writes to them again.
 
 **Known limit.** Antigravity has no form for a question, and goes on asking in its text.
+
+## D93: A project's CLAUDE.md is followed in full
+
+**Decision.** (2026-12-31) When a task starts, the app gives the agent the instructions of the project that it wouldn't read by itself: an `AGENTS.md` or `CLAUDE.md` that isn't committed, the files that `CLAUDE.md` imports with `@`, and all of `CLAUDE.md` for Antigravity. They go as a note that the conversation doesn't show.
+
+**Why.** Many projects are set up for Claude Code, and their rules have to hold here too. opencode reads `CLAUDE.md` when there is no `AGENTS.md`, also the one of a subfolder and `~/.claude/CLAUDE.md`. Checked on 2026-12-31 with opencode 2.5.1 and 2.6.7, and with a pretend Claude Code that was given its text. It doesn't follow imports, and a task's copy has only what is committed.
+
+- **Only inside the project.** An import that leads out of it, also by a link, isn't read: the `CLAUDE.md` of a cloned project could else name any file of the person's. Neither are files with the names of secrets.
+- **Limits:** 256 KiB in all, and imports of imports up to five deep.
+
+**Known limits.** Subagents don't get the note. When a long conversation is summed up, the note is summed up with it, while opencode gives the files it reads itself again.
+
+**Turned down.** Copying the files into the task's folder: they would be among its changes, and in its pull request. Claude Code's MCP servers, hooks and memory: they are its own.
 
 ---
 

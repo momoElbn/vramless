@@ -373,6 +373,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/git":                 {s.gitHandler, get},
 		"/api/app/changes":             {s.changesHandler, get},
 		"/api/app/copy":                {s.copyHandler, post},
+		"/api/app/rules":               {s.rulesHandler, get},
 		"/api/app/copies":              {s.copiesHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/task":                {s.taskHandler, []string{http.MethodDelete}},
 		"/api/app/branch":              {s.branchHandler, post},

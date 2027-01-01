@@ -57,6 +57,16 @@ One skill comes with Vramless: **delegate**. Start a message with `/delegate`, a
 
 An agent follows what a skill says, so read one from the internet before you add it.
 
+## Your project's instructions
+
+An agent follows the `AGENTS.md` in the top folder of your project. Without one it follows `CLAUDE.md`, so a project you set up for Claude Code works as it is, with any model. The one in a subfolder counts when the agent works there, and `~/.claude/CLAUDE.md` in every project.
+
+- **Files it imports** with `@docs/style.md` are read too, when they are inside the project. Files with secrets, such as `.env`, never are.
+- **A file you didn't commit** isn't in the task's own copy of the project. The app gives the agent its text when a task starts.
+- **With a Google account**, Antigravity has its own instruction files. The app gives it your `CLAUDE.md` when there is no `AGENTS.md`.
+
+Subagents get the files that are committed, without what they import.
+
 ## Your plans
 
 With a Claude plan, the card at the bottom left shows how much of the session and of the week is used, and the **Usage** page shows each window and when it resets. ChatGPT and GitHub Copilot don't tell Vramless, so the page links to their own.

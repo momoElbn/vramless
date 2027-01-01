@@ -600,6 +600,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `GET /api/app/github[?fresh]` → `{"repos","prs","issues","problem"}`, read with the person's own `gh`; `POST /api/app/github/pr {"folder","title","body"}` → `{"n","url"}` commits the folder's changes, pushes its branch (a new one when it is on the default branch) and opens the pull request, and refuses when a new file looks like a secret; `POST /api/app/github/merge {"folder","n"}`; `POST /api/app/github/ready {"folder","n"}` marks a draft as ready for review.
 - `GET /api/app/github/pulls?dir=<project>` → `[{"n","title","url","state","draft","branch","into"}]`, the project's latest 500 pull requests, open or not, for `#` in a message (D63).
 - `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
+- `GET /api/app/rules?folder=<project>&dir=<the task's folder>[&all=1]` → `{"names","text"}`: the project's instructions that the agent won't read by itself (D93), empty without any. `all=1` is for an agent that doesn't know `CLAUDE.md`. The window sends the text to a new task as a note.
 - `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
 - **Questions** (D92) are opencode's forms: `GET /api/oc/form` lists those that wait, `POST /api/oc/session/{id}/form/{id}/reply` `{"answer": {"<field>": value}}` answers one, and `DELETE /api/oc/session/{id}/form/{id}?message=` skips it. The overview counts them as `needs-you`. Antigravity's tasks have none.
 - **The app's own skills** (D87) are written to `~/.vramless/skills` at each start. opencode gets the folder as `skills.paths` in `OPENCODE_CONFIG_CONTENT`, unless the person has a skill named `delegate` in their home or in a project of the list. `GET /api/oc/agent` says whether the helper is there, and with which model, before a message with `/delegate` goes out.
@@ -1722,9 +1723,11 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 **Changes**
 - **Questions with buttons** (D92). The agent's question stands above the message box, with a button for each answer.
+- **The project's instructions** (D93): a `CLAUDE.md` that isn't committed, what it imports, and `CLAUDE.md` for a Google account's tasks.
 
 **Done when**
 - [x] Tests: a question of a task and of a subagent, several questions, one that depends on another, more than one answer, an answer in the person's words, and a task from before.
+- [x] Tests: each place the instructions can be, imports of imports, in a circle and out of the project, secrets, and a file that is too large.
 - [x] `make lint test` passes.
 
 **🟠 Live checks**
