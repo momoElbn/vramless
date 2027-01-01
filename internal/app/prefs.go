@@ -23,6 +23,16 @@ const (
 	accessFull     = "full"     // full access
 )
 
+const (
+	suggestFree   = "free"
+	suggestAlways = "always"
+	suggestNever  = "never"
+)
+
+func validSuggest(s string) bool {
+	return s == suggestFree || s == suggestAlways || s == suggestNever
+}
+
 // defaultEffort is what new tasks ask of a model that takes an effort.
 const defaultEffort = "medium"
 
@@ -67,6 +77,9 @@ type Prefs struct {
 	// OpenRouter says that opencode has a key for it, so it is offered. The
 	// server sets it.
 	OpenRouter bool `json:"openrouter"`
+	// Suggest says when the message box proposes what to write next (D100):
+	// "free" only asks a model that costs nothing more, "always", or "never".
+	Suggest string `json:"suggest"`
 }
 
 // ModelRef is one model of the catalog: the provider and the model's id.
@@ -80,7 +93,7 @@ func (m *ModelRef) valid() bool { return m == nil || m.ProviderID != "" && m.ID 
 // defaultPrefs is what a missing file means: no projects, no model, access
 // "commands".
 func defaultPrefs() Prefs {
-	return Prefs{Projects: []string{}, Model: nil, Access: accessCommands, Effort: defaultEffort}
+	return Prefs{Projects: []string{}, Model: nil, Access: accessCommands, Effort: defaultEffort, Suggest: suggestFree}
 }
 
 type prefsStore struct {
@@ -137,6 +150,9 @@ func parsePrefs(data []byte, path string) (Prefs, error) {
 	if !validEffort.MatchString(p.Effort) {
 		p.Effort = defaultEffort // also a file from before there was one
 	}
+	if !validSuggest(p.Suggest) {
+		p.Suggest = suggestFree // the same
+	}
 	return p, nil
 }
 
@@ -149,9 +165,15 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU, Backup: p.Backup}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU, Backup: p.Backup, Suggest: p.Suggest}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
+	}
+	if out.Suggest == "" {
+		out.Suggest = suggestFree
+	}
+	if !validSuggest(out.Suggest) {
+		return Prefs{}, fmt.Errorf("suggest must be %q, %q or %q", suggestFree, suggestAlways, suggestNever)
 	}
 	if out.Effort == "" {
 		out.Effort = defaultEffort

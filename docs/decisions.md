@@ -1199,6 +1199,34 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** Sending it to the terminal: the agent would have to be told what came out. Any leading `!`, as Claude Code takes it.
 
+## D99: A message sent while the agent works waits, and can be steered
+
+**Decision.** (2027-01-01) A message sent while the agent works is gray with a dotted outline until the agent reads it. It waits for the end of the work. **Steer** under it gives it to the agent before its next step, and the cross takes it back into the message box. Ctrl+Enter (⌘Enter on a Mac) steers as it sends. After **Stop**, what waits stays there with **Send** under it.
+
+**Why.** Every message went to the agent before its next step and looked as if it had been read already, so nobody could tell whether the agent knew of it, or say that it could wait. opencode keeps such messages in a list with both ways of delivering them, so the app only shows that list.
+
+**It waits unless told otherwise.** A next task in the middle of this one is worse than a correction that takes one more click.
+
+**An answer never waits.** A message written in place of an answer to the agent's question goes to it at once: the agent asked for it.
+
+**Known limits.** Steering doesn't interrupt a command or an answer that is under way: the agent reads the message after it. Antigravity has no such list, and reads every message during its work, as before. The note that names a message's pull requests is read before the message itself.
+
+**Turned down.** Steering by default, as opencode does. A list of its own above the message box: the message belongs where it will be in the conversation.
+
+## D100: Tab writes what comes next
+
+**Decision.** (2027-01-01) After an answer, the empty message box shows in gray what the person may write next, and Tab writes it. Nothing is sent until they press Enter. While the agent's question waits, it is the answer that the agent recommends.
+
+**Who is asked.** The task's own model, through opencode's call that reads the conversation and adds nothing to it. That request begins with the same text as the last one, so a provider that caches conversations has it ready. A small model of its own would have to read everything anew, or guess from the last answer alone. For a question no model is asked: the recommended answer is known.
+
+**Only where it is free, unless told otherwise.** Each suggestion is one more request with the whole conversation. By default only a GPU that is on, the person's own hardware and a Claude or ChatGPT plan are asked. GitHub Copilot's plan counts requests, so it is left out. **Always** also asks a model that is billed by use, and **Never** turns it off.
+
+**Once, and only while it helps.** The model is asked once per answer, for the task on screen, and within five minutes of the answer. Sending something else drops the request. None is made for a finished plan, which has its own button, or for a task that failed or was stopped.
+
+**Known limits.** Google accounts through Antigravity have no such call. A suggestion can be wrong, which is why Tab never sends it.
+
+**Turned down.** Having the agent end each answer with a suggestion: it costs words in every answer, and models forget it or show it.
+
 ---
 
 ## Research behind the decisions

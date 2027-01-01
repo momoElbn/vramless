@@ -23,6 +23,7 @@ VR.iconPaths = {
   play: '<path d="M7 5.5v13l11-6.5z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  steer: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2"/><path d="m6 7 .8 11.6A2 2 0 0 0 8.8 20.5h6.4a2 2 0 0 0 2-1.9L18 7"/><path d="M10 11v5.5M14 11v5.5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',

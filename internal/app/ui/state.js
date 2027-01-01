@@ -18,7 +18,8 @@ VR.newState = () => ({
   folded: {},             // folder -> folded away
   showSettled: false,     // the settled tasks are shown
   projects: [],           // absolute folder paths, from the preferences
-  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false, backup: null, openrouter: false },
+  prefs: { projects: [], model: null, plan: null, access: "commands", effort: "medium", inplace: false, profile: "", quiet: false, limit: 0, limit_stop: false, helper: null, local: null, no_gpu: false, backup: null, openrouter: false, suggest: "free" },
+  hints: {}, // by task: {for: the answer's id, text} of what to write next
   info: null,             // {version, opencode, home, copies}
   programs: [],           // opencode, gh and git: {name, state, version, done, total, error}
   dialog: null,           // the open pop-up: {kind, ...}
@@ -298,9 +299,23 @@ VR.applyEvent = (state, e) => {
       id.error = d.error || null;
       break;
     case "session.inbox.enqueued":
-      if (!stale(id, e) && d.item && d.item.type === "user" && !id.msgs.some(x => x.id === d.inboxID))
-        id.msgs.push(VR.userMsg(d.inboxID, d.item.payload || {}));
+      if (stale(id, e) || !d.item || d.item.type !== "user" || [...id.msgs, ...VR.waiting(id)].some(x => x.id === d.inboxID)) break;
+      if (id.running && d.item.delivery) id.waiting = [...VR.waiting(id), { ...VR.userMsg(d.inboxID, d.item.payload || {}), delivery: d.item.delivery }];
+      else id.msgs.push(VR.userMsg(d.inboxID, d.item.payload || {})); // it is read at once
       break;
+    case "session.inbox.delivery.changed":
+      id.waiting = VR.waiting(id).map(m => m.id === d.inboxID ? { ...m, delivery: d.delivery } : m);
+      break;
+    case "session.inbox.cancelled":
+      id.waiting = VR.waiting(id).filter(m => m.id !== d.inboxID);
+      break;
+    case "session.inbox.delivered": { // the agent has it: it takes its place in the conversation
+      const m = VR.waiting(id).find(x => x.id === d.inboxID);
+      if (!m) break;
+      id.waiting = VR.waiting(id).filter(x => x !== m);
+      if (!id.msgs.some(x => x.id === m.id)) id.msgs.push(m);
+      break;
+    }
     // Undo: the messages from revert.messageID on are out of sight until they come back or a new one takes their place.
     case "session.revert.staged":
       id.revert = d.revert || null;
@@ -414,6 +429,14 @@ VR.applyEvent = (state, e) => {
 VR.userMsg = (id, m) => ({ kind: "user", id, text: m.text || "",
   pics: (m.files || []).filter(f => /^image\//.test(f.mime || "")).map(f => ({ name: f.name || "Picture", uri: /^data:/.test(f.data || f.uri || "") ? f.data || f.uri : `data:${f.mime};base64,${f.data || ""}` })),
   files: (m.files || []).filter(f => f.mention && f.mention.text).map(f => f.mention.text.replace(/^@/, "")), skills: (m.skills || []).map(s => s.id) });
+// What was sent while the agent works and it hasn't read, oldest first. delivery: "steer" is read before its next step, "queue" after its work.
+VR.waiting = t => t.waiting || [];
+// The same, out of opencode's list. A message that begins the work is on its way to the agent at once, and isn't one of them.
+VR.waitingOf = (inbox, msgs) => {
+  const last = msgs.findLast(m => m.kind !== "shell"), all = inbox.filter(x => x.type === "user" && !msgs.some(m => m.id === x.id)).map(x => ({ ...VR.userMsg(x.id, x.payload || {}), delivery: x.delivery }));
+  const first = !last || last.kind !== "assistant" ? all.filter(m => m.delivery === "steer") : [];
+  return { msgs: [...msgs, ...first], waiting: all.filter(m => !first.includes(m)) };
+};
 VR.shownMsgs = t => { const i = t.revert ? t.msgs.findIndex(m => m.id === t.revert.messageID) : -1; return i < 0 ? t.msgs : t.msgs.slice(0, i); };
 // What was undone: {n} messages of the person, {files} put back, and {kept}: files were changed and none came back.
 VR.undone = t => {
@@ -677,6 +700,39 @@ VR.paidBy = (state, m) => {
   if (a.id === OR) return "OpenRouter";
   const plan = m.providerID === AGY || m.providerID === "claude-agent" || m.providerID === "github-copilot" || (a.id === "openai" && using.includes("plan"));
   return plan ? `Your ${a.plan}` : "Your API key";
+};
+// Whether one more question to m costs nothing more: on hardware that runs anyway, or in a plan. GitHub
+// Copilot's plan counts each question, so it isn't one.
+VR.costsNothing = (state, m) => !!m && (m.providerID === LOCAL || (VR.ownModel(state.setup, m) ? (state.gpu || {}).state === "ready"
+  : /^Your .* plan$/.test(VR.paidBy(state, m) || "") && m.providerID !== "github-copilot"));
+// What to write next (D100). The answer to ask the model about, or null: one that just came, while its
+// conversation is still in the model's cache, and that nothing else follows.
+const FRESH = 5 * 60e3;
+VR.hintFor = (state, t, now) => {
+  const how = state.prefs.suggest, m = t && VR.shownMsgs(t).at(-1), at = m && m.time && (m.time.completed || m.time.created);
+  if (!m || m.kind !== "assistant" || m.error || t.error || t.running || t.archived || t.revert || t.asks.length || VR.waiting(t).length || VR.byAgy(t) || VR.planned(t)) return null;
+  if (how === "never" || (how !== "always" && !VR.costsNothing(state, t.model))) return null;
+  return at && now - at < FRESH && m.content.some(p => p.type === "text" && p.text.trim()) ? m.id : null;
+};
+VR.HINT = "Write the message I will most likely send you next, as I would write it: in my language, one line, at most 12 words. If you asked me something, answer it as I most likely would. "
+  + "Don't use tools, quotes or explanations. If nothing likely follows, write only NONE.";
+// What the model wrote, if it can be a message: one short line.
+VR.cleanHint = text => {
+  const line = String(text || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/\p{Cf}/gu, "").trim().replace(/^(["'`“«]+)([\s\S]*?)["'`”»]+$/, "$2").trim();
+  return !line || /[\n\r]/.test(line) || line.length > 120 || /^none\b\W*$/i.test(line) ? "" : line;
+};
+VR.RECOMMENDED = / *\(recommended\)$/i;
+// What Tab writes in the task's empty message box now: the answer the agent recommends to its question, or what the model proposed.
+VR.hintNow = (state, t) => {
+  if (!t || state.prefs.suggest === "never") return "";
+  const req = t.asks[0];
+  if (req) {
+    const a = req.action === "form" && state.answers[req.id], f = req.action === "form" && VR.fieldsOf(req, (a && a.values) || {})[(a && a.at) || 0];
+    const c = f && f.type !== "multiselect" && VR.canWrite(f) && VR.choicesOf(f).find(c => VR.RECOMMENDED.test(c.label || ""));
+    return c ? c.label.replace(VR.RECOMMENDED, "") : "";
+  }
+  const h = state.hints[t.id], m = VR.shownMsgs(t).at(-1);
+  return h && m && h.for === m.id && !t.running && !VR.waiting(t).length ? h.text : "";
 };
 // The models of an account to show first: the newest of each line, without the variants of one. OpenAI
 // alone lists 81, while Antigravity's own list is short and shown whole. {main, more}: more is how many there are besides.

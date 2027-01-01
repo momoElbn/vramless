@@ -61,6 +61,12 @@
   const said = (t, m, can) => t.top ? h("div", { class: "given" }, VR.still(m.id, "div", { class: "msg" }, () => VR.renderText(m.text.startsWith(FROM) ? m.text.slice(FROM.length) : m.text))) : h("div", { class: "said" },
     h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name, onclick: e => e.currentTarget.classList.toggle("big") }))), asked(m)),
     can && [VR.copyBtn("Copy the message", m.text), !VR.byAgy(t) && VR.iconBtn("undo", "Undo from here: takes back this message and the changes after it", () => VR.undo(t, m))]);
+  // One the agent hasn't read: gray and dotted until it has. It waits for the end of the work, unless it is steered with it.
+  const unread = (t, m) => { const now = m.delivery === "steer" && t.running; return h("div", { class: "said unread" },
+    h("div", { class: "col" }, h("div", { class: "you" }, m.pics && m.pics.length > 0 && VR.still(m.id + m.pics.length, "div", { class: "pics" }, () => m.pics.map(p => h("img", { src: p.uri, alt: p.name, title: p.name }))), asked(m)),
+      h("div", { class: "row" }, now ? h("span", { class: "steering", role: "status", title: "The agent reads it as soon as what it does now is done" }, I("steer", 13), "Steering")
+        : h("button", { class: "steer", title: t.running ? "The agent reads it before its next step, instead of after its work" : "Sends it to the agent", onclick: () => VR.steer(t, m) }, I("steer", 13), t.running ? "Steer" : "Send"),
+      VR.iconBtn("x", "Take it back", () => VR.unsend(t, m))))); };
   // The conversation was summed up, to make room. The line opens to show the summary.
   function summed(m) {
     const open = !!S.toolOpen[m.id], failed = m.status === "failed";
@@ -131,6 +137,7 @@
     if (!t.top && VR.planned(t)) add(h("div", { class: "row" }, h("button", { class: "btn primary", title: "Switches to Build and goes on", onclick: () => VR.startBuilding(t) }, "Start building"), h("span", { class: "faint", style: "font-size:var(--sm)" }, "or say what to change in the plan")));
     if (undone) add(h("div", { class: "undone" }, I("undo", 14), h("span", { class: "grow" }, undone.n === 1 ? "Undone. " : `${undone.n} messages undone. `, undone.kept ? "The files couldn't be put back: look at the changes." : undone.files ? `${undone.files === 1 ? "1 file" : undone.files + " files"} put back.` : "No files had changed.",
       h("span", { class: "faint" }, " What a command did outside these files stays.")), h("button", { class: "btn small", onclick: () => VR.redo(t) }, "Redo")));
+    if (!t.top) for (const m of VR.waiting(t)) add(unread(t, m));
     return h("div", { class: "flow", "data-scroll": "flow-" + t.id }, h("div", {}, out));
   }
 
@@ -201,7 +208,6 @@
   }
 
   // ---- a question of the agent's: one at a time, a button for each answer. The message box takes one in the person's words.
-  const RECOMMENDED = / *\(recommended\)$/i;
   function question(t, req, by) {
     const a = VR.answering(req), all = VR.fieldsOf(req, a.values), at = Math.min(a.at, all.length - 1), f = all[at];
     if (!f) return null;
@@ -218,7 +224,7 @@
         const on = many ? picks.includes(c.value) : before === c.value, label = String(c.label || c.value);
         return h("button", { class: "opt" + (on ? " on" : ""), role: many ? "checkbox" : null, "aria-checked": many ? String(on) : null, "data-key": `opt-${req.id}-${f.key}-${i}`, disabled: a.sending, onclick: () => many ? toggle(c.value) : say(c.value) },
           many && h("span", { class: "tick" + (on ? " on" : "") }, on && I("check", 11)),
-          h("span", { class: "grow" }, h("span", {}, label.replace(RECOMMENDED, "")), RECOMMENDED.test(label) && h("span", { class: "tag" }, "Recommended"), c.description && h("div", { class: "sub" }, c.description.replace(/`/g, ""))));
+          h("span", { class: "grow" }, h("span", {}, label.replace(VR.RECOMMENDED, "")), VR.RECOMMENDED.test(label) && h("span", { class: "tag" }, "Recommended"), c.description && h("div", { class: "sub" }, c.description.replace(/`/g, ""))));
       })),
       h("div", { class: "row" }, h("span", { class: "grow faint" }, a.sending ? "Sending" : own.length ? "Also: " + own.join(", ") : VR.canWrite(f) ? (many ? "Add your own below" : choices.length ? "Or write your own answer below" : "Write your answer below") : ""),
         at > 0 && h("button", { class: "btn plain", disabled: a.sending, onclick: () => VR.answerBack(req) }, "Back"),
@@ -282,11 +288,14 @@
     return h("div", { class: "files", role: "listbox", "aria-label": "Files" }, at.list.map((f, i) => { const parts = f.path.replace(/[\\/]+$/, "").split(/[\\/]/), name = parts.pop(); return h("button", { role: "option", tabindex: -1, "aria-selected": String(i === at.on), class: i === at.on ? "on" : "", title: f.path, onclick: () => VR.pickFile(key, f) }, I(f.type === "directory" ? "folder" : "file", 14), h("span", { class: "cut" }, name), h("span", { class: "grow cut faint" }, parts.join("/"))); }));
   }
   function box(t, key, placeholder, onSend, under) {
+    const hint = !S.drafts[key] && !(S.pics[key] || []).length && VR.hintNow(S, t); // gray in the empty box; Tab writes it
+    const take = () => { S.drafts[key] = hint; VR.set({}); requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(hint.length, hint.length); } }); };
+    const queues = t && t.running && !VR.byAgy(t) && !(t.asks.length && t.asks[0].action === "form"); // what is written then is the answer
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
     const pics = S.pics[key] || [], command = VR.commandOf(value), runs = command != null, cant = t ? VR.byAgy(t) : VR.agyModel(model), blind = !runs && pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (runs ? command && !cant : value.trim() || pics.length) && onSend && !blind;
     const where = t && (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "this task's copy of " : "") + VR.base(VR.projectOf(S, t) || VR.dirOf(t)), far = VR.hostNow(S);
     const note = !runs ? null : cant ? "Antigravity's tasks can't take commands. Use the terminal." : t ? `A command. It runs in ${where}${far ? ", on " + far.name : ""}, and the agent sees what it says with your next message.` : "A command. It starts a task and runs there.";
-    const go = async () => {
+    const go = async now => {
       const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], command = VR.commandOf(S.drafts[key]), skills = VR.skillsOf(), pulls = VR.pullsOf();
       if (!onSend || (command != null ? !command || cant : !(text || mine.length) || blind)) return;
       S.toEnd = true;
@@ -297,15 +306,15 @@
       }
       S.drafts[key] = ""; S.pics[key] = []; S.picked[key] = null; S.at = null; // at once: a second Enter must not send it twice
       VR.set({});
-      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills), pulls: VR.pullsIn(text, pulls) }); }
+      try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills), pulls: VR.pullsIn(text, pulls), now }); }
       catch { if (!S.drafts[key]) { S.drafts[key] = text; S.picked[key] = picked; } if (!(S.pics[key] || []).length) S.pics[key] = mine; } // the caller shows the error; the message comes back
       VR.set({});
     };
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" + (runs ? " runs" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
-      h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
+    return [h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
+      h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder: hint || placeholder, title: hint ? "Tab writes: " + hint : null, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
         onclick: e => look(e.currentTarget),
         onpaste: e => { const c = e.clipboardData, all = [...c.files]; if (all.length && !c.types.includes("text/plain")) { e.preventDefault(); VR.addPictures(key, all); } },
@@ -317,15 +326,17 @@
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return VR.pickFile(key, S.at.list[S.at.on]); }
             if (e.key === "Escape") { e.stopPropagation(); return VR.set({ at: null }); }
           }
+          if (hint && e.key === "Tab" && !e.shiftKey && !VR.mod(e) && !e.altKey && !e.currentTarget.value) { e.preventDefault(); return take(); }
           if (/^(Arrow(Left|Right)|Home|End)$/.test(e.key)) { const el = e.currentTarget; requestAnimationFrame(() => look(el)); }
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); }
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(VR.mod(e)); }
         } }),
+      hint && h("button", { class: "tab-key", tabindex: -1, title: "Write this", "aria-label": "Write: " + hint, onclick: take }, "Tab"),
       h("div", { class: "tools-row" },
         VR.seg("Mode", [["build", "Build"], ["plan", "Plan"]], agent, v => VR.setAgent(t, v)), h("span", { class: "grow" }),
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
           options: modelOptions(model, t ? VR.byAgy(t) : null), note: t && S.models.some(m => VR.agyModel(m) !== VR.byAgy(t)) && (VR.byAgy(t) ? "Antigravity runs this task. Other models need a new one." : "The models of your Google account need a new task."), pick: pickModel(m => VR.setModel(t, m)) }),
         t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
-          : h("button", { class: "send", "aria-label": runs ? "Run" : "Send", title: runs ? "Run the command (Enter)" : "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
+          : h("button", { class: "send", "aria-label": runs ? "Run" : "Send", title: runs ? "Run the command (Enter)" : queues ? `Send for after its work (Enter), or steer it now (${VR.keyName("Enter")})` : "Send (Enter)", disabled: !ready, onclick: () => go() }, I("arrow-up", 16))), files(key)),
       h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
   }
   // A picture dropped anywhere on the conversation goes into its box.
