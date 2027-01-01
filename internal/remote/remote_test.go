@@ -27,13 +27,26 @@ import (
 
 var quiet = slog.New(slog.DiscardHandler)
 
+// shelfDir is a folder for a book. What a host or a guest does in the background
+// may still open the book's lock for a moment after it was stopped. Windows then
+// refuses to delete the folder, so t.TempDir would fail the test.
+func shelfDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vramless-remote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { eventually(t, "the book's folder is deleted", func() bool { return os.RemoveAll(dir) == nil }) })
+	return dir
+}
+
 // newTestHost is a host on this computer's own address, listening.
 func newTestHost(t *testing.T, handler http.HandlerFunc) *Host {
 	t.Helper()
 	if handler == nil {
 		handler = func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "hello %s", GuestOf(r.Context())) }
 	}
-	h, stop := runHost(t, NewShelf(t.TempDir()), "0", handler)
+	h, stop := runHost(t, NewShelf(shelfDir(t)), "0", handler)
 	t.Cleanup(stop)
 	return h
 }
@@ -55,7 +68,7 @@ func runHost(t *testing.T, shelf *Shelf, port string, handler http.Handler) (*Ho
 
 func newTestGuest(t *testing.T) *Guest {
 	t.Helper()
-	g := NewGuest(t.Context(), NewShelf(t.TempDir()), quiet)
+	g := NewGuest(t.Context(), NewShelf(shelfDir(t)), quiet)
 	g.beat = 20 * time.Millisecond
 	t.Cleanup(func() { _ = g.connect("") })
 	return g
@@ -217,7 +230,7 @@ func TestStrangersGetNothing(t *testing.T) {
 		t.Errorf("no key: answered %d", code)
 	}
 	for _, path := range []string{"/hello", "/api/app/info", "/api/oc/session", "/"} {
-		code, body, err := ask(t, h, NewShelf(t.TempDir()), http.MethodGet, path, "")
+		code, body, err := ask(t, h, NewShelf(shelfDir(t)), http.MethodGet, path, "")
 		if err != nil || code != http.StatusForbidden || !strings.Contains(body, `"unpaired":true`) {
 			t.Errorf("%s with another key: %d %s %v", path, code, body, err)
 		}
@@ -381,7 +394,7 @@ func TestCodesAreReadAsMeant(t *testing.T) {
 func TestAComputerInTheMiddleIsFoundOut(t *testing.T) {
 	t.Parallel()
 	h := newTestHost(t, nil)
-	middle := NewShelf(t.TempDir())
+	middle := NewShelf(shelfDir(t))
 	key, err := middle.key()
 	if err != nil {
 		t.Fatal(err)
@@ -498,7 +511,7 @@ func TestOnlyPrivateAddresses(t *testing.T) {
 // A connection from a public address is closed before anything is read.
 func TestADoorRefusesPublicAddresses(t *testing.T) {
 	t.Parallel()
-	h := NewHost(NewShelf(t.TempDir()), "", nil, quiet)
+	h := NewHost(NewShelf(shelfDir(t)), "", nil, quiet)
 	public := &fakeConn{from: &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 1}}
 	home := &fakeConn{from: &net.TCPAddr{IP: net.ParseIP("192.168.1.9"), Port: 1}}
 	d := &door{&fakeListener{conns: []net.Conn{public, home}}, h}
@@ -514,7 +527,7 @@ func TestADoorRefusesPublicAddresses(t *testing.T) {
 	for range maxStrangers + 5 {
 		list.conns = append(list.conns, &fakeConn{from: home.from})
 	}
-	d = &door{list, NewHost(NewShelf(t.TempDir()), "", nil, quiet)}
+	d = &door{list, NewHost(NewShelf(shelfDir(t)), "", nil, quiet)}
 	in := 0
 	for {
 		if _, err := d.Accept(); err != nil {
@@ -554,7 +567,7 @@ func (c *fakeConn) Close() error         { c.closed = true; return nil }
 func TestTheLineComesBack(t *testing.T) {
 	t.Parallel()
 	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	h, stop := runHost(t, NewShelf(t.TempDir()), "0", ok)
+	h, stop := runHost(t, NewShelf(shelfDir(t)), "0", ok)
 	g := newTestGuest(t)
 	c := paired(t, h, g)
 	if err := g.Use(c.ID()); err != nil {
