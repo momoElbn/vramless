@@ -47,6 +47,22 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 
 With GitHub connected you can start a task from an issue, open a pull request and merge it.
 
+## Have a pull request looked after
+
+Open the **Pull request** panel of a task and turn on **Watch this pull request**. The app looks at it every minute, and gives the agent what there is to do:
+
+- **Checks that failed**, with the end of their logs.
+- **Conflicts** with the branch it goes into.
+- **What reviewers write:** you, people who can change the repository, and review bots. Comments of strangers are left out.
+
+The agent fixes it, commits and pushes. It goes on when you close the window, as long as the computer is on; the icon in the tray, or in a Mac's menu bar, says so and can turn it off. With **Ask before commands** the agent waits for your approval each time, so choose **Full access** if it should work alone.
+
+**Merge when it's ready** is a second switch. The app then merges once every check passed, no review is missing and everything is pushed.
+
+The app tells you when it needs you: after three tries at the same checks, or when the agent ended without a fix. Watching ends when the pull request is merged or closed, or the task is settled.
+
+Each fix uses your model, and starts your GPU when the task's model runs there. The daily limit holds here too.
+
 ## Skills
 
 A skill is a page of instructions, such as how your project writes release notes. The agent reads one when a task calls for it. To ask for one yourself, type `/` in a message.

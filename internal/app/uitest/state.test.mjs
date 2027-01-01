@@ -805,6 +805,15 @@ test("the GPU's last minutes", () => {
   assert.equal(VR.soonOff(g(60, 1800, { idle_left: undefined })), false, "busy");
 });
 
+test("what is said of a watched pull request", () => {
+  const w = (task, state) => ({ task, n: 1, state, note: "" }), names = l => JSON.stringify(l.map(x => x.task));
+  const { calls, over } = VR.watchNews([w("a", "working"), w("b", "stuck"), w("c", "watching")], [w("a", "stuck"), w("b", "stuck"), w("d", "watching")]);
+  assert.equal(names(calls), '["a"]');
+  assert.equal(names(over), '["c"]');
+  assert.equal(VR.watchOf({ watches: null }, { id: "a" }), null);
+  assert.equal(VR.watchOf({ watches: [w("a", "stuck")] }, { id: "a" }).state, "stuck");
+});
+
 test("the daily limit warns, or blocks until the person goes on", () => {
   const s = VR.newState(), noon = Date.UTC(2026, 11, 29, 12);
   s.gpu = { today_usd: 5.2 };

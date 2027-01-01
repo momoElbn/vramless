@@ -17,12 +17,12 @@ func TestTrayText(t *testing.T) {
 	t.Parallel()
 	is := func(name string, here bool) remote.GuestState { return remote.GuestState{Name: name, Here: here} }
 	for want, paired := range map[string][]remote.GuestState{
-		"No computer is connected":      {is("laptop", false)},
-		"laptop is connected":           {is("old", false), is("laptop", true)},
-		"laptop and work are connected": {is("laptop", true), is("work", true)},
-		"3 computers are connected":     {is("a", true), is("b", true), is("c", true)},
+		"Your other computers can use this one": {is("laptop", false)},
+		"laptop is connected":                   {is("old", false), is("laptop", true)},
+		"laptop and work are connected":         {is("laptop", true), is("work", true)},
+		"3 computers are connected":             {is("a", true), is("b", true), is("c", true)},
 	} {
-		if got := trayText(paired); got != want {
+		if got := connectedText(paired); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

@@ -60,7 +60,7 @@ Vramless only listens on private addresses, and never opens a port in your route
 ## Good to know
 
 - **When the line drops,** the agents go on. The window says so, and shows what happened once the line is back. A task that needs an approval waits for you.
-- **After you close the window** on the computer with your projects, the app goes on for the others, also while the screen is locked. Its icon in the tray, or in a Mac's menu bar, says who is connected. **Turn off** in its menu ends that. Windows first puts a new icon behind the arrow **^**: drag it next to the clock to see it all the time. On Linux the icon needs `libayatana-appindicator3` and a desktop with a tray.
+- **After you close the window** on the computer with your projects, the app goes on for the others, also while the screen is locked. Its icon in the tray, or in a Mac's menu bar, says who is connected. It also stays while the app [watches a pull request](desktop.md#have-a-pull-request-looked-after). **Turn off** in its menu ends that. Windows first puts a new icon behind the arrow **^**: drag it next to the clock to see it all the time. On Linux the icon needs `libayatana-appindicator3` and a desktop with a tray.
 - **After a restart** it starts once you sign in to that computer. Signing out ends it.
 - **The computer has to be on.** Turn off its automatic sleep: Vramless can't wake it.
 - **Signing in** to AWS, Claude, OpenAI, Google or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.

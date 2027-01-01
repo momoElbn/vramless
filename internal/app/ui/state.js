@@ -63,6 +63,7 @@ VR.newState = () => ({
   pulls: {},              // project -> {at, list}: all its pull requests, for #
   skills: {},             // folder -> the skills that work there
   skillOpen: null,        // the skill whose text is shown
+  watches: null,          // the pull requests the app looks after: [{task, n, merge, state, note}]; null: not known, or the other computer's app can't
   passed: null,           // the day on which the person went on over the daily limit
   remark: null,           // the line of the changes being commented on: {file, line, side, code}
   models: [],             // the enabled models of the open folder
@@ -517,6 +518,13 @@ VR.branchPull = (state, t) => {
   const all = ((state.github && state.github.prs) || []).filter(p => VR.sameFolder(p.folder, folder) && p.branch === g.branch);
   return all.find(p => p.state === "open") || all[0] || null;
 };
+// The switch on a task's pull request: {n, merge, state, note}, or null while it's off.
+VR.watchOf = (state, t) => (state.watches || []).find(w => w.task === t.id) || null;
+// What the person hears of it: a pull request that needs them now, and the ones that are done with.
+VR.watchNews = (before, now) => ({
+  calls: now.filter(w => w.state === "stuck" && (before.find(b => b.task === w.task) || {}).state !== "stuck"),
+  over: before.filter(b => !now.some(w => w.task === b.task))
+});
 // What the changes of a task are counted against.
 VR.against = (state, t) => { const g = state.gits[VR.dirOf(t)] || {}; return g.default && (g.copy || (g.branch && g.branch !== g.default)) ? "vs " + g.default : "not committed"; };
 // The agent did something with GitHub since the last message: a pull request may be new.

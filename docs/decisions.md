@@ -1148,6 +1148,22 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Not chosen.** Making photos or videos from a description needs a model for it, which the user's GPU and accounts mostly don't have. The agent says so when it is asked.
 
+## D95: The app watches a pull request
+
+**Decision.** (2027-01-01) A switch on a pull request has the app look at it every minute. What went wrong goes to the task's agent as a message: failed checks with the end of their logs, conflicts, and what reviewers wrote. The agent fixes it, commits and pushes. A second switch, off by default, merges the pull request once it is ready.
+
+**The server watches, not the window.** So it goes on when the window is closed, and the tray says what for (D74). It needs the computer to be on. GitHub can't reach the computer, so the app asks, with the person's own `gh`.
+
+**Who is heard.** On a public repository anyone can comment, and an agent with full access would do what it reads. Only people who may change the repository are passed on, and bots where they review. All of it is marked as other people's words. What the person's own account writes while the agent works is the agent's, and isn't sent back to it.
+
+**It can't go on for ever.** The agent gets failed checks three times in a row, and bots' comments three times without a person's between them. Then, or when it ended without a commit, the person is told. It waits in Plan mode, and when the day's limit is reached.
+
+**Merging.** Only when GitHub says that nothing is left, every check passed, no review is missing and the task's copy has nothing that isn't pushed, and when that was so at the look before too, since checks take a moment to appear. It merges exactly the commit it looked at. It never goes around a repository's rules.
+
+**The task's permissions stay.** With "Ask before commands" the agent waits for the person's approval, and the page says so.
+
+**Turned down.** GitHub's own auto-merge: a repository has to allow it, and it doesn't know about work that isn't pushed. Answering on GitHub in the person's name: people should know who they talk to.
+
 ---
 
 ## Research behind the decisions

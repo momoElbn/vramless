@@ -127,6 +127,8 @@ type server struct {
 	freshening sync.Mutex // one look at Antigravity's models at a time
 	askClaude  func(ctx context.Context, dir string) ([]byte, error)
 	plans      plansCache
+	watches    *watches
+	me         atomic.Value // the person's name on GitHub, a string
 
 	openRouterSite string
 	orModels       openRouterCache
@@ -179,6 +181,7 @@ func newServer(c serverConfig) *server {
 		front:      c.Front,
 		openApp:    c.OpenApp,
 		agy:        c.Agy,
+		watches:    newWatches(c.PrefsDir),
 	}
 	s.proxy.rp.ModifyResponse = s.addAgy
 	if s.agy == nil {
@@ -397,6 +400,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/github/pulls":        {s.pullsHandler, get},
 		"/api/app/github/merge":        {s.mergeHandler, post},
 		"/api/app/github/ready":        {s.readyHandler, post},
+		"/api/app/watch":               {s.watchHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/folder":              {s.folderHandler, post},
 		"/api/app/folders":             {s.foldersHandler, get},
 		"/api/app/open":                {s.openHandler, post},

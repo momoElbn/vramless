@@ -19,7 +19,7 @@ type Message struct {
 	Error string `json:"error,omitempty"` // show this text in a dialog, then end
 	Pick  string `json:"pick,omitempty"`  // open a folder dialog with this title
 	Front bool   `json:"front,omitempty"` // bring the window to the front
-	Tray  string `json:"tray,omitempty"`  // to the program that draws the tray icon: who is connected
+	Tray  string `json:"tray,omitempty"`  // to the program that draws the tray icon: what the app runs for
 
 	// From the window to the app.
 	Folder *string `json:"folder,omitempty"` // the answer to Pick; empty when the person cancelled
@@ -32,9 +32,9 @@ const (
 	DoOff  = "off"
 )
 
-// The tray's menu, on every system. Below TrayTitle is who is connected.
+// The tray's menu, on every system. Below TrayTitle is what for.
 const (
-	TrayTitle = "Your other computers can use this one"
+	TrayTitle = "Vramless is running"
 	TrayOpen  = "Open Vramless"
 	TrayOff   = "Turn off"
 )

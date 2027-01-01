@@ -311,6 +311,8 @@ func Run(ctx context.Context, o Options) error {
 	letting := make(chan struct{})
 	go func() { defer close(letting); host.Run(life) }()
 	handler.windowless.Store(o.Headless)
+	watched := make(chan struct{})
+	go func() { defer close(watched); handler.keepWatch(life, watchPace) }()
 	trayed := make(chan struct{})
 	go func() {
 		defer close(trayed)
@@ -319,9 +321,9 @@ func Run(ctx context.Context, o Options) error {
 		}
 	}()
 
-	// Other computers, or another window of this one, keep the server.
+	// Other computers, a watched pull request, or another window of this one, keep the server.
 	goOn := func() {
-		for stay.Err() == nil && (host.Letting() || handler.windows.count() > 0) {
+		for stay.Err() == nil && (host.Letting() || handler.watching() || handler.windows.count() > 0) {
 			select {
 			case <-stay.Done():
 			case <-time.After(time.Second):
@@ -346,6 +348,8 @@ func Run(ctx context.Context, o Options) error {
 				handler.windowless.Store(true)
 				if host.Letting() {
 					fmt.Fprintln(o.Out, "Vramless goes on for your other computers. Ctrl-C ends it.")
+				} else if handler.watching() {
+					fmt.Fprintln(o.Out, "Vramless goes on watching your pull request. Ctrl-C ends it.")
 				}
 				goOn()
 			}
@@ -354,6 +358,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	end()
 	<-letting
+	<-watched
 	<-trayed // on macOS a new version opens only once the icon's program has ended
 	shutdown(srv)
 	handler.agy.Close()
