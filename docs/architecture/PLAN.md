@@ -9,7 +9,7 @@ This is the build plan. **One phase = one pull request**, always with CI tests. 
 
 ## Where things stand
 
-As of 2026-12-31, the latest release is **v0.9.2**: the desktop app with the person's own AI accounts and hardware, and from another computer (v0.8.0), a Mac app that opens without the spinning cursor (v0.8.1), buttons to start over and to delete everything (v0.8.2), a deletion from AWS that asks once and can forget the GPU's settings (v0.8.3), a gateway that says when the AWS sign-in has ended and goes on after the next one (v0.8.4), one dark look with a model server that is used as it runs (v0.8.5), the model of another computer for the projects on this one (v0.8.6), one sidebar with the projects of all paired computers (v0.8.7), the work of each subagent with `/delegate`, a skill for leading them (v0.9.0), a Linux service that works with any config folder (v0.9.1), and OpenRouter for when a plan runs out, with the Claude plan's usage (v0.9.2). Live checks are the 🟠 boxes: tests on a real AWS account.
+As of 2027-01-01, the latest release is **v0.10.0**: the desktop app with the person's own AI accounts and hardware, and from another computer (v0.8.0), a Mac app that opens without the spinning cursor (v0.8.1), buttons to start over and to delete everything (v0.8.2), a deletion from AWS that asks once and can forget the GPU's settings (v0.8.3), a gateway that says when the AWS sign-in has ended and goes on after the next one (v0.8.4), one dark look with a model server that is used as it runs (v0.8.5), the model of another computer for the projects on this one (v0.8.6), one sidebar with the projects of all paired computers (v0.8.7), the work of each subagent with `/delegate`, a skill for leading them (v0.9.0), a Linux service that works with any config folder (v0.9.1), and OpenRouter for when a plan runs out, with the Claude plan's usage (v0.9.2), and an agent that asks with buttons, shows what it made and looks after a pull request (v0.10.0). Live checks are the 🟠 boxes: tests on a real AWS account.
 
 | Phase | What | Built | Live checks still open |
 |---|---|---|---|
@@ -32,6 +32,7 @@ As of 2026-12-31, the latest release is **v0.9.2**: the desktop app with the per
 | 11H | The app on another computer | Yes | All of them |
 | 11I | Without a GPU, from the first screen or later | Yes | All of them |
 | 11J | A Google account, through Antigravity | Yes | All of them |
+| 11L | For everyday work: questions, rules, pictures, pull requests | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
 | 12B | More models | In part | Mistral 5 Nano on Team |
@@ -684,7 +685,8 @@ No Bedrock request is needed for the default frontier model or its backups (D23)
 | **v0.5** | 2026-12-24 to 2026-12-27 | Team mode, Muse Glimmer 1.5 and one coding score (v0.5.0); the team questions (v0.5.1); a GPU of one's own (v0.5.2); US regions and `vramless scores` (v0.5.3); Kimi K2.5 and GLM 5 removed (v0.5.4); Muse Glimmer 1.5 on Team, and at 512K on Premium (v0.5.5); on Budget, and each model's measured speed (v0.5.6); a faster Glimmer for teams, and `init` asks for the region of any stack that isn't in AWS (v0.5.7); notifications on Windows (v0.5.8). v0.4 was skipped | 12, 12B, 11B, 13, 11E |
 | **v0.6** | 2026-12-30 | The desktop app for macOS, Windows and Linux, with its installers (v0.6.0) | 11F |
 | **v0.8** | 2026-12-30 | The app with the AI accounts a person has (Claude, OpenAI, GitHub Copilot, Google), their own hardware, and helpers; the app on another computer, with an icon in the tray; and the app without a GPU (v0.8.0); the Mac app opens with its logo, then with a window that is ready (v0.8.1, D77); a new task is written at the bottom of the window, and the settings can start over or delete everything (v0.8.2, D78, D79); a deletion from AWS asks once and forgets the GPU's settings unless they are saved (v0.8.3, D80); the gateway says when the AWS sign-in has ended and goes on by itself after the next one (v0.8.4, D81); one dark look, and the person's model server is found on any port and used with the context it runs with (v0.8.5, D82, D83); the model of a paired computer answers for the projects here (v0.8.6, D84); one sidebar has the projects of every paired computer (v0.8.7, D85). v0.7 was skipped | 11G, 11H, 11I, 11J |
-| **v0.9** | 2026-12-31 | The panel shows the work of each subagent as it happens, and a settled task can be deleted (D86); with `/delegate` the task's model leads helpers and reviews what they did (D87) (v0.9.0); the gateway's Linux service works with any config folder, is tested on a real systemd and says what is missing, and `init` checks the CPU model against its own quota (v0.9.1); OpenRouter in the app, for when a plan runs out or on its own, and the Claude plan's session and weekly usage (D88, D89) (v0.9.2). Next, in v0.9.x: signed installers, and fixes from the first people who install it | |
+| **v0.9** | 2026-12-31 | The panel shows the work of each subagent as it happens, and a settled task can be deleted (D86); with `/delegate` the task's model leads helpers and reviews what they did (D87) (v0.9.0); the gateway's Linux service works with any config folder, is tested on a real systemd and says what is missing, and `init` checks the CPU model against its own quota (v0.9.1); OpenRouter in the app, for when a plan runs out or on its own, and the Claude plan's session and weekly usage (D88, D89) (v0.9.2). | |
+| **v0.10** | 2027-01-01 | For everyday work: the agent's questions are buttons (D92), a project's `CLAUDE.md` is followed in full (D93), an answer shows pictures, videos and pages (D94), and the app watches a pull request, has the agent fix it and can merge it (D95) (v0.10.0). Next, in v0.10.x: signed installers, and fixes from the first people who install it | 11L |
 | **v1.0** | planned | The app is solid for one person or a small team (D65): someone new installs it, signs in and finishes a task without help, on each system. With faster cold starts, evals, docs generated from result files, dashboards, and the launch | 14–17 |
 | **Later** | no date | Scale mode with its benchmarks | 13A, 13B |
 
@@ -1719,7 +1721,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 
 ### Phase 11L — For everyday work
 
-**Status:** in progress, for v0.10.0. One PR for each part.
+**Status:** built, and released in v0.10.0 (2027-01-01). One PR for each part. The live checks are open.
 
 **Goal:** a person can use the app as their main coding tool: an agent asks, shows what it made, follows the project's rules, and looks after a pull request by itself.
 

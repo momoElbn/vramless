@@ -72,9 +72,11 @@ Windows may warn about an app it doesn't know yet: [what to press](docs/install.
 
 - **Several tasks at once.** Each works in its own copy of the repository, on its own branch, so your folder stays as it was.
 - **From an issue to a merged change.** Start from a GitHub issue, comment on the diff, open the pull request and merge it, without leaving the window.
+- **It looks after your pull request.** [Turn on a switch](docs/desktop.md#have-a-pull-request-looked-after), and the agent fixes failed checks and works on reviews, also while the window is closed.
 - **You stay in control.** Approve each command, or choose how much the agent may do alone. **Undo** takes a task and its files back.
 - **Plan with one model, build with another.** Plan and Build each have their own. A strong model can also [hand work to a helper](docs/own-models.md#let-one-model-lead-and-another-work), such as the one on your graphics card.
-- **Your skills work here.** The ones you made for Claude Code, Codex or opencode are there already. Type `/` to use one, `@` to name a file and `#` to name a pull request.
+- **See what it made.** An answer shows charts, pictures, videos and pages you can try. Questions come with buttons.
+- **Your rules and skills work here.** Agents follow your `AGENTS.md` or `CLAUDE.md`, and the skills you made for Claude Code, Codex or opencode are there already. Type `/` to use one, `@` to name a file and `#` to name a pull request.
 - **Your GPU in the corner.** Start, stop, today's cost, and a limit for each day.
 - **Work with two computers.** One sidebar has the projects of [all your computers](docs/other-computers.md), and each task runs where its project is. Or use the model on your desktop for the projects on your laptop. No account needed.
 - **Share a GPU.** One holds up to [10 people](bench/results/team-capacity-2026-12-24.json), and the app finds your team when you sign in to AWS.
