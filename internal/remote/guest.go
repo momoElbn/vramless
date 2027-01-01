@@ -433,8 +433,8 @@ func (l *Link) follow(ctx context.Context) {
 		err := l.ask(ctx)
 		switch {
 		case errors.Is(err, errUnpaired):
+			l.cut() // first: who sees the state asks over a new connection, and hears it from the host
 			l.set(Unpaired, nil)
-			l.cut()
 		case errors.Is(err, context.DeadlineExceeded) && !late:
 			late = true // a busy computer may take its time once
 		case err != nil:
