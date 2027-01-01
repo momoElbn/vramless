@@ -39,7 +39,7 @@ this computer's private addresses only, and a computer has to be paired first.
 Whoever has a paired computer can run any command on this one, as with SSH.
 
 --install keeps it running from sign-in to sign-out, and --uninstall ends that:
-the same as the switch in the app's settings. --code prints a code for another
+the same as the two switches in the app's settings. --code prints a code for another
 computer, good once and for ten minutes.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -124,7 +124,7 @@ func hostSpec(env cloudEnv, dir string) (service.Spec, error) {
 	return service.Spec{Executable: exe, LogPath: filepath.Join(dir, "host.log")}, nil
 }
 
-// atLogin is the settings' switch: `vramless host` runs at each sign-in, or no
+// atLogin is the settings' second switch: `vramless host` runs at each sign-in, or no
 // longer. The server that calls it goes on: a second one ends at once.
 func atLogin(env cloudEnv, home, dir string) func(context.Context, bool) error {
 	return func(ctx context.Context, on bool) error {

@@ -101,7 +101,7 @@ A gateway that is already running keeps its old version until the next start of 
 
 ## If an antivirus removes Vramless
 
-On Windows, an antivirus such as Bitdefender may stop Vramless for what it does, and put its files in quarantine. The app then closes and doesn't open any more. Agents run commands for you, and when you [let your other computers in](other-computers.md), Vramless listens on your private network and starts when you sign in. The programs also [aren't signed yet](code-signing.md).
+On Windows, an antivirus such as Bitdefender may stop Vramless for what it does, and put its files in quarantine. The app then closes and doesn't open any more. Agents run commands for you, and when you [let your other computers in](other-computers.md), Vramless listens on your private network, and starts when you log in if you turned that on. The programs also [aren't signed yet](code-signing.md).
 
 1. **Be sure that it is ours.** You got it from this page, Scoop or the app's own update. If not, leave it in quarantine.
 2. **Restore it** from the antivirus's quarantine: the programs, and the files in `.vramless`, where your settings are.

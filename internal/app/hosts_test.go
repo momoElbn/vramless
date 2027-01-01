@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -329,6 +330,63 @@ func TestAPairedComputerCantLetOthersIn(t *testing.T) {
 
 // GitHub's sign-in takes a code, so it works from anywhere: its page opens on
 // the computer the person is at, and only a sign-in's does.
+func TestStartingAtLoginIsAChoice(t *testing.T) {
+	c := newComputer(t, func(http.ResponseWriter, *http.Request) {})
+	type answer struct {
+		On      bool
+		AtLogin *bool `json:"at_login"`
+	}
+	put := func(body string) answer {
+		t.Helper()
+		var v answer
+		c.ask(t, http.MethodPut, "/api/app/host", body, &v)
+		return v
+	}
+	if v := put(`{"on":true}`); !v.On || v.AtLogin != nil {
+		t.Errorf("where the system can't: %+v", v)
+	}
+	put(`{"on":false}`)
+
+	var calls []bool
+	starts, asked, refuse := false, 0, error(nil)
+	c.s.atLogin = func(_ context.Context, on bool) error {
+		calls = append(calls, on)
+		if refuse == nil {
+			starts = on
+		}
+		return refuse
+	}
+	c.s.byLogin = func(context.Context) bool { asked++; return starts }
+	if code, body := c.window(t, http.MethodPut, "/api/app/host", `{"at_login":true}`); code != http.StatusConflict || len(calls) != 0 {
+		t.Errorf("while nobody is let in: %d %s, %v", code, body, calls)
+	}
+	if v := put(`{"on":true}`); !v.On || v.AtLogin == nil || *v.AtLogin || len(calls) != 0 {
+		t.Errorf("letting others in: %+v, the system was told %v", v, calls)
+	}
+	if v := put(`{"at_login":true}`); !*v.AtLogin || !v.On {
+		t.Errorf("the second switch: %+v", v)
+	}
+	before := asked
+	for range 3 {
+		c.ask(t, http.MethodGet, "/api/app/host", "", nil)
+	}
+	if asked != before {
+		t.Errorf("the system was asked %d times more", asked-before)
+	}
+	refuse = errors.New("access is denied")
+	if code, body := c.window(t, http.MethodPut, "/api/app/host", `{"at_login":false}`); code != http.StatusConflict || !strings.Contains(body, "access is denied") {
+		t.Errorf("a refusal: %d %s", code, body)
+	}
+	var v answer
+	if c.ask(t, http.MethodGet, "/api/app/host", "", &v); !*v.AtLogin {
+		t.Error("after a refusal it says off, and it is on")
+	}
+	refuse = nil
+	if v := put(`{"on":false}`); v.On || *v.AtLogin || starts {
+		t.Errorf("turning the first off ends both: %+v", v)
+	}
+}
+
 func TestASignInsPageOpensWhereThePersonIs(t *testing.T) {
 	t.Parallel()
 	desktop := newComputer(t, func(http.ResponseWriter, *http.Request) {})
