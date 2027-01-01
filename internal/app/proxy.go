@@ -34,6 +34,7 @@ var (
 		{"session", "active"},
 		{"session", "{id}"},
 		{"session", "{id}", "message"},
+		{"session", "{id}", "inbox"}, // the messages the agent hasn't read yet
 		{"vcs"},
 		{"vcs", "status"},
 		{"location"},
@@ -57,9 +58,9 @@ var (
 		{"session", "{id}", "form", "{id}", "reply"},
 		{"pty"},
 	}
-	ocPut    = []ocRoute{{"pty", "{id}"}} // the terminal's size
-	ocPatch  = []ocRoute{{"session", "{id}"}}
-	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"session", "{id}", "form", "{id}"}, {"pty", "{id}"}, {"shell", "{id}"}}
+	ocPut    = []ocRoute{{"pty", "{id}"}}                                           // the terminal's size
+	ocPatch  = []ocRoute{{"session", "{id}"}, {"session", "{id}", "inbox", "{id}"}} // the latter: now, or after its work
+	ocDelete = []ocRoute{{"session", "{id}"}, {"session", "{id}", "revert"}, {"session", "{id}", "form", "{id}"}, {"session", "{id}", "inbox", "{id}"}, {"pty", "{id}"}, {"shell", "{id}"}}
 )
 
 func ocRoutesMatch(routes []ocRoute, segments []string) bool {

@@ -139,6 +139,9 @@ func TestProxyAllowList(t *testing.T) {
 		{"GET", "/api/oc/session/active"},
 		{"GET", "/api/oc/session/abc_123-456"},
 		{"GET", "/api/oc/session/abc/message"},
+		{"GET", "/api/oc/session/abc/inbox"},
+		{"PATCH", "/api/oc/session/abc/inbox/msg_1"},
+		{"DELETE", "/api/oc/session/abc/inbox/msg_1"},
 		{"GET", "/api/oc/vcs"},
 		{"GET", "/api/oc/vcs/status"},
 		{"GET", "/api/oc/location"},
@@ -176,6 +179,7 @@ func TestProxyAllowList(t *testing.T) {
 	refused := [][2]string{
 		{"POST", "/api/oc/project"},
 		{"POST", "/api/oc/session/abc/form"},
+		{"POST", "/api/oc/session/abc/inbox"},
 		{"GET", "/api/oc/fs/list"},
 		{"GET", "/api/oc/fs/read"},
 		{"POST", "/api/oc/session/abc/revert/commit"},

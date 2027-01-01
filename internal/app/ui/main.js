@@ -156,8 +156,10 @@
     return { kind: "assistant", id: m.id, content, error: m.error || null, agent: m.agent, model: m.model || null, tokens: m.tokens || null, time: m.time || {} };
   };
   const loadMessages = async t => {
+    // First what waits: a message that is read meanwhile is then in both, and not in neither.
+    const inbox = VR.byAgy(t) ? [] : await api.oc(`/session/${t.id}/inbox`).then(r => r.data || [], () => []);
     const list = (await api.oc(`/session/${t.id}/message`, "?limit=200&order=desc")).data; // newest first
-    t.msgs = list.map(mapMsg).filter(Boolean).reverse();
+    Object.assign(t, VR.waitingOf(inbox, list.map(mapMsg).filter(Boolean).reverse()));
     t.syncedAt = Date.now(); // events older than this are already in the fetch
     hear();
     askModels(t);
@@ -409,10 +411,12 @@
     VR.set({ busy: null });
   };
   // A message with what goes with it: the files it mentions, and the pictures.
-  const prompt = async (id, dir, text, { pics = [], paths = [], skills = [], pulls = [] } = {}) => {
+  // delivery: "queue" waits for the end of the agent's work.
+  const prompt = async (id, dir, text, { pics = [], paths = [], skills = [], pulls = [], delivery } = {}) => {
     if (pulls.length) await api.ocPost(`/session/${id}/synthetic`, { text: VR.pullNote(pulls), description: pulls.map(p => p.text).join(", "), resume: false });
     const files = [...paths.map(m => ({ uri: VR.fileURL(dir, m.path), name: m.path, mention: { start: m.start, end: m.end, text: m.text } })), ...pics.map(p => ({ uri: p.uri, name: p.name }))];
     const body = { text };
+    if (delivery) body.delivery = delivery;
     if (files.length) body.files = files;
     if (skills.length) body.skills = skills.map(s => ({ id: s.skill.id, mention: { start: s.start, end: s.end, text: s.text } }));
     try { return await api.ocPost(`/session/${id}/prompt`, body); }
@@ -423,10 +427,10 @@
       if (gone) {
         const { id: name, path, content } = gone.skill;
         await api.ocPost(`/session/${id}/synthetic`, { text: `<skill_content name="${name}">\n${content}\n\nBase directory for this skill: ${path.replace(/[\\/][^\\/]*$/, "")}\n</skill_content>`, description: "The skill " + name, resume: false });
-        return prompt(id, dir, text, { pics, paths, skills: skills.filter(s => s !== gone) });
+        return prompt(id, dir, text, { pics, paths, skills: skills.filter(s => s !== gone), delivery });
       }
       // A mentioned file that isn't in the copy either: its name goes alone.
-      if (paths.length) return prompt(id, dir, text, { pics, skills });
+      if (paths.length) return prompt(id, dir, text, { pics, skills, delivery });
       throw e;
     }
   };
@@ -444,10 +448,31 @@
       if (may) { await api.ocPatch("/session/" + t.id, { permissions: may }); t.permissions = may; }
       const m = t.model;
       if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
-      await prompt(t.id, dirOf(t), text, more);
+      await prompt(t.id, dirOf(t), text, { ...more, delivery: t.running && !VR.byAgy(t) && !(more && more.now) ? "queue" : undefined });
     } catch (e) { fail(e); refreshTask(t); throw e; }
     wake(t.model || S.defaultModel);
   });
+  // A message that waits goes to the agent before its next step, or starts it when it stopped.
+  VR.steer = async (t, m) => {
+    t.waiting = VR.waiting(t).map(x => x.id === m.id ? { ...x, delivery: "steer" } : x);
+    VR.set({});
+    try { await api.ocPatch(`/session/${t.id}/inbox/${m.id}`, { delivery: "steer" }); } catch (e) { fail(e); refreshTask(t); }
+  };
+  // Takes one back before the agent reads it. Its text goes back into the box.
+  VR.unsend = async (t, m) => {
+    try { await api.ocDelete(`/session/${t.id}/inbox/${m.id}`); } catch (e) { return fail(e); }
+    if (t.msgs.some(x => x.id === m.id)) return VR.toast("The agent has read it already.");
+    t.waiting = VR.waiting(t).filter(x => x.id !== m.id);
+    backInBox(t, m);
+  };
+  const backInBox = (t, m) => {
+    if (!(S.drafts[t.id] || "").trim()) {
+      S.drafts[t.id] = m.text; S.pics[t.id] = m.pics || [];
+      S.picked[t.id] = Object.fromEntries((m.files || []).map(f => [f, true]));
+    }
+    VR.set({});
+    document.querySelector(`[data-key="box-${CSS.escape(t.id)}"]`)?.focus();
+  };
   // "! " and a command: it runs in the task's folder, and the agent hears what it said with the next message.
   VR.runCommand = async (t, command) => {
     t.error = null;
@@ -468,12 +493,7 @@
   // Takes back a message and all that came after it, the changed files too. The text goes back into the box.
   VR.undo = async (t, m) => {
     try { t.revert = (await api.ocPost(`/session/${t.id}/revert/stage`, { messageID: m.id, files: true })).data; } catch (e) { return fail(e); }
-    if (!(S.drafts[t.id] || "").trim()) {
-      S.drafts[t.id] = m.text; S.pics[t.id] = m.pics || [];
-      S.picked[t.id] = Object.fromEntries((m.files || []).map(f => [f, true]));
-    }
-    VR.set({});
-    document.querySelector(`[data-key="box-${CSS.escape(t.id)}"]`)?.focus();
+    backInBox(t, m);
     loadGits([dirOf(t)]); loadChanges(dirOf(t));
   };
   VR.redo = async t => {
@@ -761,7 +781,7 @@
     if (more.command) return VR.runCommand(t, more.command); // a question goes on waiting
     const req = t.asks[0], a = req && req.action === "form" && VR.answering(req), f = a && VR.fieldsOf(req, a.values)[a.at];
     if (!f) return VR.sendPrompt(t, text, more);
-    if (!VR.canWrite(f) || (more.pics || []).length || (more.skills || []).length) { await VR.skipQuestion(t, req, "They answer in a message instead."); return VR.sendPrompt(t, text, more); }
+    if (!VR.canWrite(f) || (more.pics || []).length || (more.skills || []).length) { await VR.skipQuestion(t, req, "They answer in a message instead."); return VR.sendPrompt(t, text, { ...more, now: true }); }
     const value = VR.written(f, text);
     if (value === undefined) { VR.toast(f.type === "integer" ? "Write a whole number." : "Write a number."); throw new Error("not a number"); }
     return VR.answer(t, req, f.type === "multiselect" ? [...(a.picks || []), ...value] : value);

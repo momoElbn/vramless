@@ -298,9 +298,23 @@ VR.applyEvent = (state, e) => {
       id.error = d.error || null;
       break;
     case "session.inbox.enqueued":
-      if (!stale(id, e) && d.item && d.item.type === "user" && !id.msgs.some(x => x.id === d.inboxID))
-        id.msgs.push(VR.userMsg(d.inboxID, d.item.payload || {}));
+      if (stale(id, e) || !d.item || d.item.type !== "user" || [...id.msgs, ...VR.waiting(id)].some(x => x.id === d.inboxID)) break;
+      if (id.running && d.item.delivery) id.waiting = [...VR.waiting(id), { ...VR.userMsg(d.inboxID, d.item.payload || {}), delivery: d.item.delivery }];
+      else id.msgs.push(VR.userMsg(d.inboxID, d.item.payload || {})); // it is read at once
       break;
+    case "session.inbox.delivery.changed":
+      id.waiting = VR.waiting(id).map(m => m.id === d.inboxID ? { ...m, delivery: d.delivery } : m);
+      break;
+    case "session.inbox.cancelled":
+      id.waiting = VR.waiting(id).filter(m => m.id !== d.inboxID);
+      break;
+    case "session.inbox.delivered": { // the agent has it: it takes its place in the conversation
+      const m = VR.waiting(id).find(x => x.id === d.inboxID);
+      if (!m) break;
+      id.waiting = VR.waiting(id).filter(x => x !== m);
+      if (!id.msgs.some(x => x.id === m.id)) id.msgs.push(m);
+      break;
+    }
     // Undo: the messages from revert.messageID on are out of sight until they come back or a new one takes their place.
     case "session.revert.staged":
       id.revert = d.revert || null;
@@ -414,6 +428,14 @@ VR.applyEvent = (state, e) => {
 VR.userMsg = (id, m) => ({ kind: "user", id, text: m.text || "",
   pics: (m.files || []).filter(f => /^image\//.test(f.mime || "")).map(f => ({ name: f.name || "Picture", uri: /^data:/.test(f.data || f.uri || "") ? f.data || f.uri : `data:${f.mime};base64,${f.data || ""}` })),
   files: (m.files || []).filter(f => f.mention && f.mention.text).map(f => f.mention.text.replace(/^@/, "")), skills: (m.skills || []).map(s => s.id) });
+// What was sent while the agent works and it hasn't read, oldest first. delivery: "steer" is read before its next step, "queue" after its work.
+VR.waiting = t => t.waiting || [];
+// The same, out of opencode's list. A message that begins the work is on its way to the agent at once, and isn't one of them.
+VR.waitingOf = (inbox, msgs) => {
+  const last = msgs.findLast(m => m.kind !== "shell"), all = inbox.filter(x => x.type === "user" && !msgs.some(m => m.id === x.id)).map(x => ({ ...VR.userMsg(x.id, x.payload || {}), delivery: x.delivery }));
+  const first = !last || last.kind !== "assistant" ? all.filter(m => m.delivery === "steer") : [];
+  return { msgs: [...msgs, ...first], waiting: all.filter(m => !first.includes(m)) };
+};
 VR.shownMsgs = t => { const i = t.revert ? t.msgs.findIndex(m => m.id === t.revert.messageID) : -1; return i < 0 ? t.msgs : t.msgs.slice(0, i); };
 // What was undone: {n} messages of the person, {files} put back, and {kept}: files were changed and none came back.
 VR.undone = t => {

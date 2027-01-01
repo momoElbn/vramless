@@ -296,3 +296,8 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .ran { margin-left: 0; } .ran > .row { gap: 8px; } .ran .tool { flex: 1; min-width: 0; } .ran .name code { color: var(--ink); } .result a { color: #fff; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .box.runs { border-color: var(--muted); } .box.runs textarea { font-family: var(--mono); font-size: var(--md); } .strip .note { margin: 0; font-size: var(--sm); }
 .layer.copying { min-width: 120px; }
+
+/* a message the agent hasn't read yet */
+.unread .col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-width: min(78%, 620px); } .unread .you { max-width: 100%; color: var(--faint); background: none; border-style: dashed; border-color: var(--line-2); } .unread .pics { opacity: .5; }
+.unread .row { gap: 2px; } .said.unread .icon { opacity: 1; }
+.steer, .steering { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--r); font-size: var(--sm); color: var(--muted); } .steer:hover { color: var(--ink); background: var(--active); } .steering { color: var(--faint); }

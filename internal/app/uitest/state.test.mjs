@@ -536,6 +536,35 @@ test("the subagent on screen is kept as a task is, and stays a subagent", () => 
   assert.ok(!state.tasks[sid] && !state.sub, "a deleted task takes its subagent off the screen");
 });
 
+test("a message sent while the agent works waits under the conversation until it is read", () => {
+  const { state, sid, task } = replay(), before = task.msgs.length;
+  const send = (type, d) => VR.applyEvent(state, { type, created: Date.now() + 1e6, data: { sessionID: sid, ...d } });
+  const put = (inboxID, delivery) => send("session.inbox.enqueued", { inboxID, item: { type: "user", payload: { text: inboxID }, delivery } });
+  const now = () => [task.msgs.slice(before).map(m => m.id), VR.waiting(task).map(m => m.id + " " + m.delivery)];
+  task.running = false;
+  put("first", "steer");
+  same(now(), [["first"], []], "the one that starts the work is read at once");
+  send("session.execution.started");
+  put("a", "queue"); put("b", "queue"); put("c", "queue"); put("a", "queue");
+  same(now(), [["first"], ["a queue", "b queue", "c queue"]]);
+  send("session.inbox.delivery.changed", { inboxID: "b", delivery: "steer" });
+  send("session.inbox.cancelled", { inboxID: "c" });
+  same(now(), [["first"], ["a queue", "b steer"]]);
+  send("session.inbox.delivered", { inboxID: "b" }); send("session.inbox.delivered", { inboxID: "b" });
+  same(now(), [["first", "b"], ["a queue"]], "it takes its place once");
+  send("session.execution.succeeded");
+  same(now(), [["first", "b"], ["a queue"]], "a stopped agent leaves it waiting");
+});
+
+test("what waits is known again after a reload", () => {
+  const item = (id, delivery, type = "user") => ({ id, type, delivery, payload: { text: id } }), ids = r => [r.msgs.map(m => m.id), r.waiting.map(m => m.id)];
+  const user = { kind: "user", id: "u" }, answer = { kind: "assistant", id: "m" }, shell = { kind: "shell", id: "s" };
+  same(ids(VR.waitingOf([item("a", "steer"), item("n", "steer", "synthetic"), item("b", "queue")], [user, answer])), [["u", "m"], ["a", "b"]]);
+  same(ids(VR.waitingOf([item("a", "steer"), item("b", "queue")], [])), [["a"], ["b"]], "a new task's first message is no extra");
+  same(ids(VR.waitingOf([item("a", "steer")], [user, answer, shell])), [["u", "m", "s"], ["a"]]);
+  same(ids(VR.waitingOf([item("u", "steer")], [user])), [["u"], []], "read between the two calls");
+});
+
 test("the issue a task started from", () => {
   const url = "https://github.com/acme/shop/issues/42", t = { metadata: { vramless: { issue: url } } };
   same(VR.issueOf({ github: { issues: [{ url, title: "Wrong total" }] } }, t), { url, n: "42", title: "Wrong total" });
