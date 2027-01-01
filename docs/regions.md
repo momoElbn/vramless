@@ -11,7 +11,7 @@ A GPU stack runs in one AWS region, in your account. Vramless offers four:
 | `us-east-2` | US (Ohio) |
 | `us-west-2` | US (Oregon) |
 
-Canada is where Vramless has been tested on real GPUs. The US regions use the same setup and pass the same automated tests, but only Muse Glimmer 1.5 has run there so far, on December 25, 2026: on a Team GPU and on a Budget GPU, each in Ohio (`us-east-2`) and Virginia (`us-east-1`).
+Canada is where Vramless has been tested on real GPUs. The US regions use the same setup and pass the same automated tests, but only two models have run there so far: Muse Glimmer 1.5, on December 25, 2026, on a Team GPU and on a Budget GPU, each in Ohio (`us-east-2`) and Virginia (`us-east-1`), and Mistral 5 Nano, on January 1, 2027, on a Team GPU in Virginia.
 
 ## Compare them
 

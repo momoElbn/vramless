@@ -1,0 +1,258 @@
+{
+  "date": "2027-01-01",
+  "stack": "nano-prem",
+  "region": "ca-central-1",
+  "model": "mistral-5-nano-premium-1m",
+  "hf_repo": "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF",
+  "revision": "e91443894077fb5c48c426c242fe05e277bf9137",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.48-cuda13@sha256:0f6952342bcd189cf592fa5b1c63c4a662c6d94d52962c3561184dcb43b9b32f",
+  "args": [
+    "CONTEXT=1048576",
+    "FAMILY=nemochonk",
+    "MODEL=GSQ-RCO-IQ3_S",
+    "PARALLEL=1",
+    "KV=q8_0",
+    "VISION=cpu",
+    "TUNE=skip",
+    "DRAFTING=mtp"
+  ],
+  "gpu_profile": "premium",
+  "instance_type": "g7.4xlarge",
+  "az": "ca-central-1a",
+  "vramless_version": "dev",
+  "served_context": 1048576,
+  "method": {
+    "measured": "on the laptop, through the gateway, from the streamed answer, network included; engine_timings are Strata's own. ttft_s is the time to the first token; prompt_tokens_per_s is prompt_tokens over it; decode_tokens_per_s is the tokens after the first over the time from the first to the last",
+    "prefill": "a unique first line, then the first 61440 bytes of this repository's Go files under internal/, then a request for a one-sentence summary; one token of output",
+    "decode": "an explanation of hash maps, 512 tokens; the runs with prompt=code write a Go LRU cache, 1500 tokens. The drafter guesses code better than prose",
+    "recall": "this repository's Go files, repeated to the size, with one made-up password in a comment at 40% of the text; found says the answer had it. One run per size: it shows that the context works, not how good the recall is",
+    "picture": "a made-up 320x200 picture: a red left half, a blue right half, a green square in the middle; passed says the answer named the three colours"
+  },
+  "boot_s": {
+    "agent": 96.4,
+    "weights": 133.9,
+    "ready": 312.6
+  },
+  "boot_note": "seconds after the instance's launch, from the agent's log",
+  "prefill": [
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 5.01,
+      "finish": "length",
+      "ttft_s": 5.009,
+      "prompt_tokens_per_s": 3844.6,
+      "engine_timings": {
+        "prompt_per_second": 4053.4,
+        "predicted_per_second": 512.8
+      },
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 4.92,
+      "finish": "length",
+      "ttft_s": 4.918,
+      "prompt_tokens_per_s": 3916.1,
+      "engine_timings": {
+        "prompt_per_second": 4027.8,
+        "predicted_per_second": 429.2
+      },
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 19259,
+      "output_tokens": 1,
+      "wall_s": 4.97,
+      "finish": "length",
+      "ttft_s": 4.972,
+      "prompt_tokens_per_s": 3873.8,
+      "engine_timings": {
+        "prompt_per_second": 4021.7,
+        "predicted_per_second": 359.7
+      },
+      "backend": "gpu"
+    }
+  ],
+  "decode": [
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 3.28,
+      "finish": "length",
+      "ttft_s": 0.162,
+      "prompt_tokens_per_s": 241.2,
+      "decode_tokens_per_s": 165.0,
+      "engine_timings": {
+        "prompt_per_second": 432.3,
+        "predicted_per_second": 164.1
+      },
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1500,
+      "wall_s": 7.48,
+      "finish": "length",
+      "ttft_s": 0.133,
+      "prompt_tokens_per_s": 308.6,
+      "decode_tokens_per_s": 204.1,
+      "engine_timings": {
+        "prompt_per_second": 533.9,
+        "predicted_per_second": 205.2
+      },
+      "backend": "gpu",
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 3.01,
+      "finish": "length",
+      "ttft_s": 0.136,
+      "prompt_tokens_per_s": 287.6,
+      "decode_tokens_per_s": 178.4,
+      "engine_timings": {
+        "prompt_per_second": 473.7,
+        "predicted_per_second": 178.2
+      },
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1500,
+      "wall_s": 7.53,
+      "finish": "length",
+      "ttft_s": 0.136,
+      "prompt_tokens_per_s": 300.8,
+      "decode_tokens_per_s": 203.3,
+      "engine_timings": {
+        "prompt_per_second": 530.7,
+        "predicted_per_second": 203.8
+      },
+      "backend": "gpu",
+      "prompt": "code"
+    },
+    {
+      "prompt_tokens": 39,
+      "output_tokens": 512,
+      "wall_s": 3.07,
+      "finish": "length",
+      "ttft_s": 0.146,
+      "prompt_tokens_per_s": 266.4,
+      "decode_tokens_per_s": 176.1,
+      "engine_timings": {
+        "prompt_per_second": 466.7,
+        "predicted_per_second": 175.4
+      },
+      "backend": "gpu"
+    },
+    {
+      "prompt_tokens": 41,
+      "output_tokens": 1418,
+      "wall_s": 7.68,
+      "finish": "stop",
+      "ttft_s": 0.145,
+      "prompt_tokens_per_s": 283.7,
+      "decode_tokens_per_s": 188.7,
+      "engine_timings": {
+        "prompt_per_second": 527.3,
+        "predicted_per_second": 189.1
+      },
+      "backend": "gpu",
+      "prompt": "code"
+    }
+  ],
+  "recall": [
+    {
+      "prompt_tokens": 100163,
+      "output_tokens": 150,
+      "wall_s": 27.94,
+      "finish": "stop",
+      "ttft_s": 26.866,
+      "prompt_tokens_per_s": 3728.3,
+      "decode_tokens_per_s": 140.3,
+      "engine_timings": {
+        "prompt_per_second": 3805.8,
+        "predicted_per_second": 123.8
+      },
+      "backend": "gpu",
+      "found": true
+    },
+    {
+      "prompt_tokens": 470869,
+      "output_tokens": 9,
+      "wall_s": 149.82,
+      "finish": "stop",
+      "ttft_s": 149.564,
+      "prompt_tokens_per_s": 3148.3,
+      "decode_tokens_per_s": 33.2,
+      "engine_timings": {
+        "prompt_per_second": 3171.2,
+        "predicted_per_second": 24.3
+      },
+      "backend": "gpu",
+      "found": true
+    },
+    {
+      "prompt_tokens": 962123,
+      "output_tokens": 15,
+      "wall_s": 366.68,
+      "finish": "stop",
+      "ttft_s": 366.359,
+      "prompt_tokens_per_s": 2626.2,
+      "decode_tokens_per_s": 46.2,
+      "engine_timings": {
+        "prompt_per_second": 2638.7,
+        "predicted_per_second": 33.0
+      },
+      "backend": "gpu",
+      "found": true
+    }
+  ],
+  "picture": {
+    "prompt_tokens": 140,
+    "output_tokens": 92,
+    "wall_s": 2.57,
+    "finish": "stop",
+    "ttft_s": 1.899,
+    "prompt_tokens_per_s": 73.7,
+    "decode_tokens_per_s": 143.0,
+    "engine_timings": {
+      "prompt_per_second": 1152.6,
+      "predicted_per_second": 140.5
+    },
+    "backend": "gpu",
+    "passed": true,
+    "answer": "- **Left half:** Red  \n- **Right half:** Blue  \n- **Middle square:** Green"
+  },
+  "opencode": {
+    "repo": "a made-up Go module of three files",
+    "tasks": [
+      {
+        "task": "add a field across three files, sort the items",
+        "wall_s": 12,
+        "tool_calls": 14,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "write tests for two packages",
+        "wall_s": 21,
+        "tool_calls": 12,
+        "failed_tool_calls": 0,
+        "passed": true
+      },
+      {
+        "task": "remove duplicated code without changing the output",
+        "wall_s": 12,
+        "tool_calls": 16,
+        "failed_tool_calls": 0,
+        "passed": true
+      }
+    ],
+    "passed_means": "go vet, go test and go run succeeded afterwards; the third task left the output unchanged"
+  }
+}

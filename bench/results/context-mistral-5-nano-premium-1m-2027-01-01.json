@@ -1,0 +1,26 @@
+{
+  "date": "2027-01-01",
+  "stack": "nano-prem",
+  "region": "ca-central-1",
+  "model": "mistral-5-nano-premium-1m",
+  "hf_repo": "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF",
+  "revision": "e91443894077fb5c48c426c242fe05e277bf9137",
+  "engine": "strata",
+  "image": "ghcr.io/niko1221/strata:0.2.48-cuda13@sha256:0f6952342bcd189cf592fa5b1c63c4a662c6d94d52962c3561184dcb43b9b32f",
+  "args": [
+    "CONTEXT=1048576",
+    "FAMILY=nemochonk",
+    "MODEL=GSQ-RCO-IQ3_S",
+    "PARALLEL=1",
+    "KV=q8_0",
+    "VISION=cpu",
+    "TUNE=skip",
+    "DRAFTING=mtp"
+  ],
+  "gpu_profile": "premium",
+  "instance_type": "g7.4xlarge",
+  "az": "ca-central-1a",
+  "max_model_len": 1048576,
+  "max_output": 32768,
+  "vramless_version": "dev"
+}

@@ -135,7 +135,8 @@ func TestTiers(t *testing.T) {
 // TestPhase12BModels pins the models of Phase 12B: their weights and hardware
 // are chosen, but none can be deployed, or claims a context, before its live
 // check. Muse Glimmer 1.5 passed on Premium (2026-12-24, and 2026-12-25 at
-// 512K), on Team and on Budget (2026-12-25). Each comes after its tier's Qwen4 model,
+// 512K), on Team and on Budget (2026-12-25); Mistral 5 Nano on Premium and on
+// Team (2027-01-01). Each comes after its tier's Qwen4 model,
 // which stays the tier's default.
 func TestPhase12BModels(t *testing.T) {
 	c, err := Load()
@@ -152,7 +153,9 @@ func TestPhase12BModels(t *testing.T) {
 		"muse-glimmer-1.5-premium-1m":   {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
 		"muse-glimmer-1.5-premium-512k": {catalog.TierPremium, []string{"g7.2xlarge"}, "524288", true},
 		"muse-glimmer-1.5-team-1m":      {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", true},
-		"mistral-5-nano-team-1m":        {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", false},
+		"mistral-5-nano-budget-1m":      {catalog.TierBudget, []string{"g6.4xlarge", "gr6.4xlarge"}, "1048576", false},
+		"mistral-5-nano-premium-1m":     {catalog.TierPremium, []string{"g7.4xlarge"}, "1048576", true},
+		"mistral-5-nano-team-1m":        {catalog.TierTeam, []string{"g7e.2xlarge", "g7e.4xlarge"}, "1048576", true},
 	}
 	first := map[catalog.Tier]string{}
 	for _, m := range c.Models {
@@ -174,6 +177,9 @@ func TestPhase12BModels(t *testing.T) {
 		}
 		if m.Enabled() != w.checked || (m.Context != 0) != w.checked || (m.MaxOutput != 0) != w.checked {
 			t.Errorf("%s: enabled %t, context %d, max_output %d; want them set only after its live check (%t)", id, m.Enabled(), m.Context, m.MaxOutput, w.checked)
+		}
+		if m.Family == "mistral-5-nano" && m.Notice == "" {
+			t.Errorf("%s: no notice of Mistral's license", id)
 		}
 		served, ok := m.Setting(m.ContextArg()) // Strata: CONTEXT=<n>
 		if i := slices.Index(m.Args, m.ContextArg()); !ok && i >= 0 && i+1 < len(m.Args) {
