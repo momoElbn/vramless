@@ -51,6 +51,7 @@ VR.api = (() => {
     fetch: folder => send("/api/app/fetch", "POST", { folder }),
     branch: (folder, name) => send("/api/app/branch", "POST", { folder, name }),
     mayBranch: (folder, command) => send("/api/app/branch", "POST", { folder, command }),
+    rules: (folder, dir, all) => send(`/api/app/rules?folder=${encodeURIComponent(folder)}&dir=${encodeURIComponent(dir)}` + (all ? "&all=1" : "")),
     copy: (folder, name) => send("/api/app/copy", "POST", { folder, name }),
     deleteTask: (id, force) => send("/api/app/task", "DELETE", { id, force }),
     copies: () => send("/api/app/copies"),

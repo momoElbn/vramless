@@ -184,7 +184,7 @@ func (s *server) addSkills(dir string) ([]string, error) {
 }
 
 func isFile(path string) bool {
-	st, err := os.Stat(path)
+	st, err := os.Stat(path) //nolint:gosec // G703: only whether it is there, in a folder the person chose
 	return err == nil && st.Mode().IsRegular()
 }
 

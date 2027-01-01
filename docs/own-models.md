@@ -24,7 +24,7 @@ Each account then has a heading of its own in the model menu. It shows the newes
 
 **Disconnect** makes opencode forget the account. Claude Code and Antigravity themselves stay signed in.
 
-Claude works here with opencode's tools and permissions. It reads `AGENTS.md` and your skills, but not `CLAUDE.md`, or Claude Code's hooks and MCP servers.
+Claude works here with opencode's tools and permissions. It follows your project's [instructions](desktop.md#your-projects-instructions) and your skills, but not Claude Code's hooks, MCP servers or memory.
 
 ### OpenRouter
 
