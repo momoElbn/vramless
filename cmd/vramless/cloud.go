@@ -154,6 +154,19 @@ func (e cloudEnv) services(home string) service.Manager {
 	}
 }
 
+// starter is the program that runs exe without a terminal window, next to it on
+// Windows; empty when there is none.
+func (e cloudEnv) starter(exe string) string {
+	if e.goos != "windows" {
+		return ""
+	}
+	path := filepath.Join(filepath.Dir(exe), "vramless-app.exe")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
+}
+
 // stackRef is the stack a command works on.
 type stackRef struct {
 	name  string

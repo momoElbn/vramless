@@ -105,8 +105,9 @@ On Windows, an antivirus such as Bitdefender may stop Vramless for what it does,
 
 1. **Be sure that it is ours.** You got it from this page, Scoop or the app's own update. If not, leave it in quarantine.
 2. **Restore it** from the antivirus's quarantine: the programs, and the files in `.vramless`, where your settings are.
-3. **Allow `vramless.exe`**, also for what the antivirus calls behavior or advanced threats. With Scoop its path has the version in it, so this is needed again after an update.
-4. **If it still doesn't open,** run the setup program again, or `scoop reset vramless`. Windows may have pointed the shortcut at an older version.
+3. **Allow `vramless.exe`**, also for what the antivirus calls behavior or advanced threats. Once is enough with the setup program, which keeps it in one place: `%LOCALAPPDATA%\Programs\Vramless\vramless.exe`. With Scoop its path has the version in it, so this is needed again after an update.
+4. **Restart the computer.** The antivirus can keep Vramless's files shut until then.
+5. **If it still doesn't open,** run the setup program again, or `scoop reset vramless`. Windows may have pointed the shortcut at an older version.
 
 Then tell the antivirus's maker that it was a false alarm: that helps everyone else.
 

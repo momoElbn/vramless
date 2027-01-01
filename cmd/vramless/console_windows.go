@@ -13,8 +13,16 @@ import (
 // run at logon: the gateway has a log file, not a terminal. The window is there for
 // a moment, and nothing is lost: a program that is the only one attached to a
 // console takes it with it when it leaves.
+//
+// A console without a window stays: vramless-app.exe starts this program with one,
+// and the programs started from here share it. Without it Windows would open a
+// window for each of them.
 func hideConsole() {
-	_, _, _ = windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeConsole").Call()
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	if window, _, _ := kernel32.NewProc("GetConsoleWindow").Call(); window == 0 {
+		return
+	}
+	_, _, _ = kernel32.NewProc("FreeConsole").Call()
 }
 
 // hideChild keeps a program this one starts without a console from opening a
