@@ -5,7 +5,8 @@
 // is a console program, so Windows would flash a black window for it.
 //
 // The installer (packaging/windows) also has it add the folder to the person's
-// PATH (--installed), and undo that and the gateway's task (--uninstalling).
+// PATH (--installed), and undo that and the gateway's task (--uninstalling). The
+// tasks that start at sign-in run vramless through it too (--service).
 package main
 
 import (
@@ -28,6 +29,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == service.StarterFlag {
+		exe, err := os.Executable()
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(serve(filepath.Join(filepath.Dir(exe), "vramless.exe"), os.Args[2:])) // no dialog: nobody started it by hand
+	}
 	if err := run(os.Args[1:]); err != nil {
 		text, _ := windows.UTF16PtrFromString(err.Error()) // nil shows an empty dialog
 		title, _ := windows.UTF16PtrFromString("Vramless")
@@ -62,6 +70,38 @@ func run(args []string) error {
 		return fmt.Errorf("Vramless isn't complete, install it again: %w", err) //nolint:staticcheck,revive // ST1005: a dialog's text
 	}
 	return cmd.Process.Release()
+}
+
+// serve runs program, which is vramless, and returns its exit code. When Task Scheduler ends
+// this program, vramless ends with it. What vramless started goes on, as it does
+// when the task runs vramless itself: an update opens the new version that way.
+func serve(program string, args []string) int {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = windows.CloseHandle(job) }()
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+		LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+	}}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		return 1
+	}
+	cmd := exec.Command(program, args...) //nolint:gosec,noctx // G204: the program next to this one
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := cmd.Start(); err != nil {
+		return 1
+	}
+	err = errors.New("not in the job")
+	if h, herr := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid)); herr == nil { //nolint:gosec // G115: a process ID fits in 32 bits
+		err = windows.AssignProcessToJobObject(job, h)
+		_ = windows.CloseHandle(h)
+	}
+	if err != nil { // the task couldn't end it
+		_ = cmd.Process.Kill()
+	}
+	_ = cmd.Wait() // the exit code says it
+	return cmd.ProcessState.ExitCode()
 }
 
 // waitFor waits until the programs with these process ids have ended, 30 s at most.

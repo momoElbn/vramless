@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -64,6 +65,11 @@ the Start menu, the Dock and the applications menu use, everything goes to
 				hideConsole()
 				logFile, err := appLogFile(env)
 				if err != nil {
+					err = cantStart(err)
+					if win, werr := appWindow(env, windowPipe); werr == nil {
+						win.Fail(err.Error()) // macOS and Linux
+					}
+					showError(err.Error()) // Windows
 					return err
 				}
 				defer logFile.Close()
@@ -96,6 +102,16 @@ the Start menu, the Dock and the applications menu use, everything goes to
 	cmd.Flags().BoolVar(&windowPipe, "window-pipe", false, "talk to the window that started the app")
 	_ = cmd.Flags().MarkHidden("window-pipe")
 	return cmd
+}
+
+// cantStart is what to tell a person whose app can't write its log: without this it
+// would end with no word. An antivirus that stopped Vramless can keep its files shut
+// until the computer starts again.
+func cantStart(err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("Vramless can't start, because it may not write to one of its own files. If an antivirus stopped Vramless before, allow Vramless there and restart this computer.\n\n%w", err) //nolint:staticcheck,revive // ST1005: a dialog's text
+	}
+	return fmt.Errorf("Vramless can't start: %w", err) //nolint:staticcheck,revive // ST1005: as above
 }
 
 // appLogFile is where --background sends stdout, stderr and the log.

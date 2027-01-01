@@ -168,7 +168,7 @@
   }
   // Under a subagent's line: whose model it runs on.
   const runsOn = child => { const m = VR.agentModel(S, child); return m && h("span", { class: "on-model", title: "Runs on " + m.name }, VR.modelLogo(m.logo || "", 12), h("span", { class: "cut" }, m.name)); };
-  const named = a => h("span", { class: "grow named" }, h("span", { class: "cut" }, a.name), runsOn(a.child));
+  const named = a => h("span", { class: "grow agent-name" }, h("span", { class: "cut" }, a.name), runsOn(a.child));
   // How a subagent stands: in a word, and as a sign.
   const doing = a => a.asks ? "needs your answer" : { running: "working", done: "done", failed: "didn't finish" }[a.state];
   const mark = a => a.state === "running" ? h("span", { class: "spin" }) : h("span", { class: a.state === "done" ? "good" : "bad" }, I(a.state === "done" ? "check" : "x", 13));
@@ -182,7 +182,7 @@
     const a = all.find(x => x.child === sub.id) || { state: sub.running ? "running" : (sub.msgs[sub.msgs.length - 1] || {}).error ? "failed" : "done", asks: t.asks.some(r => r.sessionID === sub.id) };
     const begun = sub.msgs.length > 0;
     sub.asks = t.asks.filter(r => r.sessionID === sub.id); // it waits, and thinks nothing meanwhile
-    return [h("div", { class: "agent-top" }, VR.iconBtn("arrow-left", "All subagents", VR.openAgents), h("span", { class: "grow named", title: sub.name }, h("span", { class: "cut" }, sub.name), runsOn(sub.id)), begun && [mark(a), h("span", { class: "faint" }, doing(a)[0].toUpperCase() + doing(a).slice(1))]),
+    return [h("div", { class: "agent-top" }, VR.iconBtn("arrow-left", "All subagents", VR.openAgents), h("span", { class: "grow agent-name", title: sub.name }, h("span", { class: "cut" }, sub.name), runsOn(sub.id)), begun && [mark(a), h("span", { class: "faint" }, doing(a)[0].toUpperCase() + doing(a).slice(1))]),
       sub.problem && !begun ? note(sub.problem) : !begun ? h("div", { class: "in" }, sub.loading ? h("div", { class: "pad" }, h("span", { class: "spin slow" })) : note("It hasn't begun yet.")) : flow(sub), sub.asks.length > 0 && h("div", { class: "agent-asks" }, ask(t, sub))];
   }
 

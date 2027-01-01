@@ -165,7 +165,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .agent-list { padding: 6px 8px; } .agent-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px; border-radius: var(--r); text-align: left; color: #c9c9c9; font-size: var(--md); }
 .agent-row:hover:not(:disabled) { color: var(--ink); background: var(--hover); } .agent-row > svg { color: var(--faint); } .agent-row .spin, .agent-top .spin { width: 11px; height: 11px; margin: 0 1px; }
 /* a subagent's name, and its model in small under it */
-.named { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .named > .cut { max-width: 100%; }
+.agent-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .agent-name > .cut { max-width: 100%; }
 .on-model { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font-size: 11px; line-height: 14px; color: var(--faint); } .on-model .mlogo { flex: none; }
 .call > .on-model { padding: 0 0 5px 23px; }
 .agent-row .faint, .agent-top .faint { flex: none; font-size: var(--sm); }
@@ -298,8 +298,8 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .layer.copying { min-width: 120px; }
 
 /* a message the agent hasn't read yet */
-.unread .col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-width: min(78%, 620px); } .unread .you { max-width: 100%; color: var(--faint); background: none; border-style: dashed; border-color: var(--line-2); } .unread .pics { opacity: .5; }
-.unread .row { gap: 2px; } .said.unread .icon { opacity: 1; }
+.said.unread .col { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-width: min(78%, 620px); } .said.unread .you { max-width: 100%; color: var(--faint); background: none; border-style: dashed; border-color: var(--line-2); } .said.unread .pics { opacity: .5; }
+.said.unread .row { gap: 2px; } .said.unread .icon { opacity: 1; }
 .steer, .steering { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: var(--r); font-size: var(--sm); color: var(--muted); } .steer:hover { color: var(--ink); background: var(--active); } .steering { color: var(--faint); }
 
 /* what to write next, gray in the empty box */

@@ -101,6 +101,26 @@ func TestRenderTheHostsGolden(t *testing.T) {
 	}
 }
 
+// With vramless-app.exe next to it, no terminal opens at the logon.
+func TestWindowsTaskWithTheStarter(t *testing.T) {
+	m, s := windowsManager(t, &recorder{})
+	s.Starter = filepath.Join(filepath.Dir(s.Executable), "vramless-app.exe")
+	for host, args := range map[bool]string{false: StarterFlag + " serve --env-file ", true: StarterFlag + " host --log-file "} {
+		m.Host = host
+		got, err := m.Render(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), "<Command>"+s.Starter+"</Command>") || !strings.Contains(string(got), "<Arguments>"+args) {
+			t.Errorf("host %v: the task is\n%s", host, got)
+		}
+	}
+	s.Starter = `C:\a"b\vramless-app.exe`
+	if _, err := m.Render(s); err == nil {
+		t.Error("a quotation mark in the path is accepted")
+	}
+}
+
 // The switch in the app doesn't stop the service that runs: it may be the very
 // server that was asked.
 func TestForgetLeavesTheRunningOne(t *testing.T) {

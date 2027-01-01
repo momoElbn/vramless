@@ -554,3 +554,33 @@ func fastClock() func() time.Time {
 		return now
 	}
 }
+
+func TestTheStarter(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "vramless.exe")
+	env := cloudEnv{goos: "windows"}
+	if got := env.starter(exe); got != "" {
+		t.Errorf("without vramless-app.exe: %q", got)
+	}
+	app := filepath.Join(dir, "vramless-app.exe")
+	if err := os.WriteFile(app, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := env.starter(exe); got != app {
+		t.Errorf("starter = %q, want %q", got, app)
+	}
+	env.goos = "linux"
+	if got := env.starter(exe); got != "" {
+		t.Errorf("on Linux: %q", got)
+	}
+}
+
+func TestCantStart(t *testing.T) {
+	denied := &fs.PathError{Op: "open", Path: "app.log", Err: fs.ErrPermission}
+	if got := cantStart(denied).Error(); !strings.Contains(got, "antivirus") || !strings.Contains(got, "app.log") {
+		t.Errorf("a file it may not write: %q", got)
+	}
+	if got := cantStart(errors.New("disk full")).Error(); strings.Contains(got, "antivirus") || !strings.Contains(got, "disk full") {
+		t.Errorf("another error: %q", got)
+	}
+}

@@ -1582,6 +1582,7 @@ func startGateway(ctx context.Context, u *ui.UI, env cloudEnv, services service.
 	spec := service.Spec{
 		Stack:      d.name,
 		Executable: exe,
+		Starter:    env.starter(exe),
 		Env:        serviceEnv(env, d),
 		LogPath:    gatewayLog(d.dir),
 	}

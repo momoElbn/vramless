@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/momoElbn/vramless/internal/noconsole"
 	"github.com/momoElbn/vramless/internal/private"
 )
 
@@ -32,6 +33,9 @@ type Spec struct {
 	// Executable is the vramless binary, run as `vramless serve`, or as
 	// `vramless host`.
 	Executable string
+	// Starter is vramless-app.exe on Windows, which runs Executable without a
+	// terminal window. Empty: the task runs Executable itself.
+	Starter string
 	// Env is the service's whole set of extra variables, such as AWS_PROFILE.
 	// Never a secret: the service file is readable.
 	Env map[string]string
@@ -44,7 +48,9 @@ type RunFunc func(ctx context.Context, name string, args ...string) ([]byte, err
 
 // Exec runs the program with os/exec.
 func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	noconsole.Hide(cmd)
+	return cmd.CombinedOutput()
 }
 
 // Manager installs services for one user.
@@ -167,7 +173,7 @@ func (m Manager) Render(s Spec) ([]byte, error) {
 	if !m.Supported() {
 		return nil, ErrUnsupported
 	}
-	for _, v := range append([]string{s.Executable, s.LogPath}, slices.Collect(maps.Values(s.Env))...) {
+	for _, v := range append([]string{s.Executable, s.Starter, s.LogPath}, slices.Collect(maps.Values(s.Env))...) {
 		if strings.ContainsAny(v, "\n\r\x00") {
 			return nil, fmt.Errorf("service: %q holds a line break", v)
 		}

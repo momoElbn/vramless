@@ -1227,6 +1227,18 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** Having the agent end each answer with a suggestion: it costs words in every answer, and models forget it or show it.
 
+## D101: No terminal flashes on Windows
+
+**Decision.** (2027-01-01) On Windows nothing Vramless starts opens a terminal window. The app keeps the console without a window that `vramless-app.exe` gives it, and every program it starts shares that one. The tasks that start at sign-in run `vramless-app.exe --service`, which runs `vramless.exe` the same way and ends with it.
+
+**Why.** A terminal that opens for a moment looks like malware. The app gave its console up as it started, as the gateway's task needs, so Windows opened a window for each console program it then ran without a flag against it. A flag on every call is easily forgotten, so the console itself stays. The calls that the task makes have the flag too.
+
+**This isn't hiding (D96).** The task is still listed in Task Scheduler, under Vramless, and names the program it runs. A program without a window is how Windows apps start at sign-in.
+
+**It says why it doesn't start.** An antivirus that stopped Vramless can keep its files shut until the computer starts again. The app then ended without a word, since the first thing it does is open its log. Now a dialog names the file and says what to do.
+
+**Known limits.** A task from before this opens a terminal until it is set up again: turn **Start Vramless when I log in to this computer** off and on, or run `vramless up` for the gateway's.
+
 ---
 
 ## Research behind the decisions

@@ -121,7 +121,7 @@ func hostSpec(env cloudEnv, dir string) (service.Spec, error) {
 	if err != nil {
 		return service.Spec{}, fmt.Errorf("find the vramless binary: %w", err)
 	}
-	return service.Spec{Executable: exe, LogPath: filepath.Join(dir, "host.log")}, nil
+	return service.Spec{Executable: exe, Starter: env.starter(exe), LogPath: filepath.Join(dir, "host.log")}, nil
 }
 
 // atLogin is the settings' second switch: `vramless host` runs at each sign-in, or no

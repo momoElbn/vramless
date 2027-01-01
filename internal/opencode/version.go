@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/momoElbn/vramless/internal/noconsole"
 )
 
 // SupportedMajor is the opencode major version whose config schema the block
@@ -61,7 +63,9 @@ type RunFunc func(ctx context.Context, name string, args ...string) ([]byte, err
 
 // Exec runs the program with os/exec.
 func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	noconsole.Hide(cmd)
+	return cmd.CombinedOutput()
 }
 
 // ErrNotInstalled is returned by DetectVersion when opencode isn't on PATH.

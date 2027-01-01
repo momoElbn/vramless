@@ -27,11 +27,17 @@ import (
 //
 // The task logs on with the person's own token, so it needs no password and no
 // administrator: a task that runs without a logon (S4U) is refused to anyone else.
-// `vramless serve` itself closes its console window. The task isn't hidden in Task
+// vramless is a console program, so Windows would open a terminal for it at each
+// logon: vramless-app.exe, which has no window, runs it and ends with it. Without
+// that program `vramless serve` closes the terminal itself. The task isn't hidden in Task
 // Scheduler: people, and their antivirus, can see what starts at their logon (D96).
 
 // taskFolder holds the tasks, so that they sit together in Task Scheduler.
 const taskFolder = `Vramless\`
+
+// StarterFlag has vramless-app.exe run the vramless next to it with the arguments
+// after it, for as long as that runs.
+const StarterFlag = "--service"
 
 // task is the task's name in its folder.
 func (m Manager) task(stack string) string {
@@ -65,7 +71,7 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
 		return nil, errors.New("service: the Windows user is unknown")
 	}
 	// A path with a quote can't be quoted in the command line below.
-	for _, v := range []string{s.Executable, s.LogPath, m.EnvPath(s.Stack)} {
+	for _, v := range []string{s.Executable, s.Starter, s.LogPath, m.EnvPath(s.Stack)} {
 		if strings.Contains(v, `"`) {
 			return nil, fmt.Errorf("service: %q holds a quotation mark", v)
 		}
@@ -78,6 +84,10 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
 	args := fmt.Sprintf(`serve --env-file "%s" --log-file "%s"`, m.EnvPath(s.Stack), s.LogPath)
 	if m.Host { // the person's own variables are a task's too
 		args = fmt.Sprintf(`host --log-file "%s"`, s.LogPath)
+	}
+	program := s.Executable
+	if s.Starter != "" {
+		program, args = s.Starter, StarterFlag+" "+args
 	}
 	by, removes := m.written()
 	var b bytes.Buffer
@@ -120,7 +130,7 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
     </Exec>
   </Actions>
 </Task>
-`, esc(m.describe(s.Stack)), by, removes, esc(m.User), esc(m.User), esc(s.Executable), esc(args))
+`, esc(m.describe(s.Stack)), by, removes, esc(m.User), esc(m.User), esc(program), esc(args))
 	return b.Bytes(), nil
 }
 
