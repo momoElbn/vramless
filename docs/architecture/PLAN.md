@@ -603,6 +603,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `GET /api/app/github/pulls?dir=<project>` → `[{"n","title","url","state","draft","branch","into"}]`, the project's latest 500 pull requests, open or not, for `#` in a message (D63).
 - `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
 - `GET /api/app/rules?folder=<project>&dir=<the task's folder>[&all=1]` → `{"names","text"}`: the project's instructions that the agent won't read by itself (D93), empty without any. `all=1` is for an agent that doesn't know `CLAUDE.md`. The window sends the text to a new task as a note.
+- `POST /api/app/show` `{"dir","path"[,"reveal":true]}` → `{"url","kind"}`: where the window finds a file that the agent in `dir` shows (D94); `kind` is `image`, `video` or `page`. `reveal` opens its folder instead. The address, `/api/app/shown/<signature>/<path>`, needs no cookie, and what it sends has a policy of its own: no network, and nothing of the app's.
 - `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
 - **Questions** (D92) are opencode's forms: `GET /api/oc/form` lists those that wait, `POST /api/oc/session/{id}/form/{id}/reply` `{"answer": {"<field>": value}}` answers one, and `DELETE /api/oc/session/{id}/form/{id}?message=` skips it. The overview counts them as `needs-you`. Antigravity's tasks have none.
 - **The app's own skills** (D87) are written to `~/.vramless/skills` at each start. opencode gets the folder as `skills.paths` in `OPENCODE_CONFIG_CONTENT`, unless the person has a skill named `delegate` in their home or in a project of the list. `GET /api/oc/agent` says whether the helper is there, and with which model, before a message with `/delegate` goes out.
@@ -1726,14 +1727,17 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Changes**
 - **Questions with buttons** (D92). The agent's question stands above the message box, with a button for each answer.
 - **The project's instructions** (D93): a `CLAUDE.md` that isn't committed, what it imports, and `CLAUDE.md` for a Google account's tasks.
+- **Pictures, videos and pages in an answer** (D94). The agent writes `![what it is](path)`, and the answer shows the file.
 
 **Done when**
 - [x] Tests: a question of a task and of a subagent, several questions, one that depends on another, more than one answer, an answer in the person's words, and a task from before.
 - [x] Tests: each place the instructions can be, imports of imports, in a circle and out of the project, secrets, and a file that is too large.
+- [x] Tests: what may be shown and what may not, a link out of the project, a part of a video, an address that was changed, what another computer's agent shows, and the agent's settings next to the person's own.
 - [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] A question from Claude and one from a model on the person's own hardware, answered with a button and in words.
+- [ ] "Show me a chart of …" in the Mac's window: a picture, and a page that can be clicked.
 
 **Cost cap:** $0 on AWS.
 

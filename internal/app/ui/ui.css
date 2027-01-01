@@ -211,6 +211,12 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .said .icon { width: 24px; height: 24px; color: var(--faint); } .said .icon:hover { color: var(--ink); } .said .icon svg { width: 14px; height: 14px; }
 .said .icon, .said .copy { opacity: 0; } .said:hover .icon, .said:hover .copy, .said :focus-visible { opacity: 1; } .said .you { margin-left: 6px; min-width: 0; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .pics img { max-width: 220px; max-height: 150px; border-radius: 8px; cursor: zoom-in; } .pics img.big { max-width: 100%; max-height: none; cursor: zoom-out; }
+/* what the agent shows: a picture, a video or a page */
+.show { display: block; max-width: 100%; margin: 4px 0; } .show img, .show video { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-lg); }
+.show img { cursor: zoom-in; } .show img.big { max-height: none; cursor: zoom-out; } .show video { aspect-ratio: auto 16 / 9; background: #000; }
+.show iframe { display: block; width: 100%; height: 420px; border: 1px solid var(--line); border-radius: var(--r-lg); } .show iframe.big { height: 78vh; }
+.show .cap { display: flex; align-items: center; gap: 6px; min-height: 28px; margin-top: 4px; font-size: var(--sm); color: var(--muted); } .show .cap .icon { width: 24px; height: 24px; }
+.no-show { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-lg); font-size: var(--sm); color: var(--muted); } .no-show .faint { flex: none; }
 .undone { display: flex; align-items: center; gap: 10px; padding: 8px 9px 8px 13px; border: 1px dashed var(--line-2); border-radius: var(--r-lg); font-size: var(--sm); color: var(--muted); }
 
 /* the box: files to mention, pictures, and how full the conversation is */

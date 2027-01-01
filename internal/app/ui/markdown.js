@@ -6,14 +6,15 @@ globalThis.VR = globalThis.VR || {};
   const INLINE = new RegExp([
     /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/, // 1, 2: code
     /\\([\\`*_{}[\]()#+\-.!|~<>])/, // 3: a sign that is only itself
-    /!?\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+"[^"\n]*")?\s*\)/, // 4, 5: [text](address)
-    /<(https?:\/\/[^\s<>]+)>/, // 6
-    /(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?"'*_)\]}|])/, // 7
-    /\*\*(?=\S)([\s\S]*?\S)\*\*/, // 8
-    /__(?=\S)([\s\S]*?\S)__/, // 9
-    /~~(?=\S)([\s\S]*?\S)~~/, // 10
-    /\*(?=[^\s*])([^*]*[^\s*])\*(?!\*)/, // 11
-    /_(?=[^\s_])([^_]*[^\s_])_/ // 12
+    /!\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(\s*(?:<([^<>\n]+)>|([^\s<>()](?:[^<>()\n]|\([^<>()\n]*\))*?))(?:\s+"[^"\n]*")?\s*\)/, // 4, 5, 6: ![text](file), which may have spaces
+    /!?\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+"[^"\n]*")?\s*\)/, // 7, 8: [text](address)
+    /<(https?:\/\/[^\s<>]+)>/, // 9
+    /(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?"'*_)\]}|])/, // 10
+    /\*\*(?=\S)([\s\S]*?\S)\*\*/, // 11
+    /__(?=\S)([\s\S]*?\S)__/, // 12
+    /~~(?=\S)([\s\S]*?\S)~~/, // 13
+    /\*(?=[^\s*])([^*]*[^\s*])\*(?!\*)/, // 14
+    /_(?=[^\s_])([^_]*[^\s_])_/ // 15
   ].map(r => r.source).join("|"), "g");
   const isWord = c => !!c && /[\p{L}\p{N}_]/u.test(c);
   const isPage = url => /^https?:\/\/[^\s/]/i.test(url);
@@ -21,18 +22,21 @@ globalThis.VR = globalThis.VR || {};
     const out = [], re = new RegExp(INLINE.source, "g"), put = x => { const n = out.length - 1; if (typeof x === "string" && typeof out[n] === "string") out[n] += x; else out.push(x); };
     let last = 0, m;
     while ((m = re.exec(s))) {
-      const start = m.index, under = m[9] != null || m[12] != null;
+      const start = m.index, under = m[12] != null || m[15] != null;
       // snake_case isn't in italics
       if (under && (isWord(s[start - 1]) || isWord(s[re.lastIndex]))) { re.lastIndex = start + 1; continue; }
       if (start > last) put(s.slice(last, start));
       last = re.lastIndex;
       if (m[2] != null) put(["code", {}, m[2].replace(/^ (.*[^ ].*) $/s, "$1").replace(/\n/g, " ")]);
       else if (m[3] != null) put(m[3]);
-      else if (m[4] != null) { // a file of the project isn't a page: its name is shown
-        const kids = m[4] ? inline(m[4], true) : [m[5]];
-        if (isPage(m[5]) && !linked) put(["a", { page: m[5] }, ...kids]); else kids.forEach(put);
-      } else if (m[6] != null || m[7] != null) put(linked ? m[6] || m[7] : ["a", { page: m[6] || m[7] }, m[6] || m[7]]);
-      else put([m[8] != null || m[9] != null ? "b" : m[10] != null ? "s" : "em", {}, ...inline(m[8] ?? m[9] ?? m[10] ?? m[11] ?? m[12], linked)]);
+      else if (m[5] != null || m[6] != null) { // a file to show; a picture on the web is a link
+        const at = m[5] ?? m[6], words = m[4] || at;
+        put(linked ? words : isPage(at) ? ["a", { page: at }, words] : ["show", { file: at }, m[4] || at.split(/[\\/]/).pop()]);
+      } else if (m[7] != null) { // a file of the project isn't a page: its name is shown
+        const kids = m[7] ? inline(m[7], true) : [m[8]];
+        if (isPage(m[8]) && !linked) put(["a", { page: m[8] }, ...kids]); else kids.forEach(put);
+      } else if (m[9] != null || m[10] != null) put(linked ? m[9] || m[10] : ["a", { page: m[9] || m[10] }, m[9] || m[10]]);
+      else put([m[11] != null || m[12] != null ? "b" : m[13] != null ? "s" : "em", {}, ...inline(m[11] ?? m[12] ?? m[13] ?? m[14] ?? m[15], linked)]);
     }
     if (last < s.length) put(s.slice(last));
     return out;
@@ -159,6 +163,34 @@ globalThis.VR = globalThis.VR || {};
     return out;
   };
 
+  // ---- a picture, a video or a page that the agent shows (internal/app/show.go). dir is the task's
+  // folder; without one, or while the words are still coming, only its name is there.
+  let dir = null;
+  const shown = (file, name) => {
+    const h = VR.h, at = dir, line = (...more) => h("span", { class: "no-show" }, VR.icon("image", 14), h("span", { class: "cut", title: file }, name), more);
+    if (!at) return line();
+    const box = h("span", { class: "show" }, line());
+    box.itself = true;
+    // A conversation stays at its end when what is in it grows.
+    const put = (...kids) => { const f = box.closest("[data-scroll]"), end = f && f.scrollHeight - f.scrollTop - f.clientHeight < 40; box.replaceChildren(...kids); if (end) f.scrollTop = f.scrollHeight; };
+    const sorry = why => put(line(h("span", { class: "faint" }, why)));
+    const reveal = !VR.hostNow(VR.state) && VR.iconBtn("folder", "Show in the folder", () => VR.api.reveal(at, file).catch(e => VR.toast(e.message)));
+    const under = (...more) => h("span", { class: "cap" }, h("span", { class: "grow cut", title: file }, name), more, reveal || "");
+    VR.api.show(at, file).then(async f => {
+      if (f.kind === "image") {
+        const img = h("img", { src: f.url, alt: name, title: "Click to see it larger", onclick: () => img.classList.toggle("big") });
+        try { await img.decode(); } catch { return sorry("This picture can't be read."); }
+        put(img, under());
+      } else if (f.kind === "video") put(h("video", { src: f.url, controls: true, preload: "metadata", playsinline: true, "aria-label": name, onerror: () => sorry("This video can't be played here.") }), under());
+      else {
+        const page = h("iframe", { src: f.url, sandbox: "allow-scripts", title: name }); // no app, no network: its own policy says so too
+        const size = h("button", { class: "btn small", onclick: () => { size.textContent = page.classList.toggle("big") ? "Smaller" : "Larger"; } }, "Larger");
+        put(page, under(size));
+      }
+    }, e => sorry(e.message[0].toUpperCase() + e.message.slice(1) + "."));
+    return box;
+  };
+
   // ---- elements
   VR.painted = (code, lang) => VR.paint(code, lang).map(p => typeof p === "string" ? p : VR.h("span", { class: "c-" + p[0] }, p[1]));
   VR.copyBtn = (label, text) => VR.h("button", { class: "copy", "aria-label": label, title: label, onclick: e => VR.copy(text, e.currentTarget) }, VR.icon("copy", 14), VR.icon("check", 14));
@@ -167,9 +199,10 @@ globalThis.VR = globalThis.VR || {};
     const [tag, props, ...kids] = n, h = VR.h;
     if (tag === "src") return h("div", { class: "src" }, h("div", { class: "bar-top" }, h("span", { class: "grow" }, props.lang), VR.copyBtn("Copy the code", props.text)), h("pre", {}, h("code", {}, VR.painted(props.text, props.lang))));
     if (tag === "a") return h("a", { role: "link", tabindex: 0, title: props.page, onclick: () => VR.openPage(props.page), onkeydown: e => { if (e.key === "Enter") VR.openPage(props.page); } }, kids.map(element));
+    if (tag === "show") return shown(props.file, kids[0]);
     if (tag === "mark") return h("span", { class: "tick" + (props.done ? " on" : ""), role: "img", "aria-label": props.done ? "Done" : "To do" }, props.done && VR.icon("check", 11));
     if (tag === "table") return h("div", { class: "table" }, h("table", {}, kids.map(element)));
     return h(tag, props, kids.map(element));
   };
-  VR.renderText = text => VR.markdown(text).map(element);
+  VR.renderText = (text, place) => { dir = place || null; try { return VR.markdown(text).map(element); } finally { dir = null; } };
 })();

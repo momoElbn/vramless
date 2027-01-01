@@ -311,6 +311,9 @@ func (g *Guest) newLink(h Computer) *Link {
 			switch kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); kind {
 			case "application/json", "text/event-stream":
 			default:
+				if r.Request != nil && mayShow(r.Request.URL.Path, kind) {
+					break
+				}
 				r.Header.Set("Content-Type", "text/plain; charset=utf-8")
 			}
 			return nil

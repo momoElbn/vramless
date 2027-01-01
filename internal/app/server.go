@@ -258,6 +258,17 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.modelHandler(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, remote.ShownPath) { // its address is the key
+		if site := r.Header.Get("Sec-Fetch-Site"); !methodIs(r, http.MethodGet, http.MethodHead) || site == "cross-site" || site == "same-site" {
+			http.NotFound(w, r)
+			return
+		}
+		h.Set("Content-Security-Policy", shownPolicy)
+		if !s.passedOn(w, r) {
+			s.shownHandler(w, r)
+		}
+		return
+	}
 	if !s.hasCookie(r) {
 		http.Error(w, "not signed in", http.StatusUnauthorized)
 		return
@@ -291,6 +302,8 @@ func (s *server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/app/wait":
 		s.slow.wait(w, r, answerWithin)
+	case strings.HasPrefix(r.URL.Path, remote.ShownPath): // a paired computer's window asks
+		s.shownHandler(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/app/"):
 		route, ok := s.appRoutes()[r.URL.Path]
 		switch {
@@ -374,6 +387,7 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/changes":             {s.changesHandler, get},
 		"/api/app/copy":                {s.copyHandler, post},
 		"/api/app/rules":               {s.rulesHandler, get},
+		"/api/app/show":                {s.showHandler, post},
 		"/api/app/copies":              {s.copiesHandler, []string{http.MethodGet, http.MethodPost}},
 		"/api/app/task":                {s.taskHandler, []string{http.MethodDelete}},
 		"/api/app/branch":              {s.branchHandler, post},

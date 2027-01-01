@@ -153,7 +153,7 @@ func (g *stackGPU) forget(ctx context.Context, r stackRef, names []string) error
 		}
 	}
 	dir := filepath.Dir(g.log)
-	gone := []string{r.path, g.stackPath(), filepath.Join(dir, "app-scores.json"), filepath.Join(dir, "usage.db"), filepath.Join(dir, "usage.db-wal"), filepath.Join(dir, "usage.db-shm"), tf.BinDir(r.home)}
+	gone := []string{r.path, g.stackPath(), filepath.Join(dir, "app-scores.json"), filepath.Join(dir, "usage.db"), filepath.Join(dir, "usage.db-wal"), filepath.Join(dir, "usage.db-shm"), filepath.Join(dir, "shown"), tf.BinDir(r.home)}
 	for _, name := range names {
 		gone = append(gone, tf.StackDir(r.home, name))
 	}

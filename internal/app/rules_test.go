@@ -99,7 +99,7 @@ func TestRulesHandler(t *testing.T) {
 		Names []string
 		Text  string
 	}
-	if w := ask(project, "&all=1"); json.Unmarshal(w.Body.Bytes(), &v) != nil || len(v.Names) != 1 || !strings.HasSuffix(v.Text, "Instructions from: CLAUDE.md\nUse tabs.") {
+	if w := ask(project, "&all=1"); json.Unmarshal(w.Body.Bytes(), &v) != nil || len(v.Names) != 1 || !strings.Contains(v.Text, "Instructions from: CLAUDE.md\nUse tabs.\n\n# Showing files") {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	if w := ask(project, ""); json.Unmarshal(w.Body.Bytes(), &v) != nil || len(v.Names) != 0 || v.Text != "" {

@@ -67,6 +67,15 @@ An agent follows the `AGENTS.md` in the top folder of your project. Without one 
 
 Subagents get the files that are committed, without what they import.
 
+## Pictures, videos and pages in an answer
+
+Ask an agent to show you something: a chart of your numbers, a diagram of the code, a screenshot, a page to try. The answer shows it. Click a picture to enlarge it, and press the folder to find the file.
+
+- The agent makes these with code or with programs you have. Vramless has no model that makes photos or videos from a description.
+- A page works in the answer, but it has no internet and can't reach the app.
+- What isn't part of your project is kept in `~/.vramless/shown`. You can delete what is in there; the answers then say that the file isn't there.
+- Only files in your project, in that folder and in the temporary folder are shown.
+
 ## Your plans
 
 With a Claude plan, the card at the bottom left shows how much of the session and of the week is used, and the **Usage** page shows each window and when it resets. ChatGPT and GitHub Copilot don't tell Vramless, so the page links to their own.
