@@ -74,7 +74,14 @@ func (f *fakeGH) run(ctx context.Context, dir, name string, args ...string) (str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
-	if out, ok := f.answers[args[0]+" "+args[1]]; ok {
+	what := args[0] + " " + args[1]
+	if path, _, since := strings.Cut(what, "&since="); since { // the time differs
+		what = "api lines"
+		if strings.Contains(path, "/issues/") {
+			what = "api comments"
+		}
+	}
+	if out, ok := f.answers[what]; ok {
 		return out, nil
 	}
 	return "", errors.New("gh: no answer for " + strings.Join(args, " "))

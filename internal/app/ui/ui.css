@@ -211,6 +211,11 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .said .icon { width: 24px; height: 24px; color: var(--faint); } .said .icon:hover { color: var(--ink); } .said .icon svg { width: 14px; height: 14px; }
 .said .icon, .said .copy { opacity: 0; } .said:hover .icon, .said:hover .copy, .said :focus-visible { opacity: 1; } .said .you { margin-left: 6px; min-width: 0; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .pics img { max-width: 220px; max-height: 150px; border-radius: 8px; cursor: zoom-in; } .pics img.big { max-width: 100%; max-height: none; cursor: zoom-out; }
+/* the switches on a pull request */
+.watch { display: flex; flex-direction: column; gap: 12px; padding: 13px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); } .watch .row { align-items: flex-start; } .watch p { margin: 0; }
+.watch .sub { font-size: var(--sm); color: var(--muted); margin-top: 2px; } .watch .switch { margin-top: 1px; } .watch .at { align-items: center; font-size: var(--sm); color: var(--muted); } .watch .at.stuck, .watch .at.asks { color: var(--ink); }
+.of-pr .num span { display: inline-flex; }
+
 /* what the agent shows: a picture, a video or a page */
 .show { display: block; max-width: 100%; margin: 4px 0; } .show img, .show video { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-lg); }
 .show img { cursor: zoom-in; } .show img.big { max-height: none; cursor: zoom-out; } .show video { aspect-ratio: auto 16 / 9; background: #000; }

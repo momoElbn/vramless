@@ -744,6 +744,28 @@
     VR.set({ busy: null, confirm: null });
   };
 
+  // The app's server looks after it, every minute; the page only asks how it stands.
+  let watchTimer = 0;
+  const loadWatches = VR.loadWatches = async () => {
+    clearTimeout(watchTimer);
+    try { takeWatches(await api.watches()); } catch (e) { if (e.status === 404) S.watches = null; }
+    watchTimer = setTimeout(loadWatches, (S.watches || []).some(w => w.note === "Looking at it") ? 2000 : (S.watches || []).length ? (document.hidden ? 30000 : 10000) : 120000);
+  };
+  const takeWatches = now => {
+    const { calls, over } = VR.watchNews(S.watches || [], now), moved = JSON.stringify(now) !== JSON.stringify(S.watches);
+    for (const w of calls) VR.tell(`Pull request #${w.n}`, w.note);
+    if (moved) VR.set({ watches: now });
+    if (moved && (over.length || now.length)) loadGitHub(true).then(() => {
+      for (const w of over) { const t = S.tasks[w.task], p = t && VR.branchPull(S, t); if (p && p.state === "merged") VR.tell(`Pull request #${w.n}`, "It is merged"); }
+    });
+  };
+  VR.watchPull = async (t, p, on, merge) => {
+    VR.set({ busy: "watch" });
+    try { S.watches = await api.watch({ task: t.id, n: p.n, on, merge: !!merge }); } catch (e) { VR.toast(e.message); }
+    VR.set({ busy: null });
+    loadWatches();
+  };
+
   VR.markReady = async p => {
     VR.set({ busy: "ready" });
     try { await api.readyPull(p.folder, p.n); VR.toast(`Pull request #${p.n} is ready for review`); await loadGitHub(true); } catch (e) { VR.toast(e.message); }
@@ -915,6 +937,7 @@
     VR.localAgain();
     lookForUpdate();
     loadGitHub();
+    loadWatches();
     // What changes outside the app: read again when the person comes back to it, and now and then.
     const again = () => { if (!document.hidden) { if (!(S.update || {}).state) lookForUpdate(); loadGitHub(); loadGits(); VR.localAgain(); if (VR.hasClaudePlan(S)) VR.loadPlans(); if (S.view === "task") loadChanges(here()); if (S.view === "new" && S.project) freshen(S.project); } };
     addEventListener("focus", again);

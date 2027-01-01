@@ -102,7 +102,11 @@ type ghPullJSON struct {
 
 // ghRollup is a check run (name, status, conclusion) or a commit status
 // (context, state).
-type ghRollup struct{ Name, Context, Status, Conclusion, State string }
+type ghRollup struct {
+	Name, Context, Status, Conclusion, State string
+	WorkflowName, DetailsURL, TargetURL      string
+	StartedAt                                time.Time
+}
 
 func (c ghRollup) check() ghCheck {
 	out := ghCheck{Name: c.Name, State: "pending"}
@@ -404,12 +408,14 @@ func (s *server) pullHandler(w http.ResponseWriter, r *http.Request) {
 
 // mergeHandler merges a pull request the way the repository does by default.
 func (s *server) mergeHandler(w http.ResponseWriter, r *http.Request) {
-	s.onPull(w, r, func(repo ghRepo) []string {
-		if repo.merge == "squash" || repo.merge == "rebase" {
-			return []string{"merge", "--" + repo.merge}
-		}
-		return []string{"merge", "--merge"}
-	})
+	s.onPull(w, r, func(repo ghRepo) []string { return []string{"merge", mergeFlag(repo)} })
+}
+
+func mergeFlag(repo ghRepo) string {
+	if repo.merge == "squash" || repo.merge == "rebase" {
+		return "--" + repo.merge
+	}
+	return "--merge"
 }
 
 // readyHandler says that a draft is ready for review.

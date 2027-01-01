@@ -2,25 +2,43 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/momoElbn/vramless/internal/remote"
 )
 
 // ---- the icon in the tray, or in the menu bar of a Mac (D74): while this
-// computer lets others in, it says so on the screen, with or without a window.
+// computer lets others in, or watches a pull request, it says so on the screen,
+// with or without a window.
 
 // TrayMenu is what the icon shows and does.
 type TrayMenu struct {
-	Text <-chan string // who is connected: once at the start, then at each change
+	Text <-chan string // what the app runs for: once at the start, then at each change
 	Open func()        // the window
-	Off  func()        // lets no others in any more
+	Off  func()        // lets no others in and watches nothing any more
 }
 
-// trayText says who is connected.
-func trayText(paired []remote.GuestState) string {
+// trayText says what the app runs for.
+func trayText(letting bool, paired []remote.GuestState, pulls []watched) string {
+	var out []string
+	if letting {
+		out = append(out, connectedText(paired))
+	}
+	switch len(pulls) {
+	case 0:
+	case 1:
+		out = append(out, fmt.Sprintf("Watching pull request #%d", pulls[0].N))
+	default:
+		out = append(out, fmt.Sprintf("Watching %d pull requests", len(pulls)))
+	}
+	return strings.Join(out, ". ")
+}
+
+func connectedText(paired []remote.GuestState) string {
 	var here []string
 	for _, p := range paired {
 		if p.Here {
@@ -29,7 +47,7 @@ func trayText(paired []remote.GuestState) string {
 	}
 	switch len(here) {
 	case 0:
-		return "No computer is connected"
+		return "Your other computers can use this one"
 	case 1:
 		return here[0] + " is connected"
 	case 2:
@@ -38,14 +56,17 @@ func trayText(paired []remote.GuestState) string {
 	return strconv.Itoa(len(here)) + " computers are connected"
 }
 
-// keepTray shows the icon while this computer lets others in. show returns when
+// stayed reports whether the app goes on without a window.
+func (s *server) stayed() bool { return s.host != nil && s.host.Letting() || s.watching() }
+
+// keepTray shows the icon while this computer lets others in or watches. show returns when
 // its context is done, or with an error: right after the sign-in there may be no
 // tray yet, and some Linux desktops have none.
 func (s *server) keepTray(ctx context.Context, show func(context.Context, TrayMenu) error, pause time.Duration) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for tries := 0; tries < 10; {
-		for !s.host.Letting() {
+		for !s.stayed() {
 			select {
 			case <-ctx.Done():
 				return
@@ -76,13 +97,13 @@ func (s *server) oneTray(ctx context.Context, show func(context.Context, TrayMen
 	text, ended, last := make(chan string, 1), make(chan error, 1), ""
 	go func() { ended <- show(ctx, TrayMenu{Text: text, Open: s.openWindow, Off: s.turnOff}) }()
 	for {
-		if !s.host.Letting() {
+		if !s.stayed() {
 			cancel()
 			<-ended //nolint:errcheck // it was asked to end
 			return nil
 		}
 		if v, err := s.host.State(); err == nil {
-			if now := trayText(v.Paired); now != last {
+			if now := trayText(s.host.Letting(), v.Paired, s.watches.all()); now != last && now != "" {
 				select {
 				case <-text: // one that wasn't shown yet
 				default:
@@ -125,13 +146,17 @@ func (s *server) openWindow() {
 	}
 }
 
-// turnOff is the settings' switch. Without a window the server then ends, and
+// turnOff is the settings' switch, and ends the watching. Without a window the server then ends, and
 // would cut off a task that works: the window opens first, and keeps it.
 func (s *server) turnOff() {
 	if s.windowless.Load() && s.windows.count() == 0 && s.opencode != nil && !s.opencode.Idle(s.life) {
 		if s.openWindow(); s.windows.count() == 0 {
 			return
 		}
+	}
+	s.stopWatching()
+	if !s.host.Letting() {
+		return
 	}
 	if _, err := s.letIn(s.life, false); err != nil {
 		s.log.Warn("other computers can still use this one", slog.String("error", err.Error()))

@@ -57,8 +57,10 @@ type ocTask struct {
 		Directory string `json:"directory"`
 	} `json:"location"`
 	Time struct {
-		Updated int64 `json:"updated"`
+		Updated  int64 `json:"updated"`
+		Archived int64 `json:"archived"`
 	} `json:"time"`
+	Agent    string `json:"agent"`
 	Metadata struct {
 		Vramless struct {
 			PR     int    `json:"pr"`
@@ -67,6 +69,8 @@ type ocTask struct {
 		} `json:"vramless"`
 	} `json:"metadata"`
 }
+
+var errNotThere = errors.New("opencode doesn't have it")
 
 // askOpencode reads one of opencode's lists.
 func (s *server) askOpencode(ctx context.Context, path string, query url.Values, out any) error {
@@ -82,6 +86,9 @@ func (s *server) askOpencode(ctx context.Context, path string, query url.Values,
 		return fmt.Errorf("ask opencode: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("ask opencode for its %s: %s: %w", path, resp.Status, errNotThere)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("ask opencode for its %s: %s", path, resp.Status)
 	}

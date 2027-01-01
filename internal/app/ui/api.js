@@ -52,6 +52,8 @@ VR.api = (() => {
     branch: (folder, name) => send("/api/app/branch", "POST", { folder, name }),
     mayBranch: (folder, command) => send("/api/app/branch", "POST", { folder, command }),
     rules: (folder, dir, all) => send(`/api/app/rules?folder=${encodeURIComponent(folder)}&dir=${encodeURIComponent(dir)}` + (all ? "&all=1" : "")),
+    watches: () => send("/api/app/watch"),
+    watch: change => send("/api/app/watch", "PUT", change),
     show: (dir, path) => send("/api/app/show", "POST", { dir, path }),
     reveal: (dir, path) => send("/api/app/show", "POST", { dir, path, reveal: true }),
     copy: (folder, name) => send("/api/app/copy", "POST", { folder, name }),

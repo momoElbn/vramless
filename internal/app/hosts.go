@@ -292,9 +292,7 @@ func (s *server) letIn(ctx context.Context, on bool) (warning string, err error)
 	if err := s.host.Turn(on); err != nil {
 		return "", err
 	}
-	if s.hosting != nil {
-		s.hosting(on)
-	}
+	s.stays()
 	if s.atLogin != nil && on != was {
 		if err := s.atLogin(ctx, on); err != nil {
 			s.log.Warn("the login service", slog.String("error", err.Error()))

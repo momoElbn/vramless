@@ -600,6 +600,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `POST /api/app/branch {"folder","command"}` → `{"ok"}`: whether the agent may run a command that only makes the first branch of an untouched copy. With `{"folder","name"}` → `{"branch"}`: a copy with changes and no branch gets `task/<name>`. `GET /api/app/changes?dir=…` → `[{"file","patch","additions","deletions"}]`; a patch over 256 KB is empty. Both count a copy from the commit where its task started, and a project's folder from where its branch left the default one, or from its last commit on the default branch.
 - A call under `/api/app/` or `/api/oc/` that takes a second or more is a line in the log, with its path and its time only.
 - `GET /api/app/github[?fresh]` → `{"repos","prs","issues","problem"}`, read with the person's own `gh`; `POST /api/app/github/pr {"folder","title","body"}` → `{"n","url"}` commits the folder's changes, pushes its branch (a new one when it is on the default branch) and opens the pull request, and refuses when a new file looks like a secret; `POST /api/app/github/merge {"folder","n"}`; `POST /api/app/github/ready {"folder","n"}` marks a draft as ready for review.
+- `GET /api/app/watch` → `[{"task","n","url","merge","state","note"}]`: the pull requests that the app looks after (D95); `state` is `watching`, `working`, `asks` or `stuck`. `PUT /api/app/watch` `{"task","n","on","merge"}` turns the switches, and answers the same. The same again for one that is `stuck` tries once more. They are kept in `~/.vramless/watch.json`.
 - `GET /api/app/github/pulls?dir=<project>` → `[{"n","title","url","state","draft","branch","into"}]`, the project's latest 500 pull requests, open or not, for `#` in a message (D63).
 - `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
 - `GET /api/app/rules?folder=<project>&dir=<the task's folder>[&all=1]` → `{"names","text"}`: the project's instructions that the agent won't read by itself (D93), empty without any. `all=1` is for an agent that doesn't know `CLAUDE.md`. The window sends the text to a new task as a note.
@@ -632,7 +633,7 @@ The window always talks to the server of its own computer. When it shows another
 - A call that can't reach the host answers 502 `{"error","away": true}`, and the window waits for the line.
 - **A page to open**, such as a sign-in's, reaches the window's computer through `/hello`. It opens only an `https` page, and only one for each sign-in that the person started there, within 20 minutes. Signing in to AWS or OpenRouter, and an account whose sign-in comes back to a port of the host, answer 409: they are done at the host.
 - **`~/.vramless/running.json`** (owner only) is `{"pid","url","key","version"}` while this computer lets others in. An app opened then shows that server, once `GET /running?ask=<random>` has proved with an HMAC that it knows the key: `GET /api/app/window` stays open as long as its window does. `POST /api/app/end` → 204 has an older server make room for a newer one, or 409 while a task works or a window shows it.
-- **The tray icon** (D74) is there while this computer lets others in, on Windows next to the clock, on macOS in the menu bar, and on Linux in the desktop's tray. Its menu says who is connected, and has "Open Vramless" and "Turn off". Open brings the app's window to the front, or starts one: `/api/app/window` sends the line `front` to a window of another process. Turn off is the settings' switch; when a task works and there is no window, one opens first and keeps the server.
+- **The tray icon** (D74) is there while this computer lets others in or watches a pull request (D95), on Windows next to the clock, on macOS in the menu bar, and on Linux in the desktop's tray. Its menu says who is connected, and has "Open Vramless" and "Turn off". Open brings the app's window to the front, or starts one: `/api/app/window` sends the line `front` to a window of another process. Turn off is the settings' switch; when a task works and there is no window, one opens first and keeps the server.
 - **`vramless host`** is the server without a window. `--install` runs it from sign-in to sign-out: `com.vramless.host` in launchd, `vramless-host.service` in systemd, `Vramless\host` in Task Scheduler, with the log in `~/.vramless/host.log`.
 
 ### opencode provider block
@@ -1728,16 +1729,19 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **Questions with buttons** (D92). The agent's question stands above the message box, with a button for each answer.
 - **The project's instructions** (D93): a `CLAUDE.md` that isn't committed, what it imports, and `CLAUDE.md` for a Google account's tasks.
 - **Pictures, videos and pages in an answer** (D94). The agent writes `![what it is](path)`, and the answer shows the file.
+- **Watch this pull request** (D95). A switch on the pull request: the agent gets failed checks, conflicts and what reviewers write, and fixes them, also while the window is closed. Merging is a switch of its own, off by default.
 
 **Done when**
 - [x] Tests: a question of a task and of a subagent, several questions, one that depends on another, more than one answer, an answer in the person's words, and a task from before.
 - [x] Tests: each place the instructions can be, imports of imports, in a circle and out of the project, secrets, and a file that is too large.
 - [x] Tests: what may be shown and what may not, a link out of the project, a part of a video, an address that was changed, what another computer's agent shows, and the agent's settings next to the person's own.
+- [x] Tests: a failed check with its log, a fix that wasn't pushed, three tries, whose comments count, bots, conflicts, what may be merged, Plan mode, the daily limit, and each way the watching ends. The app goes on without its window while it watches.
 - [x] `make lint test` passes.
 
 **🟠 Live checks**
 - [ ] A question from Claude and one from a model on the person's own hardware, answered with a button and in words.
 - [ ] "Show me a chart of …" in the Mac's window: a picture, and a page that can be clicked.
+- [ ] A real pull request with a check that fails: the switch is on, the window is closed, and the agent fixes it. The menu bar names the pull request.
 
 **Cost cap:** $0 on AWS.
 

@@ -130,7 +130,7 @@
       p && h("div", { class: "of-pr" },
         h("button", { class: "line", title: `${p.title}: ${p.draft && p.state === "open" ? "draft" : p.state}` + (failed ? `, ${failed} failed` : checks.length && !wait ? ", all checks passed" : checks.length ? ", checks running" : ""), onclick: () => VR.set({ panel: "pr", confirm: null }) },
           h("span", { class: "pr " + VR.prKind(p) }, I(VR.prIcon(p), 14)), h("span", { class: "grow" }, h("span", { class: "title" }, p.title),
-            h("span", { class: "faint num" }, "#" + p.n, checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))))),
+            h("span", { class: "faint num" }, "#" + p.n, VR.watchOf(S, t) && h("span", { class: VR.watchOf(S, t).state === "stuck" ? "bad" : "", title: "Watched: " + VR.watchOf(S, t).note }, I("eye", 13)), checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))))),
         ready(p)),
       issue && h("button", { class: "line", title: `Issue #${issue.n}${issue.title && ": " + issue.title}\nOpen on GitHub`, onclick: () => VR.openPage(issue.url) }, I("issue", 14), h("span", { class: "grow cut" }, issue.title || "Issue"), h("span", { class: "faint num" }, "#" + issue.n)),
       n > 0 && h("button", { class: "line", title: n === 1 ? "1 file changed. Show it" : n + " files changed. Show them", onclick: () => VR.set({ panel: "changes" }) }, I("file-diff", 14), h("span", {}, "Changes"), h("span", { class: "grow cut faint" }, VR.against(S, t)), VR.delta(...total(S.changes))),
@@ -334,9 +334,22 @@
     });
   }
   const note = text => h("p", { class: "note", style: "padding:10px 18px" }, text);
+  // The switches that have the app look after a pull request, and how it stands.
+  function watching(t, p) {
+    if (!S.watches) return null;
+    const w = VR.watchOf(S, t), mine = w && w.n === p.n, busy = S.busy === "watch";
+    const row = (name, sub, on, fn) => h("div", { class: "row" }, h("div", { class: "grow" }, name, h("div", { class: "sub" }, sub)), VR.switch(name, on, busy ? null : fn));
+    const asks = VR.accessOf(t.permissions) !== "full";
+    return h("div", { class: "watch" },
+      row("Watch this pull request", "The agent fixes failed checks and conflicts, and works on what reviewers write", mine, () => VR.watchPull(t, p, !mine, false)),
+      mine && row("Merge when it's ready", "Once every check passed and no review is missing", w.merge, () => VR.watchPull(t, p, true, !w.merge)),
+      mine && h("div", { class: "row at " + w.state, role: "status" }, I(w.state === "stuck" || w.state === "asks" ? "alert" : "eye", 14), h("span", { class: "grow" }, w.note),
+        w.state === "stuck" && h("button", { class: "btn small", disabled: busy, onclick: () => VR.watchPull(t, p, true, w.merge) }, "Try again")),
+      mine && h("p", { class: "sub" }, "It goes on when you close the window, as long as this computer is on." + (asks ? " The agent asks before it runs commands; with Full access it works by itself." : "")));
+  }
   function pull(t) {
     const p = VR.branchPull(S, t), gh = S.github, project = VR.projectOf(S, t);
-    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, VR.renderText(p.body)), h("div", {}, p.checks.map(VR.check)),
+    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, VR.renderText(p.body)), h("div", {}, p.checks.map(VR.check)), p.state === "open" && watching(t, p),
       p.state === "open" && h("div", { class: "row" }, ready(p) || VR.mergeButton(p), h("span", { class: "faint" }, p.review)));
     if (!gh) return note("Asking GitHub…");
     if (gh.problem) return [note(gh.problem), h("div", { style: "padding:0 8px" }, VR.githubFix(gh))];

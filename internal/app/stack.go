@@ -350,6 +350,7 @@ func (s *server) eraseHandler(w http.ResponseWriter, r *http.Request) {
 	err := s.stack.Erase(ctx)
 	s.gpus.invalidate()
 	if err == nil {
+		s.stopWatching()
 		err = s.unpairAll(ctx)
 	}
 	if err == nil {
