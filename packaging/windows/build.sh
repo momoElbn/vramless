@@ -18,7 +18,7 @@ number=$(sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/' <<<"$version")
 # native is a path as makensis wants it, when this is Git Bash on Windows.
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 slash=/
-if command -v cygpath >/dev/null; then slash='\'; fi
+if command -v cygpath >/dev/null; then slash="\\"; fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
