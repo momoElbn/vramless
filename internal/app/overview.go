@@ -164,8 +164,11 @@ func (s *server) overview(ctx context.Context) (overview, error) {
 	var asks []ask
 	for dir := range folders {
 		var here []ask
-		if s.askOpencode(ctx, "permission/request", url.Values{"location[directory]": {dir}}, &here) == nil {
-			asks = append(asks, here...)
+		for _, list := range []string{"permission/request", "form"} {
+			here = nil
+			if s.askOpencode(ctx, list, url.Values{"location[directory]": {dir}}, &here) == nil {
+				asks = append(asks, here...)
+			}
 		}
 	}
 	for _, a := range s.agy.Asks() {

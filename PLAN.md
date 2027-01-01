@@ -601,6 +601,7 @@ type Upgrade interface {                   // internal/upgrade; nil when this co
 - `GET /api/app/github/pulls?dir=<project>` → `[{"n","title","url","state","draft","branch","into"}]`, the project's latest 500 pull requests, open or not, for `#` in a message (D63).
 - `POST /api/app/folder` → `{"folder"}`, the system's folder dialog (501 where there is none); `POST /api/app/open {"url"}` opens a web page (`http` or `https`, without a user name in it) in the browser, and nothing else.
 - `POST /api/app/skills` → `{"names"}`: `{"name","description","text"}` writes a new skill in `~/.agents/skills`, `{"folder"}` copies the skill of a folder there, or those under it or under its `skills`; a name that is taken is a 409. `{"show": "<path of a SKILL.md>"}` → 204 opens the file manager at it. The list itself is opencode's (`GET /api/oc/skill`) (D64).
+- **Questions** (D92) are opencode's forms: `GET /api/oc/form` lists those that wait, `POST /api/oc/session/{id}/form/{id}/reply` `{"answer": {"<field>": value}}` answers one, and `DELETE /api/oc/session/{id}/form/{id}?message=` skips it. The overview counts them as `needs-you`. Antigravity's tasks have none.
 - **The app's own skills** (D87) are written to `~/.vramless/skills` at each start. opencode gets the folder as `skills.paths` in `OPENCODE_CONFIG_CONTENT`, unless the person has a skill named `delegate` in their home or in a project of the list. `GET /api/oc/agent` says whether the helper is there, and with which model, before a message with `/delegate` goes out.
 - `git` and `gh` run only in the person's projects and in the copies the app made, without a shell.
 - `/api/oc/<path>` → opencode's `/api/<path>`, with opencode's password added and the cookie removed. Only what the interface uses is let through (a list of methods and paths in the package); anything else gets 404. `GET /api/oc/event` is a stream (SSE) and isn't buffered.
@@ -1481,7 +1482,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 - **It looks like `mockup/`**, with real data behind every part. `tokens.css`, `app.css`, `views.css`, the icons and logos are the mockup's own files, with the computer's fonts instead of the mockup's (D58); `ui.css` holds what only the real app has: among others the faint light behind a conversation and the main buttons outlined in white (D82).
 - **Projects and tasks.** A project is a folder the person added; a task is an opencode session in it. By default a task works in its own copy of the repository (a git worktree) at the latest default branch of `origin`, so that two tasks don't meet and the project's folder stays as it was. The agent makes and names the branch, and the task shows it (D52). A task is settled with its check button or by the merge of its pull request, and waits under "Settled" to be taken up again (D53) or deleted (D86). Without a commit, or when the person turns it off, it works in the folder.
 - **A task.** The conversation as it is written, the person's messages on the right and the agent's on the left, each tool call as one line that opens, the approval of a command, Build or Plan, each with its own model (with hybrid on, the frontier model plans unless another is chosen, D57), who answers while the GPU isn't ready, a menu with Vramless's models and opencode's apart and only the catalog's from Bedrock (D48), the efforts that model takes (D56), the permissions, the branch, the cost, Stop, the changes, and the pull request. A new task is written at the bottom of the window, where a task has its text box (D78), and is on the screen as soon as it is sent, with the step it is on, and it never starts by itself on a model that opencode hosts (D51). While the agent works, one sentence of what it thinks; at the top right, a box with the branch, the changes, the pull request and the subagents (D47).
-- **Permissions** are opencode's rules, set on the session: ask for everything, ask before commands (the default), full access. "Always allow" says the pattern opencode saves. opencode's question form is off: the agent asks in its answer. A task started from an issue asks before commands even where new tasks have full access, since the issue is someone else's text.
+- **Permissions** are opencode's rules, set on the session: ask for everything, ask before commands (the default), full access. "Always allow" says the pattern opencode saves. The agent asks its questions with opencode's question tool, and the window shows them with a button for each answer (D92). A task started from an issue asks before commands even where new tasks have full access, since the issue is someone else's text.
 - **Setup.** One screen: a GPU and a region by AWS's score and price, Canada only, the model, and the frontier model. It opens the first time and from the settings, on a GPU and a context that the account's Spot quota allows; what needs more is grey, and a line says the quota, the one recommended (what every GPU here fits in) and links to AWS's page. Save keeps the choice without starting it, and the GPU card then starts it in one click. Start, here or on that card, is the only thing in the app that creates resources in AWS, and the screen says so. "Delete from AWS" asks once more, and keeps the model's files unless the person says otherwise.
 - **GPU card.** The state, Start, Stop, the idle time and what today cost. Start and Stop are for the GPU alone: the gateway starts with the app and stops when its window closes, so the frontier models always answer (D54). The app runs `up` and `down` with the hidden `--keep-gateway`, and the stack's directory holds `gpu-off` (the gateway may not wake the GPU) and `gateway-app` (`open` or `closed`: the gateway is the app's; missing: a terminal's). A start is a bar that fills, with the step it is on and the bytes copied, from what AWS and the agent report (D50). A message for the GPU's model starts a GPU that is off.
 - **GitHub, usage, settings and the terminal** as in the mockup. The terminal is a shell of opencode in the project's folder, also for a task that works in a copy, drawn by xterm.js 6.0.0 and its fit add-on 0.11.0 (MIT), whose files and licence are in `internal/app/ui/vendor/xterm`.
@@ -1706,6 +1707,28 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks**
 - [ ] A real OpenRouter key in the first run: a task with an edit, and OpenRouter's activity shows the request.
 - [ ] A real plan limit: the card, its reset time, and the task going on with an OpenRouter model.
+
+**Cost cap:** $0 on AWS.
+
+---
+
+### Phase 11L — For everyday work
+
+**Status:** in progress, for v0.10.0. One PR for each part.
+
+**Goal:** a person can use the app as their main coding tool: an agent asks, shows what it made, follows the project's rules, and looks after a pull request by itself.
+
+**Needs:** Phase 11G.
+
+**Changes**
+- **Questions with buttons** (D92). The agent's question stands above the message box, with a button for each answer.
+
+**Done when**
+- [x] Tests: a question of a task and of a subagent, several questions, one that depends on another, more than one answer, an answer in the person's words, and a task from before.
+- [x] `make lint test` passes.
+
+**🟠 Live checks**
+- [ ] A question from Claude and one from a model on the person's own hardware, answered with a button and in words.
 
 **Cost cap:** $0 on AWS.
 

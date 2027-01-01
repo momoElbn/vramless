@@ -118,7 +118,8 @@
   };
   const loadAsks = async folder => {
     try {
-      const list = (await api.oc("/permission/request", q(folder))).data || [];
+      const [approvals, forms] = await Promise.all([api.oc("/permission/request", q(folder)), api.oc("/form", q(folder)).catch(() => ({}))]);
+      const list = [...(approvals.data || []), ...(forms.data || []).map(VR.askOfForm)];
       const owners = await Promise.all(list.map(async r => { const t = await taskOf(r.sessionID).catch(() => null); return t && await branches(t, r) ? null : t; }));
       for (const t of Object.values(S.tasks)) if (VR.sameFolder(dirOf(t), folder)) t.asks = list.filter((r, i) => owners[i] === t && !answered.has(r.id));
     } catch { /* leave what the events said */ }
@@ -218,7 +219,7 @@
     const d = VR.deltaOf(S, t), where = VR.projectOf(S, t);
     VR.tell(VR.titleOf(t), e.type === "session.execution.failed" ? "It stopped with an error" : VR.planned(t) ? "The plan is ready" : `Finished${where ? " in " + VR.base(where) : ""}` + (d.a + d.d > 0 ? `, +${d.a} −${d.d} lines` : ""));
   };
-  const wants = (t, req) => VR.tell(VR.titleOf(t), "Needs your approval" + ((req.resources || []).length ? ": " + req.resources[0] : ""));
+  const wants = (t, req) => VR.tell(VR.titleOf(t), req.action === "form" ? "Asks: " + req.resources[0] : "Needs your approval" + ((req.resources || []).length ? ": " + req.resources[0] : ""));
   let warned = null; // the day the limit was said
   VR.watchLimit = () => {
     const l = VR.limitOf(S), day = VR.today();
@@ -408,6 +409,8 @@
     try {
       await comeBack(t);
       await replan(t);
+      const may = !VR.byAgy(t) && VR.mayAsk(t.permissions);
+      if (may) { await api.ocPatch("/session/" + t.id, { permissions: may }); t.permissions = may; }
       const m = t.model;
       if (m && m.variant && knownModel(m) && !withEffort(m, m.variant).variant) await useModel(t, withEffort(m)); // chosen when the model had it
       await prompt(t.id, dirOf(t), text, more);
@@ -684,6 +687,42 @@
     VR.set({});
   };
 
+  // ---- a question of the agent's. Its answers so far are in S.answers: {at, values, picks}
+  VR.answering = req => S.answers[req.id] = S.answers[req.id] || { at: 0, values: {}, picks: null, sending: false };
+  const over = (t, req) => { answered.add(req.id); delete S.answers[req.id]; t.asks = t.asks.filter(r => r.id !== req.id); };
+  // Takes the answer to the question on screen, and goes to the next one. After the last they go to the agent.
+  VR.answer = async (t, req, value) => {
+    const a = VR.answering(req), f = VR.fieldsOf(req, a.values)[a.at];
+    if (a.sending || !f) return;
+    a.values = { ...a.values };
+    if (value === undefined) delete a.values[f.key]; else a.values[f.key] = value;
+    a.picks = null; a.at++;
+    const left = VR.fieldsOf(req, a.values);
+    if (a.at < left.length) return VR.set({});
+    const answer = Object.fromEntries(left.filter(x => a.values[x.key] !== undefined).map(x => [x.key, a.values[x.key]]));
+    a.sending = true;
+    VR.set({});
+    try { await api.ocPost(`/session/${req.sessionID}/form/${req.id}/reply`, { answer }); over(t, req); }
+    catch (e) { a.sending = false; a.at = Math.max(0, left.length - 1); if (e.status !== 400) await loadAsks(dirOf(t)); fail(e); throw e; }
+    VR.set({});
+  };
+  VR.answerBack = req => { const a = VR.answering(req); if (!a.at) return; a.at--; a.picks = null; VR.set({}); };
+  // The agent goes on without an answer. why is told to it.
+  VR.skipQuestion = async (t, req, why) => {
+    try { await api.ocDelete(`/session/${req.sessionID}/form/${req.id}` + (why ? "?message=" + encodeURIComponent(why) : "")); over(t, req); }
+    catch (e) { fail(e); await loadAsks(dirOf(t)); }
+    VR.set({});
+  };
+  // What is written in the message box while a question waits is the answer to it, if it can be one.
+  VR.writeAnswer = async (t, text, more = {}) => {
+    const req = t.asks[0], a = req && req.action === "form" && VR.answering(req), f = a && VR.fieldsOf(req, a.values)[a.at];
+    if (!f) return VR.sendPrompt(t, text, more);
+    if (!VR.canWrite(f) || (more.pics || []).length || (more.skills || []).length) { await VR.skipQuestion(t, req, "They answer in a message instead."); return VR.sendPrompt(t, text, more); }
+    const value = VR.written(f, text);
+    if (value === undefined) { VR.toast(f.type === "integer" ? "Write a whole number." : "Write a number."); throw new Error("not a number"); }
+    return VR.answer(t, req, f.type === "multiselect" ? [...(a.picks || []), ...value] : value);
+  };
+
   // ---- pull requests
   VR.createPull = async (t, title, body) => {
     VR.set({ busy: "pull" });
@@ -798,8 +837,10 @@
     es.onmessage = m => {
       let e;
       try { e = JSON.parse(m.data); } catch { return; }
-      const id = e.data && e.data.sessionID;
+      const id = e.data && (e.data.sessionID || (e.data.form || {}).sessionID);
+      const question = e.type === "form.created" && e.data.form && VR.askOfForm(e.data.form), asks = question || (e.type === "permission.asked" && e.data);
       if (e.type === "permission.replied") answered.add(e.data.requestID);
+      if (e.type === "form.replied" || e.type === "form.cancelled") { answered.add(e.data.id); delete S.answers[e.data.id]; }
       if (e.type === "permission.asked" && S.tasks[id] && VR.branchAsk(S.tasks[id], e.data)) {
         branches(S.tasks[id], e.data).then(done => { if (!done) { VR.applyEvent(S, e); wants(S.tasks[id], e.data); VR.set({}); } });
         return;
@@ -811,8 +852,8 @@
       if (ENDS.includes(e.type) && ((S.tasks[id] || {}).model || {}).providerID === "claude-agent") VR.loadPlans(e.type === "session.execution.failed");
       const t = S.tasks[id], shown = t && S.view === "task" && S.open === t.id, sub = S.sub && S.sub.id === id && S.panel === "agents" ? S.sub : null;
       if (sub && (ENDS.includes(e.type) || e.type === "session.step.ended")) loadSub(); // as for a task: whole again
-      if (e.type === "permission.asked" && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, e.data); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
-      else if (e.type === "permission.asked") wants(t || S.tasks[S.children[id]], e.data);
+      if (asks && !t && !S.children[id]) taskOf(id).then(o => { if (o) { wants(o, asks); return loadAsks(dirOf(o)).then(() => VR.set({})); } }).catch(() => {});
+      else if (asks) wants(t || S.tasks[S.children[id]], asks);
       if (ENDS.includes(e.type)) { if (t) (shown ? refreshTask(t) : loadGits([dirOf(t)])).then(() => { if (!summing) finished(t, e); if (VR.usedGitHub(t)) loadGitHub(true); return giveBranch(t); }); loadUsage(); } // the conversation and the changes come back whole
       else if (shown && e.type === "session.step.ended") loadMessages(t).then(() => VR.set({}), () => {}); // heals an event lost during a fetch
       if (t && /^session\.(compaction\.(ended|failed)|revert\.(committed|cleared))$/.test(e.type) && shown) loadMessages(t).then(() => VR.set({}), () => {});

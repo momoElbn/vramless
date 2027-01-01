@@ -131,6 +131,50 @@ test("a question of a subagent waits on the task on top, next to the task's own"
   assert.equal(task.asks.map(a => a.id).join(), "p1");
 });
 
+test("a question of the agent waits until it is answered or skipped", () => {
+  const { state, sid, task } = replay();
+  const send = (type, data) => VR.applyEvent(state, { type, data });
+  const form = { id: "frm_1", sessionID: sid, title: "Questions", metadata: { kind: "question", tool: { messageID: "m", id: "c1" } }, fields: [{ key: "q0", title: "Color", description: "Which color?", type: "string", options: [{ value: "Red", label: "Red" }], custom: true }] };
+  send("form.created", { form });
+  send("form.created", { form });
+  assert.equal(task.asks.length, 1);
+  assert.equal(VR.statusOf(task), "needs-you");
+  same([task.asks[0].resources[0], task.asks[0].source.id], ["Which color?", "c1"]);
+  send("form.replied", { id: "frm_1", sessionID: sid, answer: { q0: "Red" } });
+  assert.equal(task.asks.length, 0);
+  send("session.created", { sessionID: "child", parentID: sid });
+  send("form.created", { form: { ...form, id: "frm_2", sessionID: "child" } });
+  assert.equal(task.asks.length, 1, "a subagent's is its task's");
+  send("form.cancelled", { id: "frm_2", sessionID: "child" });
+  assert.equal(task.asks.length, 0);
+});
+
+test("the questions of a form, and what can answer them", () => {
+  const req = { fields: [{ key: "a", type: "boolean" }, { key: "b", type: "string", when: [{ key: "a", op: "eq", value: true }] }, { key: "c", type: "string", hidden: true }] };
+  same(VR.fieldsOf(req, {}).map(f => f.key), ["a"]);
+  same(VR.fieldsOf(req, { a: true }).map(f => f.key), ["a", "b"]);
+  same(VR.choicesOf({ type: "boolean" }).map(c => c.value), [true, false]);
+  const options = [{ value: "x", label: "x" }];
+  same([{ type: "string" }, { type: "string", options }, { type: "string", options, custom: true }, { type: "multiselect", options, custom: true }, { type: "boolean" }, { type: "external", url: "u" }].map(VR.canWrite), [true, false, true, true, false, false]);
+  same(["12", "1,5", "no", ""].map(t => VR.written({ type: "number" }, t) ?? null), [12, 1.5, null, null]);
+  same(["12", "1.5"].map(t => VR.written({ type: "integer" }, t) ?? null), [12, null]);
+  same([VR.written({ type: "string" }, "Green"), VR.written({ type: "multiselect" }, "Green")], ["Green", ["Green"]]);
+});
+
+test("a question that was answered says what was chosen", () => {
+  const tool = { name: "question", state: { status: "completed", input: { questions: [{ question: "Which color?" }, { question: "Which parts?" }] }, content: [], metadata: { answers: [["Red"], ["Top", "Base"]] } } };
+  same(VR.toolTitle("/p", tool), { verb: "Asked", what: "Which color? and 1 more" });
+  same(VR.toolResult("/p", tool).out, ["Which color?", "  Red", "", "Which parts?", "  Top, Base"]);
+  tool.state.metadata.answers = [["Red"]];
+  assert.equal(VR.toolResult("/p", tool).detail, "Red");
+});
+
+test("a task from before may ask once its old rule is gone", () => {
+  const rules = VR.rulesOf("commands");
+  assert.equal(VR.mayAsk(rules), null);
+  same(VR.mayAsk([...rules, { action: "question", resource: "*", effect: "deny" }]), rules);
+});
+
 test("a deleted line that looks like a header is still a line", () => {
   const lines = VR.parsePatch("--- a/x.sql\n+++ b/x.sql\n@@ -1,2 +1,2 @@\n--- old\n+++ new\n same\r\n");
   assert.equal(lines.map(l => l.k + l.text).join("|"), "--- old|+++ new| same");
@@ -418,10 +462,10 @@ test("a place is the best scored type, then the cheapest", () => {
   assert.equal(VR.placeName(setup), "Budget in Oregon");
 });
 
-test("the agent's question form is always off, and the access is still read back", () => {
+test("the agent may ask with any access, which is still read back", () => {
   for (const a of VR.ACCESS) {
     const rules = VR.rulesOf(a.id);
-    assert.ok(rules.some(r => r.action === "question" && r.effect === "deny"));
+    assert.ok(!rules.some(r => r.action === "question"), "the agent may ask");
     assert.equal(VR.accessOf(rules), a.id);
   }
 });
@@ -896,7 +940,7 @@ test("the sidebar has every computer, and says what happens on the others", () =
   const at = (...tasks) => ({ state: "connected", projects: ["/shop"], tasks: tasks.map(([id, state]) => ({ id, state })) });
   const news = (was, now) => VR.newsFrom(was, now).map(n => n.task.id + ": " + n.what).join("; ");
   assert.equal(news(undefined, at(["1", "needs-you"])), "", "the first look is no news");
-  assert.equal(news(at(["1", "running"], ["2", "running"], ["3", "idle"]), at(["1", "idle"], ["2", "needs-you"], ["3", "idle"])), "1: Finished; 2: Needs your approval");
+  assert.equal(news(at(["1", "running"], ["2", "running"], ["3", "idle"]), at(["1", "idle"], ["2", "needs-you"], ["3", "idle"])), "1: Finished; 2: Needs your answer");
   assert.equal(news(at(["1", "needs-you"]), at(["1", "needs-you"])), "", "said once");
   assert.equal(news(at(["1", "running"]), { state: "connecting", projects: [], tasks: [] }), "", "a computer that went off finished nothing");
 
