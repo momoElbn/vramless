@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"regexp"
+	"strings"
 )
 
 // Port is where a host listens. It is the same on every computer, so that a
@@ -35,13 +37,43 @@ func addrOf(a net.Addr) netip.Addr {
 }
 
 // ownAddresses are this computer's private addresses. One that is public is
-// left out, and there is no setting for that.
+// left out, and there is no setting for that. So is one of a network that is
+// only inside this computer: no other could call it.
 func ownAddresses() []netip.Addr {
-	nets, err := net.InterfaceAddrs()
+	cards, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	return privateOf(nets)
+	var out []netip.Addr
+	for _, c := range cards {
+		if c.Flags&net.FlagUp == 0 || inside(c.Name, c.HardwareAddr) {
+			continue
+		}
+		if nets, err := c.Addrs(); err == nil {
+			out = append(out, privateOf(nets)...)
+		}
+	}
+	return out
+}
+
+// insideNames are the networks that Docker, Podman, Kubernetes, libvirt, LXC,
+// VMware and macOS's virtual machines make for what runs on this computer. A
+// bridge that a person made, such as br0, may hold the home network's address.
+var insideNames = regexp.MustCompile(`^(docker\d+|docker_gwbridge|br-[0-9a-f]{12}|veth.*|podman\d+|cni\d+|cni-podman\d+|flannel.*|virbr\d+|lxcbr\d+|lxdbr\d+|incusbr\d+|vmnet\d+|bridge1\d\d)$`)
+
+// inside reports whether a network card is one that only this computer and its
+// own virtual machines and containers are on.
+func inside(name string, mac net.HardwareAddr) bool {
+	switch m := mac.String(); {
+	case strings.HasPrefix(m, "0a:00:27:"), // VirtualBox's host-only network
+		strings.HasPrefix(m, "00:50:56:c0:"): // VMware's own, VMnet1 and VMnet8
+		return true
+	case strings.HasPrefix(name, "vEthernet ("):
+		// Hyper-V's, such as WSL's. One that shares the real card has that card's
+		// hardware address and the home network's IP address: it stays.
+		return strings.HasPrefix(m, "00:15:5d:")
+	}
+	return insideNames.MatchString(name)
 }
 
 func privateOf(nets []net.Addr) []netip.Addr {

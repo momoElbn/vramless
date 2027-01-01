@@ -65,6 +65,7 @@
     if (S.term) requestAnimationFrame(() => requestAnimationFrame(() => { const s = shells.get(shown()); if (s) s.term.focus(); }));
     else document.querySelector(".box textarea")?.focus();
   };
+  VR.termPicked = () => { const s = shells.get(shown()); return s ? s.term.getSelection() : ""; };
   const shown = () => document.querySelector(".term .out")?.dataset.keep;
   VR.terminal = folder => h("div", { class: "term" },
     h("div", { class: "bar-top" }, I("terminal", 14), h("span", { class: "grow cut" }, VR.shortPath(folder, S.info && S.info.home)), VR.iconBtn("x", "Close the terminal", () => VR.set({ term: false }))),

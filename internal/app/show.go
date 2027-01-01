@@ -46,12 +46,18 @@ func showing(dir string) string {
 		"- A page is shown without network: its styles, scripts and data are in the one file, and its pictures are `data:` addresses. The app is dark.\n"
 }
 
+// asking tells them how the person runs a command that the agent can't (D98).
+// Antigravity's agents aren't told: in their tasks it isn't there.
+const asking = "\n# Commands that need the person\n\n" +
+	"When a command needs the person, such as signing in with `aws sso login`, ask them to send it to you as a message that begins with `! `, for example `! aws sso login`. " +
+	"It runs in this task's folder, on the computer you work on, and you see what it said with their next message. It can't ask them anything while it runs: one that does needs the app's terminal.\n"
+
 // writeShowing makes the folder and the text.
 func writeShowing(dir string) error {
 	if err := private.MkdirAll(shownDir(dir)); err != nil {
 		return err
 	}
-	return os.WriteFile(showingFile(dir), []byte(showing(dir)), 0o600)
+	return os.WriteFile(showingFile(dir), []byte(showing(dir)+asking), 0o600)
 }
 
 // withInstructions adds a file of instructions to the settings that opencode

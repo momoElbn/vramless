@@ -143,6 +143,7 @@
 
   const mapMsg = m => {
     if (m.type === "user") return VR.userMsg(m.id, m);
+    if (m.type === "shell") return VR.ranMsg(m.id, m);
     if (m.type === "compaction") return { kind: "compaction", id: m.id, status: m.status, summary: m.summary || "", error: m.error || null, content: [] };
     if (m.type !== "assistant") return null; // idle and anything unknown: ignored
     const count = { reasoning: 0, text: 0 };
@@ -158,7 +159,31 @@
     const list = (await api.oc(`/session/${t.id}/message`, "?limit=200&order=desc")).data; // newest first
     t.msgs = list.map(mapMsg).filter(Boolean).reverse();
     t.syncedAt = Date.now(); // events older than this are already in the fetch
+    hear();
     askModels(t);
+  };
+  // What the person's own commands say while they run, in the task on screen: a sign-in's code is no use at the end.
+  const hearOne = async (t, m) => {
+    const was = S.shellOut[m.shell] || { text: "", at: 0 };
+    try {
+      const o = (await api.oc(`/shell/${m.shell}/output`, q(dirOf(t)) + "&cursor=" + was.at)).data;
+      if (!o.output || (S.shellOut[m.shell] || was) !== was) return; // nothing new, or read already
+      S.shellOut[m.shell] = { text: (was.text + o.output).slice(-200000), at: o.cursor };
+      VR.set({});
+    } catch (e) { if (e.status === 404 && m.status === "running") { m.status = "killed"; VR.set({}); } } // opencode ended, and it too
+  };
+  let hearing = false;
+  const hear = async () => {
+    if (hearing) return;
+    hearing = true;
+    try {
+      for (;;) {
+        const t = S.view === "task" && S.tasks[S.open], all = t ? t.msgs.filter(m => m.shell && m.status === "running") : [];
+        if (!all.length) return;
+        for (const m of all) await hearOne(t, m);
+        await new Promise(r => setTimeout(r, 500));
+      }
+    } finally { hearing = false; }
   };
   // What its subagents run on, for those whose beginning this page didn't see.
   const askModels = async t => {
@@ -316,7 +341,8 @@
   const outFirst = send => async (...a) => { VR.starting++; try { return await send(...a); } finally { VR.starting--; } };
   // The task is on the screen at once, and says what it waits for.
   VR.sendNewTask = outFirst(async (text, folder, issue, more = {}) => {
-    const mine = { id: "sending", folder, step: "Working", msgs: [{ kind: "user", id: "sending", text, pics: more.pics }], asks: [], running: true, location: { directory: folder } };
+    const { command } = more; // "! " and a command, instead of a message
+    const mine = { id: "sending", folder, step: "Working", msgs: [command ? VR.ranMsg("sending", { command, status: "running" }) : { kind: "user", id: "sending", text, pics: more.pics }], asks: [], running: true, location: { directory: folder } };
     const say = step => { if (mine.step !== step) { mine.step = step; VR.set({}); } };
     VR.set({ sending: mine, newError: null });
     let copy = null;
@@ -337,7 +363,7 @@
       if (!S.prefs.inplace && isRepo) {
         say(`Getting the latest ${(S.gits[folder] || {}).default || "code"}`);
         try {
-          copy = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : text) };
+          copy = spare && spare.folder === folder ? spare : { folder, ...await api.copy(folder, issue ? `${issue.n} ${issue.title}` : command || text) };
           spare = null; directory = copy.directory;
           if (copy.stale) VR.toast(`Couldn't get the latest from GitHub. This task starts from the ${copy.from} of the last time.`);
         } catch (e) { VR.toast("Working in the project's folder: " + e.message); }
@@ -355,12 +381,14 @@
         // What the project tells agents, in files that this one wouldn't read: a task is better off without them than not begun.
         const rules = await api.rules(folder, directory, VR.agyModel(model)).catch(() => null);
         if (rules && rules.text) await api.ocPost(`/session/${s.id}/synthetic`, { text: rules.text, description: rules.names.length ? "Read " + rules.names.join(", ") : "", resume: false });
-        await prompt(s.id, directory, text, more);
+        await (command ? api.ocPost(`/session/${s.id}/shell`, { command }) : prompt(s.id, directory, text, more));
       } catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
       const t = takeSession(s);
-      t.running = true;
-      if (!t.msgs.length) t.msgs = mine.msgs; // until opencode's own are read
-      wake(model);
+      if (!command) {
+        t.running = true;
+        if (!t.msgs.length) t.msgs = mine.msgs; // until opencode's own are read
+        wake(model);
+      }
       if (S.sending !== mine) return VR.set({}); // the person went on to something else
       for (const what of [S.drafts, S.pics, S.picked]) if (what.next) { what[s.id] = what.next; delete what.next; }
       await VR.openTask(s.id);
@@ -420,6 +448,18 @@
     } catch (e) { fail(e); refreshTask(t); throw e; }
     wake(t.model || S.defaultModel);
   });
+  // "! " and a command: it runs in the task's folder, and the agent hears what it said with the next message.
+  VR.runCommand = async (t, command) => {
+    t.error = null;
+    try {
+      if (t.revert) throw new Error("Press Redo, or send a message, before you run a command.");
+      if (VR.isSettled(S, t)) VR.settle(t, false); // it goes on
+      await comeBack(t);
+      await api.ocPost(`/session/${t.id}/shell`, { command });
+    } catch (e) { fail(e); throw e; }
+  };
+  // opencode forgets what a stopped one said, so it is read first.
+  VR.stopCommand = async (t, m) => { await hearOne(t, m); try { await api.ocDelete(`/shell/${m.shell}${q(dirOf(t))}`); } catch (e) { if (e.status !== 404) fail(e); } };
   // The plan is good: Build takes over.
   VR.startBuilding = async t => {
     await VR.setAgent(t, "build");
@@ -505,7 +545,7 @@
   const focusBox = (key, caret) => requestAnimationFrame(() => requestAnimationFrame(() => caretAt(boxOf(key), caret)));
   let asks = 0;
   VR.lookFor = async (key, el) => {
-    const word = el.selectionStart === el.selectionEnd && VR.wordAt(el.value, el.selectionStart), folder = here(), mine = ++asks;
+    const word = VR.commandOf(el.value) == null && el.selectionStart === el.selectionEnd && VR.wordAt(el.value, el.selectionStart), folder = here(), mine = ++asks;
     if (!word || !folder || (word.kind !== "pull" && !VR.ocReady())) { if (S.at) VR.set({ at: null }); return; }
     const was = S.at && S.at.key === key && S.at.start === word.start && S.at.kind === word.kind ? S.at : null;
     if (was && was.query === word.query) return;
@@ -718,6 +758,7 @@
   };
   // What is written in the message box while a question waits is the answer to it, if it can be one.
   VR.writeAnswer = async (t, text, more = {}) => {
+    if (more.command) return VR.runCommand(t, more.command); // a question goes on waiting
     const req = t.asks[0], a = req && req.action === "form" && VR.answering(req), f = a && VR.fieldsOf(req, a.values)[a.at];
     if (!f) return VR.sendPrompt(t, text, more);
     if (!VR.canWrite(f) || (more.pics || []).length || (more.skills || []).length) { await VR.skipQuestion(t, req, "They answer in a message instead."); return VR.sendPrompt(t, text, more); }
@@ -885,6 +926,8 @@
       if (e.type === "vcs.branch.updated") loadGits();
       if (e.type === "model.updated" && here() && e.location && VR.sameFolder(e.location.directory, here())) loadModels(here());
       if (t && e.type === "session.tool.success") changesSoon(dirOf(t));
+      if (shown && e.type === "session.shell.started") hear();
+      if (t && e.type === "session.shell.ended") { changesSoon(dirOf(t)); loadGits([dirOf(t)]); if (VR.pushes(e.data.shell.command)) loadGitHub(true); }
       // Words of a hidden conversation change nothing on screen, and those of the reasoning only
       // once they make a sentence.
       if (/\.delta$/.test(e.type) && !shown && !sub) return;

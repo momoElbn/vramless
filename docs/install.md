@@ -20,6 +20,8 @@ Then open Vramless from your applications. [The desktop app](desktop.md) says wh
 
 **Windows.** It installs for you alone, without administrator rights. If SmartScreen says "Windows protected your PC", press **More info**, then **Run anyway**: the setup program isn't signed yet. `winget install momoelbn.vramless` will work once Microsoft has approved the package.
 
+If an antivirus stops or removes Vramless, see [below](#if-an-antivirus-removes-vramless).
+
 **Linux.** The window needs WebKitGTK, which the package brings, and the gateway needs a systemd user session.
 
 `checksums.txt` in each [release](https://github.com/momoElbn/vramless/releases) has the SHA-256 of every download.
@@ -96,6 +98,17 @@ scoop update vramless
 Without a package manager, run the new setup program or install the new package.
 
 A gateway that is already running keeps its old version until the next start of the GPU, or the next `vramless up`. `vramless status` warns when that is the case.
+
+## If an antivirus removes Vramless
+
+On Windows, an antivirus such as Bitdefender may stop Vramless for what it does, and put its files in quarantine. The app then closes and doesn't open any more. Agents run commands for you, and when you [let your other computers in](other-computers.md), Vramless listens on your private network, and starts when you log in if you turned that on. The programs also [aren't signed yet](code-signing.md).
+
+1. **Be sure that it is ours.** You got it from this page, Scoop or the app's own update. If not, leave it in quarantine.
+2. **Restore it** from the antivirus's quarantine: the programs, and the files in `.vramless`, where your settings are.
+3. **Allow `vramless.exe`**, also for what the antivirus calls behavior or advanced threats. With Scoop its path has the version in it, so this is needed again after an update.
+4. **If it still doesn't open,** run the setup program again, or `scoop reset vramless`. Windows may have pointed the shortcut at an older version.
+
+Then tell the antivirus's maker that it was a false alarm: that helps everyone else.
 
 ## Remove
 

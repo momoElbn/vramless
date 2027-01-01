@@ -14,6 +14,7 @@ Install Vramless on both, in the same version.
 ## Connect them
 
 1. **On the computer with your projects,** open **Settings**, find **Other computers** and turn on **Let my other computers use this one**. It shows an address and a code. Windows asks once about the network: allow private networks.
+   To use this computer after a restart too, also turn on **Start Vramless when I log in to this computer**. It is off at first.
 2. **On the other one,** open **Settings**, find **Other computers** and press **Connect** next to **Use another computer**. Enter the address and the code. macOS may ask whether Vramless may find devices on your network: allow it.
 
 The code works once, for ten minutes. The two computers then know each other, and you don't need a code again.
@@ -55,13 +56,15 @@ On Linux it runs while you are signed in. `loginctl enable-linger` keeps it runn
 
 ## From outside your home
 
+On a project of another computer, `! ` and a command runs there. `! aws sso login` would open its page on that computer, where you aren't: `! aws sso login --use-device-code` prints an address and a code that you can open where you are.
+
 Vramless only listens on private addresses, and never opens a port in your router. To reach your desktop from elsewhere, put both computers on a private network such as [Tailscale](https://tailscale.com). Do it before you connect them, and the app finds the right address by itself.
 
 ## Good to know
 
 - **When the line drops,** the agents go on. The window says so, and shows what happened once the line is back. A task that needs an approval waits for you.
 - **After you close the window** on the computer with your projects, the app goes on for the others, also while the screen is locked. Its icon in the tray, or in a Mac's menu bar, says who is connected. It also stays while the app [watches a pull request](desktop.md#have-a-pull-request-looked-after). **Turn off** in its menu ends that. Windows first puts a new icon behind the arrow **^**: drag it next to the clock to see it all the time. On Linux the icon needs `libayatana-appindicator3` and a desktop with a tray.
-- **After a restart** it starts once you sign in to that computer. Signing out ends it.
+- **After a restart** open Vramless on that computer again, or have it start by itself: **Settings**, **Other computers**, **Start Vramless when I log in to this computer**. Either way someone has to log in there first. Logging out ends it.
 - **The computer has to be on.** Turn off its automatic sleep: Vramless can't wake it.
 - **Signing in** to AWS, Claude, OpenAI, Google or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.
 - **It doesn't connect?** Check that both are on the same network, that the network isn't a guest one, and that the firewall allows Vramless on port 47821.

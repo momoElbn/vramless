@@ -32,6 +32,10 @@ services:
       # (go test ./models checks they match).
       - --max-model-len
       - "32768"
+      # vLLM would take the weights' own bfloat16. A processor without the
+      # instructions for it, as some of GitHub's, needs many minutes to warm up.
+      - --dtype
+      - float32
       - --host
       - 0.0.0.0
       - --port

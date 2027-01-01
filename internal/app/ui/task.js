@@ -69,6 +69,19 @@
     open && h("div", { class: "result", tabindex: 0, role: "region", "aria-label": "The summary", "data-scroll": "result-" + m.id }, failed ? h("pre", {}, (m.error || {}).message || "Try again.") : h("div", { class: "msg pad" }, VR.renderText(m.summary))));
   }
 
+  // A command of the person's own, with what it says. It is open from the start: they ran it to see that.
+  const withPages = l => l.split(/(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:)\]])/).map((x, i) => i % 2 ? h("a", { role: "link", tabindex: 0, title: "Open this page", onclick: () => VR.openPage(x), onkeydown: e => { if (e.key === "Enter") VR.openPage(x); } }, x) : x);
+  function ran(t, m) {
+    const going = m.status === "running", open = S.toolOpen[m.id] ?? true, live = (S.shellOut[m.shell] || {}).text || "", how = VR.ranHow(m);
+    const text = VR.plain(going || (m.status === "killed" && live) ? live : m.out).replace(/\n+$/, ""), all = text ? text.split("\n") : [], over = all.length - MOST;
+    return h("div", { class: "call ran" + (going ? " running" : "") }, h("div", { class: "row" },
+      h("button", { class: "tool", "aria-expanded": String(open), title: m.command, onclick: () => VR.set({ toolOpen: { ...S.toolOpen, [m.id]: !open }, hold: true }) },
+        I(how ? "x" : "terminal", 14), h("span", { class: "name cut" }, going ? "Running " : "You ran ", h("code", {}, m.command)), how && h("span", { class: "faint", style: "white-space:nowrap" }, how), h("span", { class: "turn" }, I("chevron-right", 13))),
+      going && m.shell && h("button", { class: "btn small", onclick: () => VR.stopCommand(t, m) }, "Stop")),
+    open && (all.length > 0 || !going) && h("div", { class: "result", tabindex: 0, role: "region", "aria-label": "What it says", "data-scroll": "live-" + m.id },
+      over > 0 && h("div", { class: "more", style: "padding:8px 13px 0" }, `${over} lines before`), h("pre", {}, all.length ? all.slice(-MOST).map((l, i) => [i > 0 && "\n", withPages(l)]) : h("span", { class: "loc" }, "It said nothing"))));
+  }
+
   // The conversation, oldest first. Consecutive tool lines are one group. A subagent's (t.top) is read only:
   // what it changes is among its task's changes, and its questions are asked there.
   function flow(t) {
@@ -83,7 +96,13 @@
       if (answer) add(h("div", { class: "by" }, VR.copyBtn("Copy the answer", answer), who.map((w, i) => h("span", { class: "who-did", title: w.why }, i > 0 && "then", VR.modelLogo(w.logo || "", 13), w.name))));
       answer = null; turn = [];
     };
-    for (const m of msgs) {
+    for (const [i, m] of msgs.entries()) {
+      if (m.kind === "shell") { // in the middle of an answer, or after it
+        const next = msgs.slice(i + 1).find(x => x.kind !== "shell");
+        if (next ? next.kind !== "assistant" : !t.running) foot();
+        add(ran(t, m));
+        continue;
+      }
       if (m.kind === "user") { foot(); add(said(t, m, !t.running && !t.top && t.id !== "sending")); continue; }
       if (m.kind === "compaction") { if (m.status !== "running") { foot(); add(summed(m)); } continue; }
       turn.push(m);
@@ -248,7 +267,7 @@
     if (m) choose({ providerID: m.providerID, id: m.id });
   };
   // The pictures that go with the message. It is always there, so that the text under it keeps the caret.
-  const strip = (key, pics, blind, now) => h("div", { class: "strip" }, pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
+  const strip = (key, pics, blind, now, runs) => h("div", { class: "strip" }, runs && h("p", { class: "note" }, runs), pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
     blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
     !blind && now && h("p", { class: "note" }, now + " answers until your GPU is ready, and can't read pictures."));
   // What "@", "/" or "#" offers, over the box: files, skills or pull requests.
@@ -264,10 +283,18 @@
   }
   function box(t, key, placeholder, onSend, under) {
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
-    const pics = S.pics[key] || [], blind = pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (value.trim() || pics.length) && onSend && !blind;
+    const pics = S.pics[key] || [], command = VR.commandOf(value), runs = command != null, cant = t ? VR.byAgy(t) : VR.agyModel(model), blind = !runs && pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (runs ? command && !cant : value.trim() || pics.length) && onSend && !blind;
+    const where = t && (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "this task's copy of " : "") + VR.base(VR.projectOf(S, t) || VR.dirOf(t)), far = VR.hostNow(S);
+    const note = !runs ? null : cant ? "Antigravity's tasks can't take commands. Use the terminal." : t ? `A command. It runs in ${where}${far ? ", on " + far.name : ""}, and the agent sees what it says with your next message.` : "A command. It starts a task and runs there.";
     const go = async () => {
-      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], skills = VR.skillsOf(), pulls = VR.pullsOf();
-      if (!(text || mine.length) || !onSend || blind) return;
+      const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], command = VR.commandOf(S.drafts[key]), skills = VR.skillsOf(), pulls = VR.pullsOf();
+      if (!onSend || (command != null ? !command || cant : !(text || mine.length) || blind)) return;
+      S.toEnd = true;
+      if (command) { // what goes with a message stays for the next one
+        S.drafts[key] = ""; S.at = null; VR.set({});
+        try { await onSend(text, { command }); } catch { S.drafts[key] ||= text; }
+        return VR.set({});
+      }
       S.drafts[key] = ""; S.pics[key] = []; S.picked[key] = null; S.at = null; // at once: a second Enter must not send it twice
       VR.set({});
       try { await onSend(text, { pics: mine, paths: VR.mentions(text, Object.keys(picked || {})), skills: VR.skillsIn(text, skills), pulls: VR.pullsIn(text, pulls) }); }
@@ -277,7 +304,7 @@
     const effort = t ? (t.model && t.model.variant) || "default" : S.prefs.effort;
     const access = t ? VR.accessOf(t.permissions) : S.prefs.access;
     const look = el => VR.lookFor(key, el);
-    return [h("div", { class: "box" }, strip(key, pics, blind, pics.length > 0 && who.blind ? who.now : null),
+    return [h("div", { class: "box" + (runs ? " runs" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); VR.set({}); },
         onclick: e => look(e.currentTarget),
@@ -298,7 +325,7 @@
         VR.menu({ key: "model", label: "Model", title: who.why, who: true, text: who.text, aside: who.now && who.now + " for now", logo: who.logo, value: idOf(model),
           options: modelOptions(model, t ? VR.byAgy(t) : null), note: t && S.models.some(m => VR.agyModel(m) !== VR.byAgy(t)) && (VR.byAgy(t) ? "Antigravity runs this task. Other models need a new one." : "The models of your Google account need a new task."), pick: pickModel(m => VR.setModel(t, m)) }),
         t && t.running && !t.asks.length && !value.trim() && !pics.length ? h("button", { class: "send", "aria-label": "Stop", title: "Stop the agent", onclick: () => VR.stopTask(t) }, I("stop", 16))
-          : h("button", { class: "send", "aria-label": "Send", title: "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
+          : h("button", { class: "send", "aria-label": runs ? "Run" : "Send", title: runs ? "Run the command (Enter)" : "Send (Enter)", disabled: !ready, onclick: go }, I("arrow-up", 16))), files(key)),
       h("div", { class: "under" }, VR.effortMenu(model, effort, v => VR.setEffort(t, v)), VR.accessMenu(true, access, v => VR.setAccess(t, v)), under)];
   }
   // A picture dropped anywhere on the conversation goes into its box.

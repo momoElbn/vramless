@@ -40,6 +40,8 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
 - Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.
 - Type `/` to ask for a skill (see below).
+- Start a message with `! ` to run a command yourself, such as `! aws sso login`. It runs in the task's folder, on the computer that has the project, and shows what it says while it runs. The agent reads that with your next message. A command that asks for something while it runs needs the terminal. A Google account's task can't take commands.
+- Select any part of an answer and press `Ctrl C` (`⌘C` on a Mac), or right-click it, to copy it. A right click on code copies all of it.
 - **Undo** next to one of your messages takes the task and its files back to before it. What a command did outside the folder stays done.
 - When the agent has a question, it stands above the message box with a button for each answer. Write in the message box to answer in your own words. **Skip** lets the agent go on without one. A Google account's agent asks in its answer.
 - When a plan is ready, **Start building** hands it to Build.

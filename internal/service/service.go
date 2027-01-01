@@ -131,6 +131,19 @@ func (m Manager) Installed(stack string) bool {
 	return err == nil || m.earlierPath(stack) != ""
 }
 
+// StartsAtLogin reports whether the system starts the service at the next login.
+// On Windows the task is looked up: its file can be there without it, as after an
+// antivirus took the task and the person restored the files.
+func (m Manager) StartsAtLogin(ctx context.Context, stack string) bool {
+	if !m.Installed(stack) || m.GOOS != "windows" {
+		return m.Installed(stack)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := m.Run(ctx, "schtasks", "/Query", "/TN", m.windowsTaskName(stack))
+	return err == nil
+}
+
 // Running reports whether the service runs now.
 func (m Manager) Running(ctx context.Context, stack string) bool {
 	switch m.GOOS {

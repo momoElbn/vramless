@@ -704,3 +704,23 @@ func TestEnvFileRoundTrip(t *testing.T) {
 		t.Error("a line without = was accepted")
 	}
 }
+
+func TestStartsAtLogin(t *testing.T) {
+	ctx := context.Background()
+	rec := &recorder{}
+	m, s := windowsManager(t, rec)
+	if m.StartsAtLogin(ctx, "dev") || len(rec.calls) != 0 {
+		t.Errorf("nothing is installed: %v", rec.calls)
+	}
+	if err := m.Install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if !m.StartsAtLogin(ctx, "dev") {
+		t.Error("the task is there")
+	}
+	// An antivirus took the task, and only its file came back.
+	m.Run = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("exit status 1") }
+	if m.StartsAtLogin(ctx, "dev") || !m.Installed("dev") {
+		t.Error("the file alone starts nothing")
+	}
+}

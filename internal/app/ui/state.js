@@ -50,6 +50,7 @@ VR.newState = () => ({
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
   working: {},            // a subagent's sessionID -> it works right now
+  shellOut: {},           // a running command of the person's -> {text, at}: what it said so far
   runsOn: {},             // a subagent's sessionID -> its model; null: opencode doesn't say
   open: null,             // the sessionID on screen
   project: null,          // the folder a new task goes to
@@ -214,6 +215,16 @@ function tool(m, callID, name) {
 }
 const close = m => m.content.forEach(p => { p.open = false; });
 
+// ---- the person's own commands: "! " and the command, in the message box
+// The command in a text, "" while there is none yet, or null when it's a message.
+VR.commandOf = text => { const s = String(text || "").trimStart(); return /^!\s/.test(s) ? s.slice(1).trim() : null; };
+// One in the conversation. shell is opencode's name for it while it runs.
+VR.ranMsg = (id, m) => ({ kind: "shell", id, shell: m.shellID || null, command: m.command, status: m.status, exit: m.exit ?? null, out: m.output ? m.output.output : "", content: [] });
+// What a program wrote, as it would stay on a screen: without colors, and a line that was written over only as it ended.
+VR.plain = text => String(text || "").replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g, "").replace(/\r+\n/g, "\n").replace(/[^\n]*\r(?=[^\n])/g, "").replace(/\r/g, "");
+// How one ended, in words: null when it went well, or runs.
+VR.ranHow = m => m.status === "killed" ? "Stopped" : m.status === "timeout" ? "Took too long" : m.status === "exited" && m.exit ? "Exit code " + m.exit : null;
+
 // The questions that wait for an answer, oldest first: tools and subagents can ask at the same time.
 function applyPermission(state, type, d) {
   const t = state.tasks[d.sessionID] || state.tasks[state.children[d.sessionID]];
@@ -301,6 +312,15 @@ VR.applyEvent = (state, e) => {
       if (id.revert) id.msgs = VR.shownMsgs(id);
       id.revert = null;
       break;
+    case "session.shell.started":
+      if (!stale(id, e) && d.shell && !id.msgs.some(m => m.shell === d.shell.id))
+        id.msgs.push(VR.ranMsg(String(e.id).replace(/^evt_/, "msg_"), { ...d.shell, shellID: d.shell.id }));
+      break;
+    case "session.shell.ended": {
+      const m = d.shell && id.msgs.find(x => x.shell === d.shell.id);
+      if (m) Object.assign(m, VR.ranMsg(m.id, { ...d.shell, shellID: d.shell.id, output: d.output }));
+      break;
+    }
     case "session.compaction.started":
       id.compacting = true;
       break;
@@ -477,7 +497,7 @@ VR.fileURL = (dir, path) => { const p = (dir.replace(/\\/g, "/").replace(/\/+$/,
 VR.remarkText = (r, text) => `${r.file}:${r.line}${r.side === "-" ? " (a line you removed)" : ""}\n> ${r.code.trim() || "(an empty line)"}\n\n${text}`;
 // The plan is there: the agent only planned, and ended with words.
 VR.planned = t => {
-  const m = VR.shownMsgs(t).slice(-1)[0];
+  const m = VR.shownMsgs(t).filter(x => x.kind !== "shell").slice(-1)[0];
   return !t.running && !t.asks.length && !t.revert && t.agent === "plan" && !!m && m.kind === "assistant" && !m.error && (!m.agent || m.agent === "plan") && m.content.some(p => p.type === "text" && p.text.trim());
 };
 
@@ -528,8 +548,10 @@ VR.watchNews = (before, now) => ({
 // What the changes of a task are counted against.
 VR.against = (state, t) => { const g = state.gits[VR.dirOf(t)] || {}; return g.default && (g.copy || (g.branch && g.branch !== g.default)) ? "vs " + g.default : "not committed"; };
 // The agent did something with GitHub since the last message: a pull request may be new.
+const PUSHES = /\bgh\s+(pr|api)\b|\bgit\b[^\n]*\bpush\b/;
+VR.pushes = command => PUSHES.test(command || "");
 VR.usedGitHub = t => t.msgs.slice(t.msgs.findLastIndex(m => m.kind === "user") + 1).some(m => (m.content || []).some(p =>
-  p.type === "tool" && SHELL.includes(p.name) && /\bgh\s+(pr|api)\b|\bgit\b[^\n]*\bpush\b/.test((p.state.input && p.state.input.command) || "")));
+  p.type === "tool" && SHELL.includes(p.name) && VR.pushes(p.state.input && p.state.input.command)));
 // The issue a task started from: {url, n, title}. The title is only known while the issue is open.
 VR.issueOf = (state, t) => {
   const url = ours(t).issue, known = url && ((state.github || {}).issues || []).find(i => i.url === url);
@@ -965,7 +987,7 @@ const contentLines = t => { const l = String((t.state.input && t.state.input.con
 // What a tool gave, for the view that opens: {detail, lines} numbered lines of a file or a
 // change, {detail, out} plain output, {files} one change for each file.
 VR.toolResult = (dir, t) => {
-  const st = t.state || {}, text = textOf(t).replace(/\r/g, "").replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g, "");
+  const st = t.state || {}, text = VR.plain(textOf(t));
   if (st.status === "error") return { error: (st.error && st.error.message) || text };
   const files = st.metadata && st.metadata.files;
   if (files && files.length) return { files };

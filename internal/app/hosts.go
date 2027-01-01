@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/momoElbn/vramless/internal/remote"
@@ -207,19 +208,64 @@ func (s *server) useHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// hostState is GET /api/app/host: how others use this computer, and whether the
+// system starts Vramless for them at each login; null where it can't (D97).
+type hostState struct {
+	remote.HostState
+	AtLogin *bool `json:"at_login"`
+}
+
+// loginState is what the system last said about the start at login. The page asks
+// every other second, and on Windows the answer takes a program.
+type loginState struct {
+	mu sync.Mutex
+	at time.Time
+	on bool
+}
+
+func (s *server) startsAtLogin(ctx context.Context) *bool {
+	if s.atLogin == nil || s.byLogin == nil {
+		return nil
+	}
+	s.login.mu.Lock()
+	defer s.login.mu.Unlock()
+	if s.login.at.IsZero() || time.Since(s.login.at) > time.Minute {
+		s.login.on, s.login.at = s.byLogin(ctx), time.Now()
+	}
+	on := s.login.on
+	return &on
+}
+
+// startAtLogin has the system start `vramless host` at each login, or no longer.
+func (s *server) startAtLogin(ctx context.Context, on bool) error {
+	if s.atLogin == nil {
+		return errors.New("Vramless can't start at login on this computer") //nolint:staticcheck,revive // ST1005: a name
+	}
+	if on && !s.host.Letting() {
+		return errors.New("let your other computers use this one first")
+	}
+	s.login.mu.Lock()
+	defer s.login.mu.Unlock()
+	s.login.at = time.Time{} // whatever happens, the system is asked again
+	if err := s.atLogin(ctx, on); err != nil {
+		return fmt.Errorf("the start at login: %w", err)
+	}
+	return nil
+}
+
 // hostHandler is this computer as the one that others use: who may (GET), and
-// PUT {"on"}, {"code":true} or {"remove":"<id>"}.
+// PUT {"on"}, {"at_login"}, {"code":true} or {"remove":"<id>"}.
 func (s *server) hostHandler(w http.ResponseWriter, r *http.Request) {
 	if s.host == nil {
 		writeError(w, http.StatusNotImplemented, errors.New("this app can't let other computers in"))
 		return
 	}
-	warning := ""
 	if r.Method == http.MethodPut {
 		var in struct {
-			On     *bool
-			Code   bool
-			Remove string
+			On      *bool
+			AtLogin *bool `json:"at_login"`
+			Code    bool
+			Remove  string
 		}
 		if !readJSON(w, r, &in) {
 			return
@@ -227,13 +273,15 @@ func (s *server) hostHandler(w http.ResponseWriter, r *http.Request) {
 		var err error
 		switch {
 		case in.On != nil:
-			warning, err = s.letIn(r.Context(), *in.On)
+			err = s.letIn(r.Context(), *in.On)
+		case in.AtLogin != nil:
+			err = s.startAtLogin(r.Context(), *in.AtLogin)
 		case in.Code:
 			_, _, err = s.host.Code()
 		case in.Remove != "":
 			err = s.host.Forget(in.Remove)
 		default:
-			writeError(w, http.StatusBadRequest, errors.New("on, code or remove"))
+			writeError(w, http.StatusBadRequest, errors.New("on, at_login, code or remove"))
 			return
 		}
 		if err != nil {
@@ -246,10 +294,7 @@ func (s *server) hostHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if v.Problem == "" {
-		v.Problem = warning
-	}
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, hostState{v, s.startsAtLogin(r.Context())})
 }
 
 // unpairAll ends the pairings with other computers, in both directions.
@@ -260,7 +305,7 @@ func (s *server) unpairAll(ctx context.Context) error {
 			return err
 		}
 		if v.On {
-			if _, err := s.letIn(ctx, false); err != nil {
+			if err := s.letIn(ctx, false); err != nil {
 				return err
 			}
 		}
@@ -285,24 +330,21 @@ func (s *server) unpairAll(ctx context.Context) error {
 	return nil
 }
 
-// letIn turns the switch, and has the system start `vramless host` at the next
-// sign-in, or no longer.
-func (s *server) letIn(ctx context.Context, on bool) (warning string, err error) {
+// letIn turns the switch. Nobody let in, nothing to start at login either: that
+// ends with it. Turning it on starts nothing at login, the person chooses that.
+func (s *server) letIn(ctx context.Context, on bool) error {
 	was := s.host.Letting()
 	if err := s.host.Turn(on); err != nil {
-		return "", err
+		return err
 	}
 	s.stays()
-	if s.atLogin != nil && on != was {
-		if err := s.atLogin(ctx, on); err != nil {
-			s.log.Warn("the login service", slog.String("error", err.Error()))
-			if on {
-				warning = "It works now, but it won't start by itself after a restart: " + err.Error()
+	if !on {
+		if was && s.atLogin != nil {
+			if err := s.startAtLogin(ctx, false); err != nil {
+				s.log.Warn("Vramless still starts at login", slog.String("error", err.Error()))
 			}
 		}
-	}
-	if !on {
-		return warning, nil
+		return nil
 	}
 	// The first look at the network is a moment away.
 	for range 30 {
@@ -313,9 +355,9 @@ func (s *server) letIn(ctx context.Context, on bool) (warning string, err error)
 	}
 	if v, err := s.host.State(); err == nil && len(v.Paired) == 0 {
 		_, _, err = s.host.Code() // what the person needs next
-		return warning, err
+		return err
 	}
-	return warning, nil
+	return nil
 }
 
 // ---- the folders of the computer that answers, where its own dialog would open

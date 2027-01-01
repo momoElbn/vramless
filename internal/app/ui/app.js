@@ -20,7 +20,26 @@
   VR.mod = e => mac ? e.metaKey : e.ctrlKey;
   VR.keyName = k => mac ? "⌘" + k : "Ctrl " + k;
   // The window isn't a browser: no Reload in a menu, and a file dropped on it doesn't replace the page.
-  for (const e of ["contextmenu", "dragover", "drop"]) document.addEventListener(e, x => x.preventDefault());
+  for (const e of ["dragover", "drop"]) document.addEventListener(e, x => x.preventDefault());
+  // A right click copies what is selected, or the code under the pointer. A text field has the system's own menu, which has no Reload.
+  let copying = null;
+  const copied = () => { if (copying) copying.remove(); copying = null; };
+  document.addEventListener("contextmenu", e => {
+    copied();
+    const on = e.target.closest ? e.target : document.body;
+    if (on.closest("textarea, input")) return;
+    e.preventDefault();
+    const code = on.closest("pre, code"), text = (on.closest(".term") ? VR.termPicked() : getSelection().toString()) || (code && !code.closest(".term") ? code.textContent : "");
+    if (!text.trim()) return;
+    copying = h("div", { class: "layer copying", role: "menu", "aria-label": "Copy" }, h("button", { role: "menuitem", onclick: () => { copied(); VR.copy(text); } }, I("copy", 14), "Copy"));
+    copying.onmousedown = x => x.preventDefault(); // what is selected stays so
+    document.body.append(copying);
+    const box = copying.getBoundingClientRect();
+    copying.style.left = Math.min(e.clientX, innerWidth - 8 - box.width) + "px";
+    copying.style.top = Math.min(e.clientY, innerHeight - 8 - box.height) + "px";
+  });
+  document.addEventListener("mousedown", e => { if (copying && !copying.contains(e.target)) copied(); }, true);
+  for (const e of ["keydown", "scroll", "resize", "blur"]) addEventListener(e, copied, true);
 
   // One draw per animation frame, never more.
   let queued = false;
@@ -198,7 +217,10 @@
   };
   function morph(old, now) {
     if (old.nodeName !== now.nodeName || now.itself) return old.replaceWith(filled(now)); // itself: something goes into that very element later
-    if (old.nodeType === Node.TEXT_NODE) { if (old.data !== now.data) old.data = now.data; return; }
+    if (old.nodeType === Node.TEXT_NODE) { // words that come after the others leave a selection as it is
+      if (old.data !== now.data) { if (now.data.startsWith(old.data)) old.appendData(now.data.slice(old.data.length)); else old.data = now.data; }
+      return;
+    }
     for (const { name } of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
     for (const { name, value } of now.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     for (const k of HANDLERS) old[k] = now[k];
@@ -210,7 +232,7 @@
     want.forEach((n, i) => was[i] ? morph(was[i], n) : old.append(filled(n)));
     was.slice(want.length).forEach(n => n.remove());
   }
-  const isFlow = key => key.startsWith("flow-");
+  const isFlow = key => /^(flow|live)-/.test(key); // live: what a command says
   const FULL = ["setup", "connect", "welcome"]; // the screens without the sidebar
   function render() {
     // A conversation stays at its end while the person is there.
@@ -244,13 +266,14 @@
       VR.placeTerminal();
     }
     app.querySelectorAll("[data-draw]").forEach(el => VR.drawChart(el));
+    const picked = getSelection(), held = !picked.isCollapsed && picked.anchorNode; // what someone selects doesn't move away
     // The message box is as tall as its text.
     app.querySelectorAll(".box textarea").forEach(el => { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; });
     app.querySelectorAll("[data-scroll]").forEach(el => {
       const key = el.dataset.scroll, old = lists.get(el), same = old && old.key === key;
-      if (isFlow(key) ? !same || (old.end && !S.hold) : !same) el.scrollTop = isFlow(key) ? el.scrollHeight : 0;
+      if (isFlow(key) ? !same || (old.end && !S.hold && !(held && el.contains(held))) || (S.toEnd && key.startsWith("flow-")) : !same) el.scrollTop = isFlow(key) ? el.scrollHeight : 0;
     });
-    S.hold = false; // a line that opens keeps its place
+    S.hold = S.toEnd = false; // a line that opens keeps its place
     VR.drawDialog(morph);
     drawMenu();
   }

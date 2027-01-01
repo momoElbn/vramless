@@ -58,6 +58,7 @@ type serverConfig struct {
 	Host       *remote.Host                             // nil: none are let in
 	Hosting    func(on bool)                            // others may use this computer, or no longer
 	AtLogin    func(ctx context.Context, on bool) error // starts `vramless host` at each sign-in; nil when it can't
+	ByLogin    func(ctx context.Context) bool           // whether it does
 	Front      func()
 	OpenApp    func() error
 	Agy        *antigravity.Agent                                                              // nil: one of its own
@@ -116,6 +117,8 @@ type server struct {
 	host       *remote.Host
 	hosting    func(on bool)
 	atLogin    func(ctx context.Context, on bool) error
+	byLogin    func(ctx context.Context) bool
+	login      loginState
 	windows    joined
 	windowless atomic.Bool  // this process's own window is closed, and the server goes on
 	pagesUntil atomic.Int64 // until when a host may open a page here, in Unix nanoseconds
@@ -178,6 +181,7 @@ func newServer(c serverConfig) *server {
 		host:       c.Host,
 		hosting:    c.Hosting,
 		atLogin:    c.AtLogin,
+		byLogin:    c.ByLogin,
 		front:      c.Front,
 		openApp:    c.OpenApp,
 		agy:        c.Agy,
@@ -560,6 +564,8 @@ func (s *server) serveOc(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, ocPromptBodyLimit)
 	switch {
 	case s.serveAgy(w, r, path):
+	case isOwnCommand(r, path):
+		s.ownCommand(w, r, path)
 	case path == "event":
 		s.serveEvents(w, r)
 	default:
