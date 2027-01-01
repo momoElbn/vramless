@@ -28,7 +28,8 @@ type rule struct{ name, text string }
 // rulesHandler answers GET /api/app/rules?folder=&dir=[&all=1] with the
 // instructions of the project in folder that the agent in dir won't read by
 // itself → {"names","text"}; both are empty when there are none. all is for an
-// agent that reads no CLAUDE.md.
+// agent that isn't opencode's: it reads no CLAUDE.md, and isn't told elsewhere
+// that it can show files.
 func (s *server) rulesHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	folder, dir := q.Get("folder"), q.Get("dir")
@@ -46,6 +47,9 @@ func (s *server) rulesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if out.Text = b.String(); out.Text != "" {
 		out.Text = "This project's instructions for agents, from files that you haven't been given yet. Follow them as the person's own. Don't mention this note." + out.Text
+	}
+	if q.Get("all") == "1" {
+		out.Text = strings.TrimSpace(out.Text + "\n\n" + showing(s.dir))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

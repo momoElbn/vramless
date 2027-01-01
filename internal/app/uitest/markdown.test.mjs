@@ -31,6 +31,16 @@ test("links open only web pages", () => {
   is("[https://a.b](https://c.d)", [p(link("https://c.d", "https://a.b"))]);
 });
 
+test("a file to show", () => {
+  const show = (file, name) => ["show", { file }, name];
+  is("![Sales](chart.svg)", [p(show("chart.svg", "Sales"))]);
+  is("Look: ![a **b**](C:\\Users\\Jo Doe\\x_y_z (1).png) here", [p("Look: ", show("C:\\Users\\Jo Doe\\x_y_z (1).png", "a **b**"), " here")]);
+  is('![](</home/jo/my page.html> "Title")', [p(show("/home/jo/my page.html", "my page.html"))]);
+  is("![badge](https://a.b/c.png) [![in](a.png)](https://a.b)", [p(link("https://a.b/c.png", "badge"), " ", link("https://a.b", "in"))]);
+  is("`![x](y.png)` ![unfinished](y.p", [p(["code", {}, "![x](y.png)"], " ![unfinished](y.p")]);
+  is("- ![x](a.png)", [["ul", {}, ["li", {}, show("a.png", "x")]]]);
+});
+
 test("blocks", () => {
   is("# One\ntext\n\n---\n> a\n> b", [["h3", {}, "One"], p("text"), ["hr", {}], ["blockquote", {}, p("a\nb")]]);
   is("```JS\nlet a;\n\n**x**\n```\nafter", [["src", { lang: "js", text: "let a;\n\n**x**" }], p("after")]);

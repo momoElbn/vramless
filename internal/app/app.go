@@ -219,6 +219,10 @@ func Run(ctx context.Context, o Options) error {
 	if err := writeSkills(skills); err != nil {
 		o.Logger.Warn("the app's own skills aren't there", slog.String("error", err.Error()))
 	}
+	untold := writeShowing(o.Dir)
+	if untold != nil {
+		o.Logger.Warn("agents don't know that they can show files", slog.String("error", untold.Error()))
+	}
 	environ := func(ctx context.Context) []string {
 		// The model server may run with another context by now. One on another computer
 		// is asked later: that computer may be off, and opencode can start meanwhile.
@@ -227,6 +231,9 @@ func Run(ctx context.Context, o Options) error {
 			return o.Environ(ctx) // the interface says what is wrong with the file
 		}
 		with := withModels(o.Environ(ctx), p, door{url: "http://" + hostPort + modelPath, key: modelKey})
+		if untold == nil {
+			with = withInstructions(with, showingFile(o.Dir))
+		}
 		if hasSkill(delegateSkill, homeDir(), p.Projects) {
 			return with
 		}

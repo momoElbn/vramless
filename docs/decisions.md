@@ -1134,6 +1134,20 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** Copying the files into the task's folder: they would be among its changes, and in its pull request. Claude Code's MCP servers, hooks and memory: they are its own.
 
+## D94: An answer shows pictures, videos and pages
+
+**Decision.** (2026-12-31) An agent shows a file by writing `![what it is](path)`. The app tells opencode's agents so with a short file among its `instructions`, and a Google account's with a note at the start of a task. What isn't part of the project goes in `~/.vramless/shown`.
+
+**Why this form.** It is the Markdown that every model knows, so no tool has to be added and small models manage it too. In another program the answer still reads well.
+
+**What may be shown.** PNG, JPEG, GIF, WebP, AVIF, SVG, MP4, WebM and HTML files in the project, the task's copy of it, the folder for it and the temporary folder. Nothing else: words that an agent read somewhere shouldn't make the window open any file there is, or sign in to another computer's share. Pictures on the web stay links, because loading one tells its server that it was read.
+
+**A page is a stranger.** It runs its own scripts, in a frame without network, cookies or storage, and it can't read the app or call it. Both the frame and the server's answer say so, because the app's server can run commands on the computer.
+
+**An address that is a key.** A video's player and a page's frame don't send the cookie in every system's window. The address holds a signature that only this server can make.
+
+**Not chosen.** Making photos or videos from a description needs a model for it, which the user's GPU and accounts mostly don't have. The agent says so when it is asked.
+
 ---
 
 ## Research behind the decisions

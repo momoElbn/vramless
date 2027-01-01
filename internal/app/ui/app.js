@@ -191,19 +191,20 @@
   // focus, a selection, a click under way and a moving light must survive the agent's words streaming in.
   // What data-keep marks belongs to someone else (the terminal) and is left alone.
   const HANDLERS = ["onclick", "oninput", "onkeydown", "onpaste", "ondrop"];
+  const fill = el => { if (el.fill) { el.append(...[el.fill()].flat(9).filter(k => k != null && k !== false)); el.fill = null; } };
   const filled = n => { // before it goes into the page
-    if (n.nodeType === Node.ELEMENT_NODE) for (const el of [n, ...n.querySelectorAll("[data-still]")]) if (el.fill) { el.append(...[el.fill()].flat(9).filter(k => k != null && k !== false)); el.fill = null; }
+    if (n.nodeType === Node.ELEMENT_NODE) [n, ...n.querySelectorAll("[data-still]")].forEach(fill);
     return n;
   };
   function morph(old, now) {
-    if (old.nodeName !== now.nodeName) return old.replaceWith(filled(now));
+    if (old.nodeName !== now.nodeName || now.itself) return old.replaceWith(filled(now)); // itself: something goes into that very element later
     if (old.nodeType === Node.TEXT_NODE) { if (old.data !== now.data) old.data = now.data; return; }
     for (const { name } of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
     for (const { name, value } of now.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     for (const k of HANDLERS) old[k] = now[k];
     if (now.hasAttribute("data-keep")) return;
     if (now.fill && old.still === now.still) return;
-    filled(now); old.still = now.still;
+    fill(now); old.still = now.still; // only this one: what is in it may be skipped
     if ("value" in now && old.value !== now.value) old.value = now.value;
     const was = [...old.childNodes], want = [...now.childNodes];
     want.forEach((n, i) => was[i] ? morph(was[i], n) : old.append(filled(n)));

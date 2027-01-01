@@ -354,7 +354,7 @@
         if (copy) await api.ocPost(`/session/${s.id}/synthetic`, { text: VR.branchNote(copy.from), description: "Starts from " + copy.from, resume: false });
         // What the project tells agents, in files that this one wouldn't read: a task is better off without them than not begun.
         const rules = await api.rules(folder, directory, VR.agyModel(model)).catch(() => null);
-        if (rules && rules.text) await api.ocPost(`/session/${s.id}/synthetic`, { text: rules.text, description: "Read " + rules.names.join(", "), resume: false });
+        if (rules && rules.text) await api.ocPost(`/session/${s.id}/synthetic`, { text: rules.text, description: rules.names.length ? "Read " + rules.names.join(", ") : "", resume: false });
         await prompt(s.id, directory, text, more);
       } catch (e) { api.ocDelete("/session/" + s.id).catch(() => {}); throw e; } // no empty task is left behind
       const t = takeSession(s);

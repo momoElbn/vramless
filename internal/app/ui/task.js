@@ -88,7 +88,7 @@
       turn.push(m);
       for (const p of m.content) {
         if (p.type === "reasoning" || (waits && p.id === waits.id)) continue; // reasoning is one line at the end; the card shows what waits
-        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) { add(VR.still(p.text, "div", { class: "msg" }, () => VR.renderText(p.text))); answer = p.text; } continue; }
+        if (p.type === "text") { openText = openText || p.open; if (p.text.trim()) { add(VR.still(p.text + (p.open ? "\n…" : ""), "div", { class: "msg" }, () => VR.renderText(p.text, !p.open && VR.dirOf(t)))); answer = p.text; } continue; }
         if (!tools) out.push(tools = h("div", { class: "tools" }));
         tools.append(toolRow(t, p));
       }
