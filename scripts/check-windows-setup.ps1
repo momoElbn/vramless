@@ -27,6 +27,10 @@ foreach ($f in "vramless.exe", "vramless-app.exe", "linux-amd64\vramless-agent",
 if (-not (Test-Path $link)) { Fail "Vramless isn't in the Start menu" }
 if ((Get-ItemProperty $key).DisplayName -ne "Vramless") { Fail "Windows doesn't list Vramless among its apps" }
 if ((Get-UserPath) -notlike "*$dir") { Fail "the PATH is $(Get-UserPath)" }
+foreach ($f in "vramless.exe", "vramless-app.exe") {
+  $v = (Get-Item "$dir\$f").VersionInfo
+  if ($v.ProductName -ne "Vramless" -or $v.ProductVersion -notlike "$($env:VERSION -replace '^v|-.*$').*") { Fail "$f says that it is $($v.ProductName) $($v.ProductVersion)" }
+}
 & "$dir\vramless.exe" version
 if ($LASTEXITCODE -ne 0) { Fail "vramless doesn't start" }
 

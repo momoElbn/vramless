@@ -1164,6 +1164,16 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Turned down.** GitHub's own auto-merge: a repository has to allow it, and it doesn't know about work that isn't pushed. Answering on GitHub in the person's name: people should know who they talk to.
 
+## D96: Nothing hidden on Windows
+
+**Decision.** (2027-01-01) The tasks that start Vramless at sign-in are no longer hidden in Task Scheduler. The Windows programs say their name and version in their properties. The install guide says what to do when an antivirus removes Vramless, and a [code signing policy](code-signing.md) says who may sign a release.
+
+**Why.** On 2027-01-01 Bitdefender stopped v0.10.0 on a person's PC for "suspicious behavior", about ten minutes after they let their other computer in. It put the programs, the settings and the sign-in task in quarantine, and the app didn't open any more. It doesn't say what it minded. A program without a version or a signature that starts itself through a hidden task, listens on the network and runs commands looks like malware, and the first three are ours to change.
+
+**What is left.** The programs do what they did: agents run commands, and a host listens. Only a signature and the antivirus makers' own lists change how that is judged. A signature needs a certificate (D44), which is the person's to ask for.
+
+**Turned down.** Doing the same things less visibly, such as another way to start at sign-in: a person should be able to see and stop it. Telling people to turn their antivirus off.
+
 ---
 
 ## Research behind the decisions

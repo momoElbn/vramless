@@ -28,7 +28,7 @@
       <Count>999</Count>
     </RestartOnFailure>
     <Enabled>true</Enabled>
-    <Hidden>true</Hidden>
+    <Hidden>false</Hidden>
   </Settings>
   <Actions Context="Author">
     <Exec>

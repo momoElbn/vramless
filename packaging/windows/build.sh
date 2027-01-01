@@ -22,6 +22,7 @@ if command -v cygpath >/dev/null; then slash='\'; fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+"$here/details.sh" "$version"
 one() { # <goarch> <the name people know it by>
   "$here/../build.sh" windows "$1" "$version" "$work/$1"
   "${MAKENSIS:-makensis}" -V2 "-DVERSION=${version#v}" "-DNUMBER=$number" "-DSLASH=$slash" "-DSOURCE=$(native "$work/$1")" \
