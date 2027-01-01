@@ -493,12 +493,15 @@ test("the subagents of a task: at work first, and on in the background after the
   task.msgs = [{ kind: "assistant", id: "m", content: [call("a", "First", "running"), call("b", "Second", "completed", "kid"), call("c", "Third", "error")] }];
   const now = () => VR.agentsOf(state, task).map(a => a.name + " " + a.state).join(", ");
   assert.equal(now(), "First running, Third failed, Second done");
-  const mine = { providerID: "claude-agent", id: "opus" }, small = { providerID: "vramless-local", id: "q" }, on = () => VR.otherModel(state, { ...task, model: mine }, { child: "kid" });
+  const mine = { providerID: "claude-agent", id: "opus" }, small = { providerID: "vramless-local", id: "q" }, on = () => VR.agentModel(state, "kid");
+  state.models = [{ ...mine, name: "Claude Opus 5.6" }, { ...small, name: "qwen4:35b" }];
   assert.equal(on(), null, "not known yet");
   send("session.created", { sessionID: "kid", parentID: sid, model: small });
-  same(on(), small);
+  same(on(), { name: "qwen4:35b", logo: "qwen" });
   state.runsOn.kid = { ...mine, variant: "high" };
-  assert.equal(on(), null, "the task's own isn't said again");
+  same(on(), { name: "Claude Opus 5.6", logo: "claude" }, "also when it is the task's own");
+  state.runsOn.kid = { providerID: "other", id: "new-thing" };
+  same(on(), { name: "new-thing", logo: null }, "a brand that isn't known has no logo");
   send("session.execution.started", { sessionID: "kid" });
   assert.equal(now(), "Second running, First running, Third failed");
   send("session.execution.succeeded", { sessionID: "kid" });
