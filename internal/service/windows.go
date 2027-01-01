@@ -27,7 +27,8 @@ import (
 //
 // The task logs on with the person's own token, so it needs no password and no
 // administrator: a task that runs without a logon (S4U) is refused to anyone else.
-// It is hidden from the desktop by `vramless serve` itself.
+// `vramless serve` itself closes its console window. The task isn't hidden in Task
+// Scheduler: people, and their antivirus, can see what starts at their logon (D96).
 
 // taskFolder holds the tasks, so that they sit together in Task Scheduler.
 const taskFolder = `Vramless\`
@@ -110,7 +111,7 @@ func (m Manager) windowsTask(s Spec) ([]byte, error) {
       <Count>999</Count>
     </RestartOnFailure>
     <Enabled>true</Enabled>
-    <Hidden>true</Hidden>
+    <Hidden>false</Hidden>
   </Settings>
   <Actions Context="Author">
     <Exec>

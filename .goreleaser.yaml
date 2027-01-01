@@ -27,6 +27,7 @@ project_name: vramless
 before:
   hooks:
     - go mod verify
+    - packaging/windows/details.sh {{ .Version }} # the version in the Windows programs' properties
 
 builds:
   - id: vramless

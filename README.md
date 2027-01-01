@@ -251,7 +251,7 @@ It is early software, tested on a real AWS account: the <a href="docs/live-check
 | [The models you already have](docs/own-models.md) | [Build plan](PLAN.md) |
 | [Regions](docs/regions.md) | [Live checks](docs/live-checks.md) |
 | [Work on another computer](docs/other-computers.md) | [Benchmark results](bench/results/) |
-| [One GPU on several computers](docs/multiple-computers.md) | |
+| [One GPU on several computers](docs/multiple-computers.md) | [Code signing policy](docs/code-signing.md) |
 
 ## Roadmap
 
