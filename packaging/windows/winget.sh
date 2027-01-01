@@ -19,16 +19,16 @@ arm64=$(sum Vramless-Windows-arm64-Setup.exe)
 mkdir -p "$out"
 
 cat >"$out/$id.yaml" <<YAML
-# yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
 PackageIdentifier: $id
 PackageVersion: $version
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 YAML
 
 cat >"$out/$id.installer.yaml" <<YAML
-# yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: $id
 PackageVersion: $version
 InstallerType: nullsoft
@@ -46,11 +46,11 @@ Installers:
     InstallerUrl: $files/Vramless-Windows-arm64-Setup.exe
     InstallerSha256: $arm64
 ManifestType: installer
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 YAML
 
 cat >"$out/$id.locale.en-US.yaml" <<YAML
-# yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: $id
 PackageVersion: $version
 PackageLocale: en-US
@@ -74,5 +74,5 @@ Tags:
   - opencode
   - vllm
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 YAML
