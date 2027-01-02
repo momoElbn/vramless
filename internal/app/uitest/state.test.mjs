@@ -190,6 +190,29 @@ test("both versions are said, and which one to update", () => {
     ["", "Vramless 0.10.4", "Vramless 0.10.2, older than here. Update it there", "Vramless 0.11.0, newer than 0.10.4 here. Update this one"]);
 });
 
+test("the side panel is between its first size and a third of the window", () => {
+  same([[300, 1920], [560, 1920], [900, 1920], [560, 1100]].map(([w, win]) => VR.fitPanel(w, win)), [420, 560, 640, 420]);
+  same([{ wide: null, prefs: {} }, { wide: null, prefs: { panel: 560 } }, { wide: 500, prefs: { panel: 560 } }].map(VR.panelWide), [420, 560, 500]);
+});
+
+test("checks are summed up, the ones to look at first", () => {
+  const c = (name, state, how, more) => ({ name, state, how, ...more });
+  const some = [c("b", "pass"), c("a", "pass", "", { workflow: "ci" }), c("s", "pass", "skipped"), c("q", "pending", "queued"), c("r", "pending", "running"), c("f", "fail")], of = (...l) => { const { is, title, sub } = VR.checksOf(l); return [is, title, sub]; };
+  same(of(...some), ["fail", "1 check didn't pass", "1 failed, 1 running, 1 waiting, 2 passed, 1 skipped"]);
+  same(VR.checksOf(some).list.map(x => x.name), ["f", "r", "q", "b", "a", "s"]);
+  same(of(some[0], some[3]), ["running", "Checks are running", "1 waiting, 1 passed"]);
+  same(of(some[0], some[1]), ["pass", "All checks passed", "2 passed"]);
+  const at = Date.parse("2026-12-28T10:02:05Z"), started = "2026-12-28T10:00:00Z";
+  same([c("r", "pending", "running", { started }), c("r", "pending", "running"), c("p", "pass", "", { started, done: "2026-12-28T10:00:48Z" }), c("p", "pass"), c("q", "pending", "queued"), c("x", "fail", "", { started, done: "2026-12-28T11:04:00Z" })].map(x => VR.checkSays(x, at)),
+    ["2m 5s", "Running", "48s", "Passed", "Waiting", "1h 4m"]);
+});
+
+test("a pull request is read again while something moves, and keeps what is being saved", () => {
+  const now = Date.parse("2026-12-28T10:10:00Z"), p = (more) => ({ repo: "a/b", n: 1, state: "open", updated: "2026-12-28T10:00:00Z", checks: [], title: "T", body: "B", ...more });
+  same([p(), p({ updated: "2026-12-28T10:09:00Z" }), p({ checks: [{ state: "pending" }] }), p({ state: "merged", checks: [{ state: "pending" }] }), null].map(x => VR.pullMoves(x, now)), [false, true, true, false, false]);
+  same(VR.withEdits({ edits: { "a/b#1": { title: "T", body: "new" } } }, [p(), p({ n: 2 })]).map(x => x.body), ["new", "B"]);
+});
+
 test("an address says where it works", () => {
   const ways = [{ address: "192.168.1.20", anywhere: false }, { address: "100.101.102.103", anywhere: true }];
   same(VR.waysOf({ ways }).map(w => [w.name, w.all]), [["At home", ["192.168.1.20"]], ["Anywhere, with Tailscale", ["100.101.102.103"]]]);

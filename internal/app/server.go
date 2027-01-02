@@ -404,6 +404,8 @@ func (s *server) appRoutes() map[string]appRoute {
 		"/api/app/github/pulls":        {s.pullsHandler, get},
 		"/api/app/github/merge":        {s.mergeHandler, post},
 		"/api/app/github/ready":        {s.readyHandler, post},
+		"/api/app/github/edit":         {s.editHandler, post},
+		"/api/app/github/pull":         {s.onePullHandler, get},
 		"/api/app/watch":               {s.watchHandler, []string{http.MethodGet, http.MethodPut}},
 		"/api/app/folder":              {s.folderHandler, post},
 		"/api/app/folders":             {s.foldersHandler, get},

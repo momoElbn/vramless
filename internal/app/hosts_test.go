@@ -24,6 +24,9 @@ import (
 	"github.com/momoElbn/vramless/internal/remote"
 )
 
+// engineSearch is what localModels asks of a port to learn whether an engine is there.
+var engineSearch = []string{"/v1/models", "/props", "/health", "/server_info", "/v1/model", "/info", "/api/v0/models", "/api/ps"}
+
 // computer is one of the two in these tests: a server with a fake opencode, and
 // what its person sees.
 type computer struct {
@@ -47,7 +50,12 @@ func newComputer(t *testing.T, opencode http.HandlerFunc) *computer {
 	c := &computer{dir: t.TempDir()}
 	c.shelf = remote.NewShelf(c.dir)
 	oc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pass, _ := r.BasicAuth(); pass != "pw" {
+		_, pass, signed := r.BasicAuth()
+		if !signed && slices.Contains(engineSearch, r.URL.Path) {
+			http.NotFound(w, r) // a Vramless that runs on this computer looks for engines on every port
+			return
+		}
+		if pass != "pw" {
 			t.Errorf("opencode was asked without its password: %s", r.URL.Path)
 		}
 		c.mu.Lock()

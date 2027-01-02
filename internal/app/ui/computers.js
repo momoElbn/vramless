@@ -52,7 +52,7 @@
     if (VR.shown == null || !S.hosts) return true;
     kept[VR.shown] = { drafts: S.drafts, pics: S.pics, picked: S.picked, term: S.term, shells: VR.shells() };
     const others = S.read ? { ...S.others, [VR.shown]: VR.glimpses(S) } : S.others;
-    const page = { folded: S.folded, side: S.side, others, hosts: to ? { ...S.hosts, active: to.id, state: "connecting" } : S.hosts, going: to ? to.what : null };
+    const page = { folded: S.folded, side: S.side, wide: S.wide, others, hosts: to ? { ...S.hosts, active: to.id, state: "connecting" } : S.hosts, going: to ? to.what : null };
     if (store({ kept, page })) return true;
     const light = Object.fromEntries(Object.entries(kept).map(([id, k]) => [id, { ...k, pics: {} }])); // too many pictures
     if (page.going && page.going.carry) page.going = { ...page.going, carry: { ...page.going.carry, pics: [] } };

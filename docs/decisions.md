@@ -1274,6 +1274,14 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **What follows from it.** Nothing outside the box may show what is being written. While the agent waits for an answer to a question, its card does, so then the whole page is drawn. A call's fields are replaced and never changed inside, since that is how the page sees that a call is another.
 
+## D105: A pull request is edited in the app
+
+**Decision.** (2027-01-01) The title and the description of a pull request can be changed in the app, and the boxes of its checklists ticked. Each change names the text it started from. When GitHub has another one by then, nothing is written: a tick looks for its line in the new text and tries once more, and an edit tells the person.
+
+**Why.** A description with a list of tests to do is made to be ticked while trying the change, and that is where the person is. GitHub's API replaces the whole description, so two people, or the person and the agent, could take back each other's changes without noticing. There is still a moment between the look and the write, which GitHub's API leaves no way to close.
+
+**The checks** of the pull request on screen are read every 10 seconds while they run, and only that pull request is. Reading all projects that often would use up what GitHub allows.
+
 ---
 
 ## Research behind the decisions

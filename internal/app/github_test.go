@@ -65,6 +65,7 @@ type fakeGH struct {
 	mu      sync.Mutex
 	answers map[string]string
 	calls   [][]string
+	sent    string // the last file that gh was given
 }
 
 func (f *fakeGH) run(ctx context.Context, dir, name string, args ...string) (string, error) {
@@ -74,6 +75,13 @@ func (f *fakeGH) run(ctx context.Context, dir, name string, args ...string) (str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
+	if i := slices.Index(args, "--input"); i >= 0 {
+		data, err := os.ReadFile(args[i+1]) //nolint:gosec // G703: the file the server just wrote
+		if err != nil {
+			return "", err
+		}
+		f.sent = string(data)
+	}
 	what := args[0] + " " + args[1]
 	if path, _, since := strings.Cut(what, "&since="); since { // the time differs
 		what = "api lines"
@@ -168,7 +176,7 @@ func TestGitHubView(t *testing.T) {
 		t.Fatalf("view = %+v", v)
 	}
 	p := v.Pulls[1] // the merged one is newer
-	if p.Number != 58 || p.State != "open" || p.Review != "Waiting for review" || p.Mergeable || !slices.Equal(p.Checks, []ghCheck{{"Tests", "pass"}, {"lint", "fail"}, {"Build", "pending"}}) {
+	if p.Number != 58 || p.State != "open" || p.Review != "Waiting for review" || p.Mergeable || !slices.Equal(p.Checks, []ghCheck{{Name: "Tests", State: "pass"}, {Name: "lint", State: "fail"}, {Name: "Build", State: "pending", How: "running"}}) {
 		t.Errorf("pull request = %+v", p)
 	}
 	calls := len(f.calls)
@@ -180,6 +188,76 @@ func TestGitHubView(t *testing.T) {
 	decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/github?fresh=1", "").Body.String(), &v)
 	if !v.SignIn || v.Problem == "" {
 		t.Errorf("signed out: %q", v.Problem)
+	}
+}
+
+func TestAPullRequestIsEdited(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, f := newGitServer(t, dir)
+	f.answers["api repos/acme/shop/pulls/58"] = `{"title":"Retry","body":"- [ ] unit\r\n- [ ] \"e2e\"","state":"open"}`
+	edit := func(title, body, was string) *httptest.ResponseRecorder {
+		f.sent = ""
+		in, _ := json.Marshal(map[string]any{"folder": dir, "n": 58, "title": title, "body": body, "was": map[string]string{"title": "Retry", "body": was}})
+		return ask(t, s, http.MethodPost, "/api/app/github/edit", string(in))
+	}
+	const old = "- [ ] unit\r\n- [ ] \"e2e\""
+	long := "- [x] unit\r\n- [ ] \"e2e\"\n" + strings.Repeat("More than Windows lets a command be. ", 2000)
+	if w := edit(" Retry twice ", long, old); w.Code != http.StatusNoContent {
+		t.Fatalf("edit = %d %s", w.Code, w.Body)
+	}
+	var sent pullText
+	decodeJSON(t, f.sent, &sent)
+	if sent.Title != "Retry twice" || sent.Body != long {
+		t.Errorf("sent %.80q", f.sent)
+	}
+	last := f.calls[len(f.calls)-1]
+	if !slices.Contains(last, "PATCH") {
+		t.Errorf("the last call is %q", last)
+	}
+	if _, err := os.Stat(last[slices.Index(last, "--input")+1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file is still there: %v", err)
+	}
+	if w := edit("Retry", "mine", "- [ ] unit"); w.Code != http.StatusPreconditionFailed || f.sent != "" {
+		t.Errorf("over somebody else's change: %d, sent %q", w.Code, f.sent)
+	}
+	if w := edit("  ", old, old); w.Code != http.StatusBadRequest || f.sent != "" {
+		t.Errorf("without a title: %d, sent %q", w.Code, f.sent)
+	}
+	if w := ask(t, s, http.MethodPost, "/api/app/github/edit", body(t, map[string]any{"folder": t.TempDir(), "n": 58, "title": "a", "was": map[string]string{}})); w.Code < 400 {
+		t.Errorf("another folder: %d", w.Code)
+	}
+}
+
+func TestOnePullRequestIsReadAgain(t *testing.T) {
+	t.Parallel()
+	dir := project(t)
+	s, f := newGitServer(t, dir)
+	ask(t, s, http.MethodGet, "/api/app/github", "")
+	f.answers["pr view"] = `{"number":58,"title":"Retry","state":"OPEN","headRefName":"task/retry","statusCheckRollup":[
+		{"name":"Build","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-28T10:00:00Z","completedAt":"2026-12-28T10:01:00Z"},
+		{"name":"Build","workflowName":"ci","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-12-28T10:05:00Z","completedAt":"0001-01-01T00:00:00Z","detailsUrl":"https://github.com/acme/shop/actions/runs/1"},
+		{"name":"Deploy","workflowName":"ci","status":"QUEUED","conclusion":""},{"name":"Docs","status":"COMPLETED","conclusion":"SKIPPED"},{"name":"Old","status":"COMPLETED","conclusion":"CANCELLED"}]}`
+	w := ask(t, s, http.MethodGet, "/api/app/github/pull?n=58&folder="+url.QueryEscape(dir), "")
+	var p ghPull
+	decodeJSON(t, w.Body.String(), &p)
+	got := ""
+	for _, c := range p.Checks {
+		got += c.Name + " " + c.State + " " + c.How + ", "
+	}
+	if want := "Build pending running, Deploy pending queued, Docs pass skipped, Old fail cancelled, "; got != want {
+		t.Errorf("checks = %q, want %q", got, want)
+	}
+	if b := p.Checks[0]; b.Workflow != "ci" || b.URL == "" || b.Started.IsZero() || !b.Done.IsZero() || strings.Contains(w.Body.String(), "0001-01-01T00:00:00Z\",\"done") {
+		t.Errorf("build = %+v", b)
+	}
+	var v ghView
+	decodeJSON(t, ask(t, s, http.MethodGet, "/api/app/github", "").Body.String(), &v)
+	if i := slices.IndexFunc(v.Pulls, func(p ghPull) bool { return p.Number == 58 }); i < 0 || len(v.Pulls[i].Checks) != 4 {
+		t.Errorf("the list says what it did before: %+v", v.Pulls)
+	}
+	if w := ask(t, s, http.MethodGet, "/api/app/github/pull?n=x&folder="+url.QueryEscape(dir), ""); w.Code != http.StatusBadRequest {
+		t.Errorf("no number: %d", w.Code)
 	}
 }
 

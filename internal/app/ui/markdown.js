@@ -99,10 +99,10 @@ globalThis.VR = globalThis.VR || {};
             blank = false;
             body.push(deep ? cut(lines[i], Math.min(indent(lines[i]), Math.max(in_, base + m[0].trimStart().length))) : lines[i]);
           }
-          const box = body[0].match(/^\[([ xX])\]\s+/);
+          const box = body[0].match(/^\[([ xX])\](?:\uE000(\d+)\uE001)?\s+/);
           if (box) body[0] = body[0].slice(box[0].length);
           const kids = blocks(body).flatMap((b, n) => n === 0 && b[0] === "p" ? b.slice(2) : [b]); // its first words need no paragraph
-          items.push(["li", box ? { class: "todo" } : {}, ...(box ? [["mark", { done: box[1] !== " " }]] : []), ...kids]);
+          items.push(["li", box ? { class: "todo" } : {}, ...(box ? [["mark", { done: box[1] !== " ", ...(box[2] && { at: Number(box[2]) }) }]] : []), ...kids]);
         }
         const first = numbered && Number(line.match(ITEM)[3]);
         out.push([numbered ? "ol" : "ul", numbered && first !== 1 ? { start: first } : {}, ...items]);
@@ -115,6 +115,17 @@ globalThis.VR = globalThis.VR || {};
     return out;
   }
   VR.markdown = text => blocks(String(text || "").replace(/\r/g, "").split("\n"));
+  // The same, and each box to tick says which line it is on: the line is written into it before the text
+  // is read, and taken out where that turned out to be code.
+  const BOX = /^((?:\s*>)*\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)+\[)([ xX])(\])(?=\s+\S)/;
+  VR.checklist = text => {
+    const plain = n => typeof n === "string" ? n.replace(/\uE000\d+\uE001/g, "") : [n[0], n[1].text ? { ...n[1], text: plain(n[1].text) } : n[1], ...n.slice(2).map(plain)];
+    return VR.markdown(String(text || "").split("\n").map((l, i) => l.replace(BOX, `$1$2$3\uE000${i}\uE001`)).join("\n")).map(plain);
+  };
+  // The text with the box on that line ticked, or no longer. null when there is none.
+  VR.tickAt = (text, at, on) => { const lines = String(text || "").split("\n"); if (!BOX.test(lines[at] || "")) return null; lines[at] = lines[at].replace(BOX, `$1${on ? "x" : " "}$3`); return lines.join("\n"); };
+  // How much of a checklist is done: {done, all}.
+  VR.ticked = text => { const out = { done: 0, all: 0 }, look = n => { if (typeof n === "string") return; if (n[0] === "mark") { out.all++; if (n[1].done) out.done++; } n.slice(2).forEach(look); }; VR.markdown(text).forEach(look); return out; };
 
   // ---- code in colors. Words, strings, numbers and comments, by the family of the language:
   // enough to read it by, not a parser. A language it doesn't know stays plain.
@@ -165,7 +176,7 @@ globalThis.VR = globalThis.VR || {};
 
   // ---- a picture, a video or a page that the agent shows (internal/app/show.go). dir is the task's
   // folder; without one, or while the words are still coming, only its name is there.
-  let dir = null;
+  let dir = null, tick = null; // tick(line, on): what a click on a box does
   const shown = (file, name) => {
     const h = VR.h, at = dir, line = (...more) => h("span", { class: "no-show" }, VR.icon("image", 14), h("span", { class: "cut", title: file }, name), more);
     if (!at) return line();
@@ -200,9 +211,11 @@ globalThis.VR = globalThis.VR || {};
     if (tag === "src") return h("div", { class: "src" }, h("div", { class: "bar-top" }, h("span", { class: "grow" }, props.lang), VR.copyBtn("Copy the code", props.text)), h("pre", {}, h("code", {}, VR.painted(props.text, props.lang))));
     if (tag === "a") return h("a", { role: "link", tabindex: 0, title: props.page, onclick: () => VR.openPage(props.page), onkeydown: e => { if (e.key === "Enter") VR.openPage(props.page); } }, kids.map(element));
     if (tag === "show") return shown(props.file, kids[0]);
+    if (tag === "mark" && tick && props.at != null) { const does = tick; return h("button", { class: "tick can" + (props.done ? " on" : ""), role: "checkbox", "aria-checked": String(props.done), "aria-label": props.done ? "Done" : "To do", onclick: () => does(props.at, !props.done) }, props.done && VR.icon("check", 11)); }
     if (tag === "mark") return h("span", { class: "tick" + (props.done ? " on" : ""), role: "img", "aria-label": props.done ? "Done" : "To do" }, props.done && VR.icon("check", 11));
     if (tag === "table") return h("div", { class: "table" }, h("table", {}, kids.map(element)));
     return h(tag, props, kids.map(element));
   };
   VR.renderText = (text, place) => { dir = place || null; try { return VR.markdown(text).map(element); } finally { dir = null; } };
+  VR.renderChecklist = (text, does) => { tick = does; try { return VR.checklist(text).map(element); } finally { tick = null; } };
 })();

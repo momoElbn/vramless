@@ -242,6 +242,22 @@
     want.forEach((n, i) => was[i] ? morph(was[i], n) : old.append(filled(n)));
     was.slice(want.length).forEach(n => n.remove());
   }
+  // The side panel's edge: dragged, moved with the arrow keys, or double-clicked to have the first size back.
+  const widen = (wide, keep) => { S.wide = VR.fitPanel(wide, innerWidth); const p = app.querySelector(".panel"); if (p) p.style.setProperty("--wide", S.wide + "px"); if (keep) { const first = S.wide === VR.fitPanel(0, innerWidth); VR.keepPref({ panel: first ? 0 : S.wide }); } };
+  const grip = e => e.target.closest && e.target.closest(".panel > .grip");
+  document.addEventListener("pointerdown", e => {
+    const on = grip(e);
+    if (!on || e.button) return;
+    e.preventDefault(); // no text is selected on the way
+    const from = e.clientX, was = on.parentElement.offsetWidth, move = x => widen(was + from - x.clientX);
+    let moved = false;
+    const drag = x => { moved = true; move(x); }, end = () => { on.removeEventListener("pointermove", drag); on.removeEventListener("pointerup", end); on.removeEventListener("pointercancel", end); document.body.classList.remove("sizing"); if (moved) widen(S.wide, true); };
+    on.setPointerCapture(e.pointerId); // also over a page or the terminal
+    document.body.classList.add("sizing");
+    on.addEventListener("pointermove", drag); on.addEventListener("pointerup", end); on.addEventListener("pointercancel", end);
+  });
+  document.addEventListener("dblclick", e => { if (grip(e)) widen(0, true); });
+  document.addEventListener("keydown", e => { const on = grip(e), by = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (on && by) { e.preventDefault(); widen(on.parentElement.offsetWidth + by, true); } });
   const isFlow = key => /^(flow|live)-/.test(key); // live: what a command says
   const FULL = ["setup", "connect", "welcome"]; // the screens without the sidebar
   const atEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 40;

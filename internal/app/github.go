@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -48,8 +49,13 @@ type ghPull struct {
 }
 
 type ghCheck struct {
-	Name  string `json:"name"`
-	State string `json:"state"` // pass, fail, pending
+	Name     string    `json:"name"`
+	State    string    `json:"state"`              // pass, fail, pending
+	How      string    `json:"how,omitempty"`      // more about it: running or queued, skipped, cancelled
+	Workflow string    `json:"workflow,omitempty"` // what it is a part of
+	URL      string    `json:"url,omitempty"`      // where its log is
+	Started  time.Time `json:"started,omitzero"`
+	Done     time.Time `json:"done,omitzero"`
 }
 
 type ghIssue struct {
@@ -105,14 +111,11 @@ type ghPullJSON struct {
 type ghRollup struct {
 	Name, Context, Status, Conclusion, State string
 	WorkflowName, DetailsURL, TargetURL      string
-	StartedAt                                time.Time
+	StartedAt, CompletedAt                   time.Time
 }
 
 func (c ghRollup) check() ghCheck {
-	out := ghCheck{Name: c.Name, State: "pending"}
-	if out.Name == "" {
-		out.Name = c.Context
-	}
+	out := ghCheck{Name: cmp.Or(c.Name, c.Context), State: "pending", Workflow: c.WorkflowName, URL: cmp.Or(c.DetailsURL, c.TargetURL), Started: c.StartedAt, Done: c.CompletedAt}
 	result := c.Conclusion
 	if c.State != "" {
 		result = c.State
@@ -123,16 +126,25 @@ func (c ghRollup) check() ghCheck {
 	case "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE":
 		out.State = "fail"
 	}
+	switch {
+	case result == "SKIPPED":
+		out.How = "skipped"
+	case result == "CANCELLED":
+		out.How = "cancelled"
+	case out.State != "pending":
+	case c.Status == "IN_PROGRESS", c.State == "PENDING":
+		out.How = "running"
+	default:
+		out.How = "queued"
+	}
 	return out
 }
 
 func (p ghPullJSON) pull(r ghRepo) ghPull {
 	out := ghPull{Repo: r.Repo, Folder: r.Folder, Number: p.Number, Title: p.Title, Body: p.Body, URL: p.URL, State: strings.ToLower(p.State), Draft: p.IsDraft,
 		Branch: p.HeadRefName, Into: p.BaseRefName, Add: p.Additions, Del: p.Deletions, Updated: p.UpdatedAt, Checks: []ghCheck{}}
-	for _, c := range p.StatusCheckRollup {
-		if k := c.check(); !slices.Contains(out.Checks, k) {
-			out.Checks = append(out.Checks, k)
-		}
+	for _, c := range latest(p.StatusCheckRollup) {
+		out.Checks = append(out.Checks, c.check())
 	}
 	switch {
 	case out.State != "open":
@@ -421,6 +433,109 @@ func mergeFlag(repo ghRepo) string {
 // readyHandler says that a draft is ready for review.
 func (s *server) readyHandler(w http.ResponseWriter, r *http.Request) {
 	s.onPull(w, r, func(ghRepo) []string { return []string{"ready"} })
+}
+
+// onePullHandler reads one pull request again: GET ?folder=&n=. The page asks
+// often while its checks run, and everything else would be too much for that.
+func (s *server) onePullHandler(w http.ResponseWriter, r *http.Request) {
+	folder := r.URL.Query().Get("folder")
+	n, err := strconv.Atoi(r.URL.Query().Get("n"))
+	if err != nil || n <= 0 {
+		writeError(w, http.StatusBadRequest, errors.New("which pull request?"))
+		return
+	}
+	if !s.folderOK(w, folder) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	repo, err := s.ghRepo(ctx, filepath.Clean(folder))
+	var p ghPullJSON
+	if err == nil {
+		err = s.gh(ctx, repo.Folder, &p, "pr", "view", strconv.Itoa(n), "--repo", repo.Repo, "--json", ghPullFields)
+	}
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	now := p.pull(repo)
+	// The next read of everything may still come from before: it shouldn't say less.
+	if s.github.mu.TryLock() {
+		same := func(x ghPull) bool { return x.Repo == now.Repo && x.Number == now.Number }
+		if i := slices.IndexFunc(s.github.view.Pulls, same); i >= 0 {
+			s.github.view.Pulls = slices.Clone(s.github.view.Pulls) // an answer may be writing the old ones
+			s.github.view.Pulls[i] = now
+		}
+		s.github.mu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, now)
+}
+
+// pullText is what a person writes of a pull request.
+type pullText struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// editHandler changes a pull request's title and description (D105):
+// {"folder","n","title","body","was":{"title","body"}}. was is what the person
+// started from. When GitHub has something else by now, nothing is changed and
+// the answer is 412.
+func (s *server) editHandler(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Folder string
+		N      int
+		pullText
+		Was *pullText
+	}
+	if !readJSON(w, r, &in) || !s.folderOK(w, in.Folder) {
+		return
+	}
+	if strings.TrimSpace(in.Title) == "" || in.N <= 0 || in.Was == nil {
+		writeError(w, http.StatusBadRequest, errors.New("the pull request needs a title"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	repo, err := s.ghRepo(ctx, filepath.Clean(in.Folder))
+	at := fmt.Sprintf("repos/%s/pulls/%d", repo.Repo, in.N)
+	var now pullText
+	if err == nil {
+		err = s.gh(ctx, repo.Folder, &now, "api", at)
+	}
+	if err == nil && now != *in.Was {
+		s.dropGitHub()
+		writeError(w, http.StatusPreconditionFailed, errors.New("the pull request was changed on GitHub meanwhile"))
+		return
+	}
+	if err == nil {
+		err = s.patch(ctx, repo.Folder, at, pullText{strings.TrimSpace(in.Title), in.Body})
+	}
+	s.dropGitHub()
+	if err != nil {
+		writeError(w, http.StatusConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// patch sends v to GitHub from a file: a description can be longer than
+// Windows lets a command be.
+func (s *server) patch(ctx context.Context, folder, at string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("write the change: %w", err)
+	}
+	f, err := os.CreateTemp("", "vramless-pr-*.json")
+	if err != nil {
+		return fmt.Errorf("write the change: %w", err)
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("write the change: %w", err)
+	}
+	return s.gh(ctx, folder, nil, "api", at, "--method", "PATCH", "--input", f.Name())
 }
 
 // onPull runs one command of `gh pr` on {"folder", "n"}.

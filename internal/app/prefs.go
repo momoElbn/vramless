@@ -80,7 +80,12 @@ type Prefs struct {
 	// Suggest says when the message box proposes what to write next (D100):
 	// "free" only asks a model that costs nothing more, "always", or "never".
 	Suggest string `json:"suggest"`
+	// Panel is how wide the person made the side panel, in pixels; 0: as it
+	// comes. The page keeps it between that and a third of the window.
+	Panel int `json:"panel"`
 }
+
+const maxPanel = 10000
 
 // ModelRef is one model of the catalog: the provider and the model's id.
 type ModelRef struct {
@@ -165,7 +170,10 @@ var errBroken = errors.New("broken preferences")
 // was saved before may be gone since (an unplugged drive): it stays, or nothing
 // else could be saved.
 func validatePrefs(p Prefs, before []string) (Prefs, error) {
-	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU, Backup: p.Backup, Suggest: p.Suggest}
+	out := Prefs{Projects: []string{}, Model: p.Model, Plan: p.Plan, PlanAt: p.PlanAt, Access: p.Access, Effort: p.Effort, InPlace: p.InPlace, Profile: p.Profile, Quiet: p.Quiet, Limit: p.Limit, LimitStop: p.LimitStop, Helper: p.Helper, Local: p.Local, NoGPU: p.NoGPU, Backup: p.Backup, Suggest: p.Suggest, Panel: p.Panel}
+	if p.Panel < 0 || p.Panel > maxPanel {
+		return Prefs{}, errors.New("panel is a width in pixels")
+	}
 	if p.Limit < 0 || p.Limit > maxLimit {
 		return Prefs{}, fmt.Errorf("a daily limit is between $0 and $%d", maxLimit)
 	}
