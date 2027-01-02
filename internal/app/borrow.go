@@ -135,7 +135,7 @@ func isHere(host string) bool {
 // passModel sends a request on to a model server. away says for the person that
 // nothing answers, and refused what an answer means that isn't the model's.
 func (s *server) passModel(over http.RoundTripper, to *url.URL, away func(error) string, refused func(*http.Response) string) http.Handler {
-	return &httputil.ReverseProxy{
+	proxy := &httputil.ReverseProxy{
 		Transport:     over,
 		FlushInterval: -1, // the words come as they are written
 		ErrorLog:      slog.NewLogLogger(s.log.Handler(), slog.LevelDebug),
@@ -176,6 +176,7 @@ func (s *server) passModel(over http.RoundTripper, to *url.URL, away func(error)
 			sayToAgent(w, http.StatusBadGateway, away(err))
 		},
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { remote.PassOn(proxy, w, r) })
 }
 
 // saidError is a refusal in words for the person.
