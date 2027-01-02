@@ -294,7 +294,7 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 
 /* a command of the person's own, and the box while one is written */
 .ran { margin-left: 0; } .ran > .row { gap: 8px; } .ran .tool { flex: 1; min-width: 0; } .ran .name code { color: var(--ink); } .result a { color: #fff; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
-.box.runs { border-color: var(--muted); } .box.runs textarea { font-family: var(--mono); font-size: var(--md); } .strip .note { margin: 0; font-size: var(--sm); }
+.box.runs { border-color: var(--muted); } .box.runs textarea { font-family: var(--mono); font-size: var(--md); } .strip .note { margin: 0; font-size: var(--sm); } .strip .off { flex: 1 1 100%; } .strip .off .note { min-width: 200px; }
 .layer.copying { min-width: 120px; }
 
 /* a message the agent hasn't read yet */

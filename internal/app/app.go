@@ -53,6 +53,10 @@ type GPUStatus struct {
 	SignIn   bool     `json:"sign_in,omitempty"` // signing in to AWS fixes it
 	Team     string   `json:"team,omitempty"`    // a team's GPU: connected, or away: Start connects, and Stop disconnects
 	Boot     *GPUBoot `json:"boot,omitempty"`    // while it starts
+
+	// NoGateway: not in AWS yet, so no gateway runs and none of Vramless's
+	// models answers, the frontier ones either.
+	NoGateway bool `json:"no_gateway,omitempty"`
 }
 
 // GPUBoot is how far a start has got.

@@ -152,6 +152,7 @@ func (g *stackGPU) status(ctx context.Context) app.GPUStatus {
 	_, isUp, derr := tf.Deployed(r.dir)
 	if derr != nil || !isUp {
 		g.notDeployed(r, &st)
+		st.NoGateway = !g.gatewayAnswers(ctx, r)
 		return st
 	}
 	unknown := func(err error) app.GPUStatus {
@@ -169,6 +170,7 @@ func (g *stackGPU) status(ctx context.Context) app.GPUStatus {
 	}
 	if errors.Is(err, awsx.ErrNotFound) {
 		g.notDeployed(r, &st)
+		st.NoGateway = !g.gatewayAnswers(ctx, r) // not before AWS has everything
 		return st
 	}
 	if err != nil {
@@ -295,6 +297,15 @@ func (g *stackGPU) Keep(ctx context.Context) error {
 		return fmt.Errorf("keep the GPU on: %w", err)
 	}
 	return nil
+}
+
+// gatewayAnswers says whether the stack's gateway runs. It is asked only of a
+// stack that isn't in AWS: keepGateway starts none for it (D106).
+func (g *stackGPU) gatewayAnswers(ctx context.Context, r stackRef) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	name, err := g.env.gatewayStack(ctx, gatewayBaseURL(r.stack.Gateway.Listen))
+	return err == nil && name == r.name
 }
 
 // notDeployed is the status of a stack that isn't in AWS: being created by

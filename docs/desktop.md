@@ -115,6 +115,8 @@ AWS counts a GPU in your quota until it is really off. If your quota fits one, *
 
 **Start** and **Stop** are for the GPU alone. While it is off, your frontier model answers, billed by use, and your next message to the GPU's model starts the GPU again.
 
+A GPU that you saved and never started has nothing in AWS yet. The message box then says that it isn't started, with **Start** and **Choose another model**, and sends nothing to it. In the list of models it is "Your GPU in AWS, not started": a model on your own hardware has its own line.
+
 Closing the window ends the agents and the gateway they use. The GPU then turns itself off after its idle time: press **Stop** first if you're done for the day.
 
 ### Work without a GPU

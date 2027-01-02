@@ -137,8 +137,12 @@ func TestAppGPUNotDeployed(t *testing.T) {
 	}
 	g, fs := newTestGPU(t, h)
 	st := g.Status(context.Background())
-	if st.State != "not_deployed" || st.SignIn {
-		t.Errorf("status = %+v, want not_deployed: the setup screen does it", st)
+	if st.State != "not_deployed" || st.SignIn || st.NoGateway {
+		t.Errorf("status = %+v, want not_deployed with a gateway: the setup screen does it", st)
+	}
+	g.env.gatewayStack = func(context.Context, string) (string, error) { return "", errors.New("connection refused") }
+	if st := g.Status(context.Background()); st.State != "not_deployed" || !st.NoGateway {
+		t.Errorf("status = %+v, want no gateway: nothing answers until Start", st)
 	}
 	if awsCalls != 0 {
 		t.Errorf("status called AWS %d times for a stack that isn't deployed", awsCalls)

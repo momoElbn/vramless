@@ -172,6 +172,20 @@ VR.hasOther = S => !!S.prefs.local || (S.accounts || []).some(a => a.using.lengt
 VR.localPlace = S => ((S.prefs || {}).local || {}).computer_name || "";
 // They work without their GPU (D75): what is set up in AWS waits, and its models can't answer.
 const without = state => !!(state.prefs && state.prefs.no_gpu), gone = (state, m) => without(state) && !!m && m.providerID === "vramless";
+// Their GPU was never started, or was deleted: until its Start no gateway runs, so none of Vramless's models
+// answers (D106). {text, go}: what the message box says, and its button. null when m can answer.
+VR.notStarted = (state, m) => {
+  const g = state.gpu, s = state.setup;
+  if (!g || !g.no_gateway || !m || m.providerID !== "vramless") return null;
+  const saved = !!(s && s.configured && s.gpu), name = VR.answers(state, m).text;
+  if (g.state === "starting") return { text: "Your GPU is being set up in AWS. You can send once that is done." };
+  if (g.state !== "not_deployed") return null;
+  return saved ? { text: `Your GPU isn't started, so ${name} can't answer. AWS bills it while it's on.`, go: "Start" } : { text: `${name} needs a GPU in your AWS account, and none is set up.`, go: "Set up" };
+};
+const refused = text => /ECONNREFUSED|unable to connect/i.test(text || "");
+// What went wrong with a task's model. Nobody can do anything with a network's error code.
+VR.errorText = (m, text) => !text ? "The agent stopped with an error." : !refused(text) ? text
+  : m && m.providerID === "vramless" ? "Your models couldn't be reached, so the agent stopped." : "The model's server didn't answer. Look whether it runs, or choose another model.";
 VR.withoutGpu = models => models.filter(m => m.providerID !== "vramless");
 
 const AGY = "antigravity"; // the provider of a Google account's models, which Antigravity runs
@@ -657,7 +671,7 @@ VR.branchAsk = (t, req) => {
 // Whether the agent waits for the person to sign in to AWS: its gateway says so.
 VR.awaitsAws = t => !!t.retry && !!t.model && t.model.providerID === "vramless" && /AWS sign-in|AWS refuses/.test(t.retry);
 // Why there is no answer yet. Vramless's own gateway may just be starting.
-VR.retryText = t => VR.awaitsAws(t) && /sign-in has ended/.test(t.retry) ? "Your AWS sign-in has ended. This goes on once you sign in" : t.model && t.model.providerID === "vramless" && /ECONNREFUSED|unable to connect/i.test(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
+VR.retryText = (t, state) => state && refused(t.retry) && VR.notStarted(state, t.model) ? (state.gpu.state === "starting" ? "Your GPU is being set up in AWS" : "Your GPU isn't started") : VR.awaitsAws(t) && /sign-in has ended/.test(t.retry) ? "Your AWS sign-in has ended. This goes on once you sign in" : t.model && t.model.providerID === "vramless" && refused(t.retry) ? "Connecting to your models" : "Trying again: " + t.retry;
 // What the task waits for, in a word.
 VR.asksFor = (t, child) => (t.asks.find(r => !child || r.sessionID === child) || {}).action === "form" ? "Answer" : "Approve";
 VR.statusOf = t => t.asks.length ? "needs-you" : t.running ? "running" : "idle";

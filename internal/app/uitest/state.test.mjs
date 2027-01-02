@@ -789,6 +789,30 @@ test("only a branch command in the task's own folder is the app's to answer", ()
   assert.equal(VR.branchAsk(t({ command }), { ...req, resources: [command, "x"] }), null);
 });
 
+test("a GPU that was never started is said, and nothing is sent to it", () => {
+  const own = { providerID: "vramless", id: "qwen4-35b" }, front = { providerID: "vramless", id: "ergo" }, local = { providerID: "local", id: "qwen4" };
+  const setup = { configured: true, gpu: true, fallback: "off", hybrid: "off", models: [{ id: "qwen4-35b", served: "qwen4-35b", family: "Qwen4" }], frontier: [{ id: "ergo", served: "ergo", name: "Ergo" }], bedrock: [] };
+  const state = (gpu, more) => ({ setup: { ...setup, ...more }, models: [own, front, local], prefs: {}, gpu }), never = { state: "not_deployed", no_gateway: true };
+  same(VR.notStarted(state(never), own), { text: "Your GPU isn't started, so Qwen4 can't answer. AWS bills it while it's on.", go: "Start" });
+  assert.match(VR.notStarted(state(never), front).text, /Ergo can't answer/, "no gateway runs for it either");
+  assert.equal(VR.notStarted(state(never, { configured: false }), own).go, "Set up");
+  assert.equal(VR.notStarted(state(never), local), null, "their own hardware needs no GPU in AWS");
+  assert.equal(VR.notStarted(state({ state: "off" }), own), null, "a message starts one that is only off");
+  assert.equal(VR.notStarted(state({ state: "not_deployed" }), own), null, "a gateway runs");
+  assert.equal(VR.notStarted(state(null), own), null, "not known yet");
+  const first = VR.notStarted(state({ state: "starting", no_gateway: true }), own);
+  assert.ok(/being set up/.test(first.text) && !first.go);
+
+  const retry = "ECONNREFUSED: Unable to connect. Is the computer able to access the url?";
+  assert.equal(VR.retryText({ model: own, retry }, state(never)), "Your GPU isn't started");
+  assert.equal(VR.retryText({ model: own, retry }, state({ state: "starting", no_gateway: true })), "Your GPU is being set up in AWS");
+  assert.equal(VR.retryText({ model: own, retry }, state({ state: "off" })), "Connecting to your models");
+  assert.match(VR.errorText(own, retry), /^Your models couldn't be reached/);
+  assert.match(VR.errorText(local, retry), /^The model's server didn't answer/);
+  assert.equal(VR.errorText(own, "Too long"), "Too long");
+  assert.equal(VR.errorText(own, ""), "The agent stopped with an error.");
+});
+
 test("a gateway that is starting isn't shown as an error", () => {
   const retry = "ECONNREFUSED: Unable to connect. Is the computer able to access the url?";
   assert.equal(VR.retryText({ model: { providerID: "vramless", id: "x" }, retry }), "Connecting to your models");

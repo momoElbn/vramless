@@ -1282,6 +1282,14 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **The checks** of the pull request on screen are read every 10 seconds while they run, and only that pull request is. Reading all projects that often would use up what GitHub allows.
 
+## D106: A GPU that was never started says so
+
+**Decision.** (2027-01-01) While the stack isn't in AWS and no gateway runs, the message box says that the GPU isn't started, with Start and "Choose another model". Nothing is sent to Vramless's models until then. The status says it with `no_gateway`. While the first Start sets the stack up, the box says that too. The picker calls the model "Your GPU in AWS, not started", and a refused connection in the conversation is said in words.
+
+**Why.** The app starts a gateway only for a stack that is in AWS. A GPU that was saved and never started, or was deleted, left its model in the picker with nothing behind it: the task said "Connecting to your models" until opencode gave up, then showed "ECONNREFUSED". The same model on the person's own hardware can have nearly the same name, so the picker has to say which one is in AWS.
+
+**Start stays a click.** A message starts a GPU that is only off, because the person set it up and started it once. The first Start makes resources in their AWS account, so a message alone doesn't do it.
+
 ---
 
 ## Research behind the decisions
