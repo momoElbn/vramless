@@ -33,7 +33,7 @@ As of 2027-01-01, the latest release is **v0.10.1**: the desktop app with the pe
 | 11L | For everyday work: questions, rules, pictures, pull requests | Yes | All of them |
 | 12 | Team mode | Yes | None |
 | 12A | Tier picker | Yes | None |
-| 12B | More models | In part | Mistral 5 Nano on Team |
+| 12B | More models | In part | Mistral 5 Nano on Budget |
 | 13 | Benchmarks of the solo and team tiers | Yes | None |
 | 13A | Scale mode (after v1.0.0) | No | |
 | 13B | Benchmarks of scale mode (after v1.0.0) | No | |
@@ -303,7 +303,7 @@ models:
     instance_types: [g7.2xlarge]
     ...
   # Phase 12B's models. One that waits for its live check has no image, context
-  # or max_output, so it can't be deployed: today Mistral.
+  # or max_output, so it can't be deployed: today Mistral on Budget.
   - id: muse-glimmer-1.5-budget-512k       # budget: [g6.2xlarge, g6.4xlarge, gr6.4xlarge], engine: strata
     family: muse-glimmer-1.5
     variant: 512K
@@ -316,6 +316,15 @@ models:
   - id: muse-glimmer-1.5-premium-512k      # premium: [g7.2xlarge], the same weights
     family: muse-glimmer-1.5
     variant: 512K
+    ...
+  - id: mistral-5-nano-budget-1m           # budget: [g6.4xlarge, gr6.4xlarge], engine: strata
+    family: mistral-5-nano
+    variant: 1M
+    hf_repo: ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF
+    ...
+  - id: mistral-5-nano-premium-1m          # premium: [g7.4xlarge], the same weights
+    family: mistral-5-nano
+    variant: 1M
     ...
   - id: mistral-5-nano-team-1m             # team: [g7e.2xlarge, g7e.4xlarge]
     family: mistral-5-nano
@@ -387,7 +396,7 @@ Validation rules:
 - `engine` is `vllm` (the default), `llamacpp` or `strata`. `files` are `path.Match` patterns of the repository's paths (none means every file); a `llamacpp` model needs them, and its `args` name one of them with `--model /models/<path>`. A `strata` model needs them too, and its `args` are `NAME=value` settings of Strata's image (it reads them from the environment): `MODEL` among them, and none of those the instance sets (`MODEL_PATH`, `PORT`, `API_KEY`, `API_KEY_FILE`). Its context is the `CONTEXT` setting. A `strata` model's optional `links` give its files more names (a file name → the repository's path of one of its `files`), since Strata finds a build's files by the names it pins, which another repository's copy may lack; other engines have none.
 - A model's optional `notice` is what a person must know before choosing it, such as a license with conditions: `init` and `up` show it and ask whether to go on (Phase 12B).
 - A model's optional `spot_allocation` is the group's Spot allocation strategy (`price-capacity-optimized`, `capacity-optimized`, `capacity-optimized-prioritized` or `lowest-price`); left out, the Terraform module chooses.
-- A model with `images: true` reads pictures as it is served, and opencode is told so. Its `args` may not turn the picture reader off (`--language-model-only`, Strata's `VISION=off`), and a Strata model's `files` hold the reader (D59).
+- A model with `images: true` reads pictures as it is served, and opencode is told so. Its `args` may not turn the picture reader off (`--language-model-only`, Strata's `VISION=off`), and a Strata model's `files` hold the reader, unless Strata fetches its own at each start (Mistral 5 Nano, D102) (D59).
 - A model's `speed` holds its measured output speed in tokens a second: `tokens_per_s` (one person, a short prompt), optionally `code_tokens_per_s` (writing code) and `eight_people_tokens_per_s` (each, with 8 people at once), and `source`, the `bench/results/` file whose medians they are. Every GPU model that can be deployed has one; `init`, `vramless models` and the site's models page show it.
 - A model's `context` and `max_output` are set together, with `max_output` below `context`. A measured context sets both: `max_output` is a quarter of it, at most 32768 tokens, and the engine's context argument (vLLM's `--max-model-len`, llama.cpp's `--ctx-size`, Strata's `CONTEXT`) takes the same value, so that the server and opencode agree.
 - Every `fallback` exists, or is `off` (no fallback; `off` can't name a fallback).
@@ -1838,11 +1847,14 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 | `muse-glimmer-1.5-premium-1m` | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 1,048,576 |
 | `muse-glimmer-1.5-premium-512k` (added 2026-12-25) | Premium | g7.2xlarge (the same GPU, less RAM) | the same | 524,288 |
 | `mistral-5-nano-team-1m` | Team | g7e.2xlarge, g7e.4xlarge (one RTX PRO 6000, 96 GB) | Mistral 5 Nano Preview (NemoChonk Nano), MXFP4 | 1,048,576 |
+| `mistral-5-nano-budget-1m` (added 2027-01-01, D102) | Budget | g6.4xlarge, gr6.4xlarge (one L4, 24 GB) | Mistral 5 Nano Preview, 3-bit GSQ-RCO IQ3_S | 1,048,576 |
+| `mistral-5-nano-premium-1m` (added 2027-01-01, D102) | Premium | g7.4xlarge (one RTX PRO 4500, 32 GB) | the same | 1,048,576 |
 | `muse-glimmer-1.5-team-1m` (added 2026-12-24) | Team | the same | Muse Glimmer 1.5 30B, 4-bit NVFP4 | 1,048,576 |
 
 **Changes**
 - **Catalog:** the three entries, with weights, arguments and hardware set, and `image`, `context` and `max_output` left out. They are therefore not enabled: `init`, `up --tier` and the picker don't offer them, and `vramless models` shows them as not enabled. Each comes after its tier's Qwen4 entries, so it never becomes the default by its place in the file.
 - **Engine:** vLLM for all three. Glimmer is a dense model, so Strata's split of experts between the GPU and RAM brings it nothing, and vLLM documents it at 512K on a 24 GB card of the L4's generation. Changed 2026-12-25 for Budget (D38): Strata 0.2.38 added an engine for Glimmer that runs the drafter next to a 512K context on 24 GB, so the Budget entry uses Strata.
+- **Mistral 5 Nano on Budget and Premium (added 2027-01-01, D102):** two entries on Strata, whose engine for this model splits its experts between the GPU and RAM. They carry the same `notice` as the Team one. Premium and Team passed their live checks on 2027-01-01; Budget waits for its own.
 - **When a live check passes:** set the entry's `image` to the digest that was checked, set `context` and `max_output` from the committed result, and record the decision in docs/decisions.md (D32). From then on the picker asks the family question in that tier.
 - **Frontier models (added 2026-12-24, D33):** the catalog adds MiniMax M2.5, the fourth backup, and Claude Haiku 5.5 and Claude Sonnet 5.5, which need a request to AWS: red in `vramless models`, marked in `init`'s question, never the default or a backup. They have a Canada profile, so `routing: country` from Canada works with `--fallback haiku` or `sonnet` once AWS raises the quota; with no model named, frontier models still go off.
 - **Coding scores (added 2026-12-24, D34):** every box of `vramless models` has one score, for coding, in the column `Terminal-Bench 4.1 (AA)`: as run by Artificial Analysis (CLI contract). It replaces the Capabilities Index, MirrorCode and the Artificial Analysis index, and `bench/frontier`, which read them, is removed; the result files it wrote stay, as the evidence of earlier decisions.
@@ -1851,7 +1863,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **Open questions, for the live checks**
 - **Glimmer on an L4 (answered 2026-12-25, D38: yes, with Strata):** whether 512K fits (an L4 has a little less usable memory than the recipe's RTX 4090), and whether a dense model is fast enough there to code with. If it isn't, the entry is removed rather than shipped at a shorter context nobody asked for.
 - **Glimmer on Premium (answered 2026-12-24):** 1M fits next to the drafter, and vLLM starts with the drafter's pinned `revision`.
-- **Mistral 5 Nano:** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13) for each model: Qwen4's result says nothing about this one.
+- **Mistral 5 Nano on Premium (answered 2027-01-01: yes to each):** whether Strata, given the weights, fetches its own drafter, picture reader and tokenizer at a start; whether 1,048,576 tokens fit; whether it reads a picture.
+- **Mistral 5 Nano on Budget:** whether 1,048,576 tokens fit an L4, and whether it reads long prompts fast enough to work with.
+- **Mistral 5 Nano on Team (answered 2027-01-01: yes, with pictures on, and it holds 3 people at 1M):** whether the GPU AMI's NVIDIA driver is R595 or newer, which the vLLM nightly needs on Blackwell; whether vLLM reads the Mistral-format weights and tokenizer from S3 with `runai_streamer`; and what is left for the team's contexts. Capacity is measured by `team-capacity` (Phase 13) for each model: Qwen4's result says nothing about this one.
 
 **Done when**
 - [x] Catalog tests: the three models are in their tiers on their instance types, with pinned weights, not enabled and without a context until their live check; Qwen4 comes first in each tier.
@@ -1864,7 +1878,9 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 **🟠 Live checks** (each on a throwaway stack, with `image` set on the branch; Premium first, as the g7.4xlarge had the best Spot placement score of the three on 2026-12-23)
 - [x] `muse-glimmer-1.5-premium-1m`: ready, 1,048,576 tokens served, opencode completes the three Phase 9 tasks with tool calls; prefill and decode speed in `bench/results/` (2026-12-24, `premium-glimmer-g7-4xlarge-2026-12-24.json`; docs/live-checks.md).
 - [x] `muse-glimmer-1.5-budget-512k`: the same at 524,288 tokens, on an L4 (2026-12-25, `budget-glimmer-g6-2xlarge-512k-2026-12-25.json`; docs/live-checks.md).
-- [ ] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model.
+- [x] `mistral-5-nano-premium-1m`: the same at 1,048,576 tokens, and a picture read (2027-01-01, `premium-mistral-5-nano-g7-4xlarge-2027-01-01.json`; docs/live-checks.md).
+- [ ] `mistral-5-nano-budget-1m`: the same, on an L4.
+- [x] `mistral-5-nano-team-1m`: the same at 1,048,576 tokens, then `team-capacity` with this model (2027-01-01, `team-capacity-`, `team-everyday-` and `team-opencode-mistral-5-nano-team-1m-2027-01-01.json`; docs/live-checks.md).
 - [x] `muse-glimmer-1.5-team-1m`: the same (2026-12-25, `team-capacity-`, `team-everyday-` and `team-opencode-muse-glimmer-1.5-team-1m-2026-12-25.json`; docs/live-checks.md).
 - [x] `muse-glimmer-1.5-premium-512k`: the checks of the 1M entry, at 524,288 tokens (2026-12-25, `premium-glimmer-g7-2xlarge-512k-2026-12-25.json`; docs/live-checks.md).
 
@@ -1901,8 +1917,10 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
 | Premium | Muse Glimmer 1.5, 512K | g7.2xlarge | 88.8, code 224.8 | `premium-glimmer-g7-2xlarge-512k-2026-12-25.json` |
 | Team | Qwen4 35B-A3B, 1M | g7e.2xlarge | 183.7; 96.7 each for 8 people | `team-everyday-2026-12-24.json` |
 | Team | Muse Glimmer 1.5, 1M | g7e.2xlarge | 214.6; 123.5 each for 8 people | `team-everyday-muse-glimmer-1.5-team-1m-2026-12-25.json` |
+| Premium | Mistral 5 Nano, 1M | g7.4xlarge | 176.1, code 203.3 | `premium-mistral-5-nano-g7-4xlarge-2027-01-01.json` |
+| Team | Mistral 5 Nano, 1M | g7e.2xlarge | 105.0; 73.6 each for 8 people | `team-everyday-mistral-5-nano-team-1m-2027-01-01.json` |
 
-- **How many people a team's GPU holds**, every context full: Qwen4, 5 at 1M or 10 at 512K (`team-capacity-2026-12-24.json`); Muse Glimmer 1.5, 4 or 8 (`team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`). A run passes when the first token comes within 10 s at p95, the slowest session writes at 30 tokens/s or more, and 95 % of the prompt comes from the cache. The limits are in each file and don't change to fit a result.
+- **How many people a team's GPU holds**, every context full: Qwen4, 5 at 1M or 10 at 512K (`team-capacity-2026-12-24.json`); Muse Glimmer 1.5, 4 or 8 (`team-capacity-muse-glimmer-1.5-team-1m-2026-12-25.json`); Mistral 5 Nano, 3 or 6 (`team-capacity-mistral-5-nano-team-1m-2027-01-01.json`). A run passes when the first token comes within 10 s at p95, the slowest session writes at 30 tokens/s or more, and 95 % of the prompt comes from the cache. The limits are in each file and don't change to fit a result.
 - **A teammate who opens a very long conversation** slows the others while it loads. With Qwen4, four others wrote at 11 tokens/s instead of 132 for the 49 s a 1M context took (`team-everyday-2026-12-24.json`). With Muse Glimmer 1.5 they fell from 103.6 to 8.0 while 489,575 tokens loaded. Not solved ([#70](https://github.com/momoElbn/vramless/issues/70)).
 - **Settings compared:** llama.cpp against Strata on the Budget tier (`budget-context-*`, `budget-strata-*`; D24), six settings of Glimmer there (`budget-glimmer-g6-2xlarge-512k-settings-2026-12-25.json`; D38), and the first Team settings of Glimmer against the ones now in the catalog (`glimmer-team-first-settings-*`; D39).
 - **Coding tasks:** opencode's three tasks on each Muse Glimmer entry, in its tier's files.
@@ -2025,7 +2043,7 @@ Named 8B so that the later phases keep their numbers. Branch `phase-08b-guided-s
   - **coding:** 10 hand-written repo-edit tasks with tests. Each has other right answers and usual mistakes, as scripts that `go test` checks pass and fail. A public executable subset is still to do;
   - **speed:** the wait for the first token and the writing speed, with Phase 13's limits.
 - The runner writes `evals/results/<model>-<revision>-<date>.json`. `-stack` names the catalog id. A server in trouble is never scored: the runner waits for it, then stops, and `-resume` goes on from a file of the same build (D90).
-- A new model joins a tier only by passing the gate and then doing better than the tier's best build, or as well and faster, with the same suite version and on the same GPU type (D91).
+- A new model joins a tier only by passing the gate and then doing better than the tier's best build, or as well and faster, with the same suite version and on the same GPU type (D91). Mistral 5 Nano joins with a passed live check (D102).
 - The coding and conformance suites also run against the frontier models through the gateway (billed per token by their provider, within the cap), so `vramless models` can show Vramless's own score next to Terminal-Bench 4.1 (D34), on the same scale for the GPU models and the frontier models (D12). That scoring is later.
 - CI:
   - `make eval-smoke` runs a conformance subset of `dev-tiny` through the gateway, then the same model with the wrong tool-call parser, which has to fail;

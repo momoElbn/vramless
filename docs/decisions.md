@@ -1098,6 +1098,8 @@ Why Vramless is built the way it is: each decision, the reason, and what was tur
 
 ## D91: A new model joins a tier only by doing better than the tier's best build, or as well and faster
 
+> Mistral 5 Nano is an exception: D102.
+
 **Decision.** (2026-12-31) A model that a tier doesn't have yet is run through the evals with the same suite version and on the same GPU type as the tier's best build. **It must pass the gate:** conformance of at least 90 %, every valid-json case, and both speed limits. Then it joins the tier in one of two ways:
 
 - **Better, and at most a bit slower:** its coding score is at least 2 tries above the best build's (2 of 30 tries, 6.7 points), its conformance share is not lower, and it writes at least 90 % as fast (tokens a second, p50).
@@ -1238,6 +1240,23 @@ The tier's best build is the one with the highest coding score, then the highest
 **It says why it doesn't start.** An antivirus that stopped Vramless can keep its files shut until the computer starts again. The app then ended without a word, since the first thing it does is open its log. Now a dialog names the file and says what to do.
 
 **Known limits.** A task from before this opens a terminal until it is set up again: turn **Start Vramless when I log in to this computer** off and on, or run `vramless up` for the gateway's.
+
+## D102: Mistral 5 Nano on every tier, for its intelligence
+
+**Decision.** (2027-01-01) **Mistral 5 Nano** is offered on Budget, Premium and Team as one more choice, without D91's comparison with the tier's best build: it may write slower than Qwen4. On each tier it joins once its live check passes; until then the entry can't be deployed. It reads pictures on every tier, like the other models (D59). Its evals are run and published, and don't block it: on Premium and on Team it missed D91's gate by one valid-json case. Qwen4 stays every tier's default.
+
+- **Budget and Premium** run IST Austria's 3-bit GSQ-RCO build (IQ3_S) on Strata, at 1,048,576 tokens: one L4 (g6.4xlarge, gr6.4xlarge) and one RTX PRO 4500 (g7.4xlarge). The model is a mixture of experts bigger than either GPU: Strata keeps the experts used most on the GPU and the rest in RAM.
+- **Team** keeps its entry from Phase 12B, the original weights on vLLM, now with pictures.
+
+**Why.** The maintainer chose it for its intelligence: [Artificial Analysis's Intelligence Index](https://artificialanalysis.ai/models/comparisons/mistral-5-0-nano-vs-muse-glimmer-1-5-vs-qwen4-35b-a3b) ranks it above Muse Glimmer 1.5 and Qwen4 35B-A3B (read 2027-01-01). On Terminal-Bench, the coding score `vramless models` shows, it is above Qwen4 and just below Glimmer (`bench/results/coding-2026-12-24.json`). Qwen4 is there for whoever wants speed, so a slower model that knows more is a real choice.
+
+**What was measured on Premium** (2027-01-01, `bench/results/premium-mistral-5-nano-g7-4xlarge-2027-01-01.json`): 1,048,576 tokens served, a password found in a prompt of 962,123 tokens, a picture read, and opencode's three tasks done without a failed tool call. It writes prose at 176.1 tokens/s and code at 203.3. In the evals it passed 30 of 30 coding tries and 49 of 50 conformance cases, at 162.6 tokens/s: as good as the tier's best build and faster, which is D91's second way in. The case it missed (`json-edit-multiline`) was a look at the project's files before the edit, not broken JSON; Qwen4 and Muse Glimmer 1.5 each have 14 of those 15 cases on Premium too (`evals/results/`).
+
+**What was measured on Team** (2027-01-01, one g7e.2xlarge): a made-up label found in a prompt of 952,617 tokens, a picture read, and the three tasks done without a failed tool call (`bench/results/team-opencode-mistral-5-nano-team-1m-2027-01-01.json`). It holds 3 people with full 1M contexts, and 8 when all have 512K (`bench/results/team-capacity-mistral-5-nano-team-1m-2027-01-01.json`): 6 context units, one or two people fewer at 1M than the other models. With conversations of 100,000 tokens it answers 8 people at 73.6 tokens/s each and passes with 24; 32 fail (`bench/results/team-everyday-mistral-5-nano-team-1m-2027-01-01.json`, measured with the picture reader off). In the evals it passed 30 of 30 coding tries and 49 of 50 conformance cases, at 90.3 tokens/s, about half of Qwen4's speed there. By D91 it wouldn't have joined; this decision lets it.
+
+**Known limits.** Not run on an L4 yet, nor on a g7e.4xlarge, which has the same GPU as the g7e.2xlarge and more RAM. A fourth person at 1M makes vLLM read whole contexts again, and everyone waits for minutes. While a teammate loads a 1M context (188 s), the others fall to a few tokens/s, as with the other models. Asked for a password hidden in a long prompt, it refused once to repeat it. Strata's engine for this model reads only Strata's own drafter, picture reader and tokenizer, which are in another repository than the weights: Strata fetches them from Hugging Face at each start, checksummed, as vLLM does Glimmer's drafter.
+
+**Turned down.** The g6.2xlarge and g7.2xlarge (32 GiB of RAM is tight for the experts that don't fit the GPU). The g6e's 48 GB GPU, which holds the whole build: another GPU type to check, not in ca-central-1, and for later. Changing D91 for every model: this is one model, chosen for a reason the evals don't measure.
 
 ## D103: A connection that fails says why
 

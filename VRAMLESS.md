@@ -64,7 +64,7 @@ With your own hardware or an AI account, the models are the ones you have there.
 | **Premium** | RTX PRO 4500, 32 GB (`g7.4xlarge`, `g7.2xlarge`) | Qwen4 35B-A3B, 4-bit | Strata | 1M, or 512K on the smaller one |
 | **Team** | RTX PRO 6000, 96 GB (`g7e.2xlarge`, `g7e.4xlarge`) | Qwen4 35B-A3B, FP8 | vLLM | 1M or 512K for each person |
 
-- **Muse Glimmer 1.5 30B** is a second choice on every tier (D32, D37, D38). **Mistral 5 Nano** is in the catalog for Team, but can't be deployed until it passes a live check.
+- **Muse Glimmer 1.5 30B** is a second choice on every tier (D32, D37, D38). **Mistral 5 Nano** is a third choice on Premium and Team (D102); on Budget it waits for its live check.
 - **Without a tier**, `vramless up` uses Qwen4 FP8 on the Team tier's GPU, for one person (D14).
 - **Frontier models** are too big for one GPU, so they are hosted. The default is Amazon Ergo 1.0 on Bedrock (D23), with DeepSeek V3.2 and MiniMax M2.5 as backups (D22). Kimi K3.1, Claude Haiku 5.5 and Claude Sonnet 5.5 are the other choices.
 

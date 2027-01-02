@@ -41,6 +41,19 @@
       "spot_high": null,
       "coding": 33.3,
       "coding_version": "Made up (max)"
+    },
+    {
+      "id": "mistral-5-nano-budget-1m",
+      "enabled": false,
+      "instance_types": [
+        "g6.4xlarge",
+        "gr6.4xlarge"
+      ],
+      "context": 0,
+      "speed": null,
+      "spot_low": null,
+      "spot_high": null,
+      "coding": null
     }
   ],
   "premium": [
@@ -109,6 +122,22 @@
       "spot_high": null,
       "coding": 33.3,
       "coding_version": "Made up (max)"
+    },
+    {
+      "id": "mistral-5-nano-premium-1m",
+      "enabled": true,
+      "instance_types": [
+        "g7.4xlarge"
+      ],
+      "context": 1048576,
+      "speed": {
+        "tokens_per_s": 176.1,
+        "code_tokens_per_s": 203.3,
+        "source": "bench/results/premium-mistral-5-nano-g7-4xlarge-2027-01-01.json"
+      },
+      "spot_low": null,
+      "spot_high": null,
+      "coding": null
     }
   ],
   "team": [
@@ -132,13 +161,17 @@
     },
     {
       "id": "mistral-5-nano-team-1m",
-      "enabled": false,
+      "enabled": true,
       "instance_types": [
         "g7e.2xlarge",
         "g7e.4xlarge"
       ],
-      "context": 0,
-      "speed": null,
+      "context": 1048576,
+      "speed": {
+        "tokens_per_s": 105,
+        "eight_people_tokens_per_s": 73.6,
+        "source": "bench/results/team-everyday-mistral-5-nano-team-1m-2027-01-01.json"
+      },
       "spot_low": null,
       "spot_high": null,
       "coding": null
