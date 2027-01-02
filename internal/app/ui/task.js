@@ -39,8 +39,8 @@
   }
 
   // What went wrong with the model, in opencode's own words.
-  const problem = e => e.type === "aborted" ? h("p", { class: "faint", style: "font-size:var(--md)" }, "Stopped")
-    : h("p", { class: "err" }, e.message || "The agent stopped with an error.");
+  const problem = (e, m) => e.type === "aborted" ? h("p", { class: "faint", style: "font-size:var(--md)" }, "Stopped")
+    : h("p", { class: "err", title: e.message }, VR.errorText(m, e.message));
   const total = list => [list.reduce((n, f) => n + (f.additions || 0), 0), list.reduce((n, f) => n + (f.deletions || 0), 0)];
 
   // One sentence of what the agent thinks, under everything else. A sentence stays long enough
@@ -121,18 +121,18 @@
         if (!tools) out.push(tools = h("div", { class: "tools" }));
         tools.append(toolRow(t, p));
       }
-      if (m.error) add(problem(m.error));
+      if (m.error) add(problem(m.error, m.model || t.model));
     }
     if (!t.running) foot();
     const last = msgs[msgs.length - 1];
-    if (t.error && !undone && !(last && last.error)) add(problem(t.error));
+    if (t.error && !undone && !(last && last.error)) add(problem(t.error, t.model));
     // While the agent runs: what it thinks. The light moves over it when nothing else moves.
     const movingTool = msgs.some(m => m.content && m.content.some(p => p.type === "tool" && ["streaming", "running"].includes(p.state.status)));
     if (t.compacting) add(h("div", { class: "working" }, h("span", { class: "name" }, "Summing up the conversation")));
     else if (t.running && !t.asks.length && !openText) {
       const thinks = t.retry ? "" : thought(t, seen);
       if (thinks) add(h("div", { class: "thought" + (movingTool ? "" : " working") + (seen.turn ? " turned" : ""), title: thinks }, I("brain", 15), h("span", { class: "name" }, thinks)));
-      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? VR.retryText(t) : t.step || "Working")));
+      else if (!movingTool) add(h("div", { class: "working" }, h("span", { class: "name" }, t.retry ? VR.retryText(t, S) : t.step || "Working")));
       if (VR.awaitsAws(t)) add(h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: () => VR.openConnect({ again: true }) }, "Sign in to AWS")));
     }
     if (!t.top && (!t.running || t.asks.length) && S.changes.length) add(h("button", { class: "changed", onclick: () => VR.set({ panel: "changes" }) },
@@ -260,7 +260,7 @@
     const g = VR.modelGroups(S.setup, agy == null ? S.models : S.models.filter(m => VR.agyModel(m) === agy)), option = (group, name, sub, brand) => m => ({ id: idOf(m), group, name: name(m) || m.name || m.id, sub: sub(m), logo: brand(m) || VR.brand(m.id) || VR.brand(m.name) });
     const own = m => VR.ownModel(S.setup, m), bed = m => VR.bedrockOf(S.setup, m), front = m => m.providerID === "vramless" && S.setup && S.setup.frontier.find(f => f.served === m.id || f.id === m.id), none = () => null;
     return [...g.vramless.map(option("Vramless", m => (own(m) || {}).family || (bed(m) || front(m) || {}).name,
-      m => own(m) ? "Your GPU" : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
+      m => own(m) ? "Your GPU in AWS" + (VR.notStarted(S, m) ? ", not started" : "") : bed(m) ? "Amazon Bedrock, on your AWS bill" + (bed(m).ready ? "" : ". Needs a request to AWS") : "Frontier model", m => (own(m) || {}).brand)),
     ...g.computer.map(option(VR.localPlace(S) || "Your computer", none, () => VR.localPlace(S) ? "Your own hardware, on your other computer" : "Your own hardware: your code stays there", none)),
     ...g.accounts.flatMap(a => {
       const { main, more } = VR.mainModels(a.models, chosen, VR.picksOf(S, a.id)), all = S.allOf[a.id], head = { groupLogo: a.logo || a.id, groupNote: "Your code goes to " + (a.to || a.maker) };
@@ -276,7 +276,8 @@
     if (m) choose({ providerID: m.providerID, id: m.id });
   };
   // The pictures that go with the message. It is always there, so that the text under it keeps the caret.
-  const strip = (key, pics, blind, now, runs) => h("div", { class: "strip" }, runs && h("p", { class: "note" }, runs), pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
+  const strip = (key, pics, blind, now, runs, off) => h("div", { class: "strip" }, off && h("div", { class: "row wrap off" }, h("p", { class: "note grow" }, off.text),
+      h("button", { class: "btn small", onclick: () => VR.set({ menu: "model" }) }, "Choose another model"), off.go && h("button", { class: "btn small primary", onclick: () => off.go === "Start" ? VR.gpuAction("start") : VR.openSetup() }, off.go)), runs && h("p", { class: "note" }, runs), pics.map((p, i) => h("div", { class: "pic" }, VR.still(p.uri, "div", {}, () => h("img", { src: p.uri, alt: p.name })), h("button", { "aria-label": "Remove " + p.name, title: "Remove", onclick: () => { S.pics[key] = pics.filter((_, n) => n !== i); VR.set({}); } }, I("x", 11)))),
     blind && h("p", { class: "err" }, blind + " can't read pictures. Choose a model that can, or remove them."),
     !blind && now && h("p", { class: "note" }, now + " answers until your GPU is ready, and can't read pictures."));
   // What "@", "/" or "#" offers, over the box: files, skills or pull requests.
@@ -301,12 +302,12 @@
     const take = () => { S.drafts[key] = hint; VR.set({}); requestAnimationFrame(() => { const el = document.querySelector(`[data-key="box-${CSS.escape(key)}"]`); if (el) { el.focus(); el.setSelectionRange(hint.length, hint.length); } }); };
     const queues = t && t.running && !VR.byAgy(t) && !(t.asks.length && t.asks[0].action === "form"); // what is written then is the answer
     const value = S.drafts[key] || "", agent = t ? t.agent || "build" : S.newAgent, model = t ? t.model || S.defaultModel : VR.newModel(), who = VR.answers(S, model);
-    const pics = S.pics[key] || [], command = VR.commandOf(value), runs = command != null, cant = t ? VR.byAgy(t) : VR.agyModel(model), blind = !runs && pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (runs ? command && !cant : value.trim() || pics.length) && onSend && !blind;
+    const pics = S.pics[key] || [], command = VR.commandOf(value), runs = command != null, off = runs ? null : VR.notStarted(S, model), cant = t ? VR.byAgy(t) : VR.agyModel(model), blind = !runs && pics.length && model && S.models.length && !VR.seesPictures(S, model) ? who.text : null, ready = (runs ? command && !cant : value.trim() || pics.length) && onSend && !blind && !off;
     const where = t && (VR.within(VR.dirOf(t), S.info && S.info.copies) ? "this task's copy of " : "") + VR.base(VR.projectOf(S, t) || VR.dirOf(t)), far = VR.hostNow(S);
     const note = !runs ? null : cant ? "Antigravity's tasks can't take commands. Use the terminal." : t ? `A command. It runs in ${where}${far ? ", on " + far.name : ""}, and the agent sees what it says with your next message.` : "A command. It starts a task and runs there.";
     const go = async now => {
       const text = (S.drafts[key] || "").trim(), mine = S.pics[key] || [], picked = S.picked[key], command = VR.commandOf(S.drafts[key]), skills = VR.skillsOf(), pulls = VR.pullsOf();
-      if (!onSend || (command != null ? !command || cant : !(text || mine.length) || blind)) return;
+      if (!onSend || (command != null ? !command || cant : !(text || mine.length) || blind || off)) return;
       S.toEnd = true;
       if (command) { // what goes with a message stays for the next one
         S.drafts[key] = ""; S.at = null; VR.set({});
@@ -320,7 +321,7 @@
       VR.set({});
     };
     const look = el => VR.lookFor(key, el);
-    return h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note),
+    return h("div", { class: "box" + (runs ? " runs" : "") + (hint ? " hints" : "") }, strip(key, pics, blind, !runs && pics.length > 0 && who.blind ? who.now : null, note, off),
       h("textarea", { rows: 1, "data-key": "box-" + key, "aria-label": "Message", placeholder: hint || placeholder, title: hint ? "Tab writes: " + hint : null, value,
         oninput: e => { S.drafts[key] = e.target.value; look(e.target); if (t && t.asks.length) VR.set({}); else VR.redraw(e.target.closest(".box"), () => writing(t, key, placeholder, onSend)); },
         onclick: e => look(e.currentTarget),

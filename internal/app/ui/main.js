@@ -279,7 +279,11 @@
   };
   VR.goOnToday = () => { S.passed = VR.today(); };
   // Over the limit a message for a model that costs doesn't go out.
-  const within = model => { if (VR.costs(model) && VR.limitOf(S).blocks) { VR.openDialog("limit"); throw new Error("You reached today's limit."); } };
+  const within = model => {
+    const off = VR.notStarted(S, model);
+    if (off) throw new Error(off.text);
+    if (VR.costs(model) && VR.limitOf(S).blocks) { VR.openDialog("limit"); throw new Error("You reached today's limit."); }
+  };
 
   // ---- the screens
   VR.openTask = (id, panel) => {
@@ -452,7 +456,7 @@
   VR.sendPrompt = outFirst(async (t, text, more) => {
     dropHint();
     if (S.prefs.no_gpu && !VR.byAgy(t) && t.model && t.model.providerID === "vramless" && !VR.replan(S, t)) { const e = new Error("This task's model needs your GPU. Start a new task to go on with another."); fail(e); throw e; }
-    within(VR.replan(S, t) || t.model || S.defaultModel);
+    try { within(VR.replan(S, t) || t.model || S.defaultModel); } catch (e) { if (!S.dialog) fail(e); throw e; }
     try { await leads(more && more.skills, VR.byAgy(t) ? { providerID: "antigravity" } : null, dirOf(t), t.id); } catch (e) { if (!S.dialog) fail(e); throw e; }
     t.error = null;
     if (t.revert) { t.msgs = VR.shownMsgs(t); t.revert = null; } // the message takes the place of what was undone

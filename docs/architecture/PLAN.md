@@ -552,6 +552,7 @@ type GPUStatus struct {
 	Fix      string   `json:"fix,omitempty"`       // the command that fixes it
 	SignIn   bool     `json:"sign_in,omitempty"`   // signing in to AWS fixes it
 	Boot     *GPUBoot `json:"boot,omitempty"`      // while it starts
+	NoGateway bool    `json:"no_gateway,omitempty"` // not in AWS yet: none of Vramless's models answers (D106)
 }
 type GPUBoot struct {
 	Step    string `json:"step"`              // aws, copy, gpu, boot, files, load: in this order

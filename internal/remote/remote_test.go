@@ -286,8 +286,10 @@ func TestARemovedComputerIsCutOff(t *testing.T) {
 		t.Log("the answer ended") // cut, or ended: both are over
 	}
 	eventually(t, "it hears that it isn't paired", func() bool { return l.State() == Unpaired })
-	if code, _ := get(l, "/api/app/info"); code != http.StatusForbidden {
-		t.Errorf("a removed computer got %d", code)
+	for range 200 { // over several hellos: none of them cuts a question off
+		if code, _ := get(l, "/api/app/info"); code != http.StatusForbidden {
+			t.Fatalf("a removed computer got %d", code)
+		}
 	}
 }
 
