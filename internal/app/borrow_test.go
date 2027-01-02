@@ -116,8 +116,8 @@ func TestTheModelOfAnotherComputer(t *testing.T) {
 		t.Errorf("the first words: %q %v", line, resp.header)
 	}
 	more <- "end"
-	if line, _ := resp.body.ReadString('\n'); line != "data: end\n" {
-		t.Errorf("the last words: %q", line)
+	if line, err := resp.body.ReadString('\n'); line != "data: end\n" {
+		t.Errorf("the last words: %q, %v", line, err)
 	}
 
 	// Another key, another path.

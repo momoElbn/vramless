@@ -359,7 +359,7 @@ func (l *Link) computer() Computer {
 }
 
 // ServeHTTP passes a request on to the host.
-func (l *Link) ServeHTTP(w http.ResponseWriter, r *http.Request) { l.proxy.ServeHTTP(w, r) }
+func (l *Link) ServeHTTP(w http.ResponseWriter, r *http.Request) { PassOn(l.proxy, w, r) }
 
 // Host is the computer at the other end.
 func (l *Link) Host() Computer { return l.host }

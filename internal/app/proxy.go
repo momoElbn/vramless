@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+
+	"github.com/momoElbn/vramless/internal/remote"
 )
 
 // ocPromptBodyLimit is how large a request body the proxy lets through: a
@@ -197,5 +199,5 @@ func newOcProxy(target, password string, log *slog.Logger) *ocProxy {
 }
 
 func (p *ocProxy) serve(w http.ResponseWriter, r *http.Request) {
-	p.rp.ServeHTTP(w, r)
+	remote.PassOn(p.rp, w, r)
 }
