@@ -47,6 +47,10 @@ VR.newState = () => ({
   usageError: null,
   account: null,          // {account, profile, profiles, problem, style}
   github: null,           // {repos, prs, issues, problem, sign_in}
+  edits: {},              // pull requests that are being changed on GitHub, by repo#n: {title, body}
+  edit: null,             // the one whose title and description are being written: {id, title, body, was, busy, error}
+  wide: null,             // how wide the side panel was made in this window, in pixels; null: as prefs says
+  checksOpen: {},         // whether a pull request's checks are listed, where the person chose
   gits: {},               // folder -> {branch, detached, default, copy, add, del, copies}
   tasks: {},              // sessionID -> the task
   children: {},           // a subagent's sessionID -> the task it works for
@@ -567,6 +571,40 @@ VR.branchPull = (state, t) => {
   const all = ((state.github && state.github.prs) || []).filter(p => VR.sameFolder(p.folder, folder) && p.branch === g.branch);
   return all.find(p => p.state === "open") || all[0] || null;
 };
+// How wide the side panel is: what the person chose, between its first size and a third of the window.
+const PANEL = 420;
+VR.fitPanel = (wide, win) => Math.round(Math.max(PANEL, Math.min(wide, win / 3)));
+VR.panelWide = state => state.wide ?? (state.prefs.panel || PANEL);
+// The pull request that is on screen, if one is.
+VR.ghShown = state => {
+  const gh = state.github, all = ((gh && (state.tab === "prs" ? gh.prs : gh.issues)) || []).filter(x => !state.repo || x.repo === state.repo);
+  return { all, one: all.find(i => VR.ghId(i) === state.pick[state.tab]) || all[0] };
+};
+VR.ghId = i => i.repo + "#" + i.n;
+VR.pullShown = state => state.view === "github" && state.tab === "prs" ? VR.ghShown(state).one || null
+  : state.view === "task" && state.tasks[state.open] ? VR.branchPull(state, state.tasks[state.open]) : null;
+// Whether GitHub may have something new of it soon: its checks run, or it has just been pushed.
+VR.pullMoves = (p, now) => !!p && p.state === "open" && (p.checks.some(c => c.state === "pending") || now - Date.parse(p.updated) < 3 * 60 * 1000);
+// What a check is at: fail, cancelled, running, queued, pass or skipped. This is also their order.
+const CHECKS = ["fail", "cancelled", "running", "queued", "pass", "skipped"];
+VR.checkIs = c => c.state === "fail" ? (c.how === "cancelled" ? "cancelled" : "fail") : c.state === "pass" ? (c.how === "skipped" ? "skipped" : "pass") : c.how === "queued" ? "queued" : "running";
+// All of them: {is: fail | running | pass, title, sub, list, parts: [[what, how many]]}.
+VR.checksOf = checks => {
+  const count = {}, n = (k, one) => k + " " + (k === 1 ? one : one + "s");
+  for (const c of checks) { const is = VR.checkIs(c); count[is] = (count[is] || 0) + 1; }
+  const bad = (count.fail || 0) + (count.cancelled || 0), going = (count.running || 0) + (count.queued || 0), is = bad ? "fail" : going ? "running" : "pass";
+  const words = { fail: "failed", cancelled: "cancelled", running: "running", queued: "waiting", pass: "passed", skipped: "skipped" }, parts = CHECKS.filter(k => count[k]).map(k => [k, count[k]]);
+  return { is, title: bad ? `${n(bad, "check")} didn't pass` : going ? "Checks are running" : checks.length === 1 ? "The check passed" : "All checks passed", sub: parts.map(([k, x]) => `${x} ${words[k]}`).join(", "), parts,
+    list: [...checks].sort((a, b) => CHECKS.indexOf(VR.checkIs(a)) - CHECKS.indexOf(VR.checkIs(b)) || (a.workflow || "").localeCompare(b.workflow || "") || a.name.localeCompare(b.name)) };
+};
+VR.took = ms => { const s = Math.max(0, Math.round(ms / 1000)), m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : m ? `${m}m ${s % 60}s` : s + "s"; };
+// How long a check runs, or ran.
+VR.checkSays = (c, now) => {
+  const is = VR.checkIs(c), from = Date.parse(c.started), to = Date.parse(c.done), took = from > 0 && to >= from ? VR.took(to - from) : "";
+  return is === "running" ? (from > 0 ? VR.took(now - from) : "Running") : is === "queued" ? "Waiting" : is === "skipped" ? "Skipped" : is === "cancelled" ? "Cancelled" : took || (is === "pass" ? "Passed" : "Failed");
+};
+// What the person changed stays on the page until GitHub has it: a read that began before doesn't take it back.
+VR.withEdits = (state, prs) => prs.map(p => state.edits[VR.ghId(p)] ? { ...p, ...state.edits[VR.ghId(p)] } : p);
 // The switch on a task's pull request: {n, merge, state, note}, or null while it's off.
 VR.watchOf = (state, t) => (state.watches || []).find(w => w.task === t.id) || null;
 // What the person hears of it: a pull request that needs them now, and the ones that are done with.

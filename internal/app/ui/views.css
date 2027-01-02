@@ -93,7 +93,7 @@ button.tool:hover > svg:first-child, button.tool[aria-expanded="true"] > svg:fir
 
 /* right panel */
 .pr.state { font-size: var(--sm); font-weight: 500; margin-bottom: 8px; }
-.panel { width: 420px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
+.panel { position: relative; width: clamp(420px, var(--wide, 420px), max(420px, 33.333vw)); flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
 .panel .tabs { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 8px; flex: none; border-bottom: 1px solid var(--line); }
 .tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r); color: var(--muted); }
 .tab:hover { color: var(--ink); } .tab.on { background: var(--active); color: var(--ink); }

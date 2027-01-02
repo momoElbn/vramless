@@ -49,7 +49,7 @@
   VR.lookAhead = () => { if (S.account && S.account.account) { VR.loadTeams(); VR.loadScores(false, true); } };
   const loadUsage = async () => { try { S.usage = await api.usage(30); S.usageError = null; } catch (e) { S.usageError = e.message; } VR.set({}); };
   const loadAccount = VR.loadAccount = async () => { try { S.account = await api.account(); } catch (e) { S.account = { account: "", profile: S.prefs.profile || "default", profiles: [S.prefs.profile || "default"], problem: e.message }; } VR.set({}); };
-  const loadGitHub = VR.loadGitHub = async fresh => { try { S.github = await api.github(fresh); } catch (e) { S.github = S.github || { repos: [], prs: [], issues: [], problem: e.message }; } VR.set({}); };
+  const loadGitHub = VR.loadGitHub = async fresh => { try { const g = await api.github(fresh); S.github = { ...g, prs: VR.withEdits(S, g.prs) }; } catch (e) { S.github = S.github || { repos: [], prs: [], issues: [], problem: e.message }; } VR.set({}); };
   // The branches and changed lines of the projects and of the tasks' own copies.
   const loadGits = async only => {
     const copies = S.info && S.info.copies, mine = Object.values(S.tasks).filter(t => !t.archived).sort((a, b) => b.updated - a.updated).map(dirOf).filter(d => VR.within(d, copies));
@@ -300,7 +300,7 @@
   // ---- a new version
   const lookForUpdate = async () => { try { const u = await api.update(); VR.set({ update: u && u.version ? u : null }); } catch { /* offline, or not a release */ } };
   // What a restart would lose or cut off.
-  const busyNow = () => Object.values(S.tasks).some(t => t.running) || Object.values(S.drafts).some(d => (d || "").trim()) || Object.values(S.pics).some(p => (p || []).length);
+  const busyNow = () => !!S.edit || Object.values(S.tasks).some(t => t.running) || Object.values(S.drafts).some(d => (d || "").trim()) || Object.values(S.pics).some(p => (p || []).length);
   VR.update = async does => {
     if (does === "open") return VR.openPage(S.update.url);
     if (does === "restart") { try { await api.restart(); VR.toast("Restarting…"); } catch (e) { fail(e); } return; }
@@ -850,6 +850,69 @@
     VR.set({ busy: null });
   };
 
+  // ---- a pull request's title and description (D105), and its checks while they run
+  const find = id => ((S.github && S.github.prs) || []).find(p => VR.ghId(p) === id);
+  const put = p => { const was = find(VR.ghId(p)); if (!was) return; const [now] = VR.withEdits(S, [p]); if (JSON.stringify(now) !== JSON.stringify(was)) VR.set({ github: { ...S.github, prs: S.github.prs.map(x => x === was ? now : x) } }); };
+  const readPull = async p => { try { put(await api.pull(p)); } catch { /* the next read of everything has it */ } };
+  // Changes show at once and go to GitHub one after the other. was is what GitHub has, steps what is still to
+  // come: make gives the new text from the old one, or null. from: only when nothing else changed since.
+  const queues = {};
+  const sameText = (a, b) => a.title === b.title && a.body === b.body;
+  const change = (p, step) => new Promise((done, fail) => {
+    const id = VR.ghId(p), on = queues[id] || { was: { title: p.title, body: p.body }, steps: [] };
+    const show = () => { S.edits[id] = on.steps.reduce((text, s) => s.make(text) || text, on.was); const now = find(id); if (now) put(now); };
+    on.steps.push({ ...step, done, fail });
+    show();
+    if (queues[id]) return;
+    queues[id] = on;
+    (async () => {
+      while (on.steps.length) {
+        const s = on.steps[0], now = s.make(on.was);
+        try {
+          if (s.from && !sameText(s.from, on.was)) throw Object.assign(new Error("the pull request was changed on GitHub meanwhile"), { status: 412 });
+          if (now && !sameText(now, on.was)) { await api.editPull(p, now, on.was); on.was = now; }
+          s.done();
+        } catch (e) {
+          if (e.status === 412) try { const { title, body } = await api.pull(p); on.was = { title, body }; } catch { s.again = true; }
+          if (e.status === 412 && !s.from && !s.again) { s.again = true; show(); continue; } // on what is there now
+          s.fail(e);
+        }
+        on.steps.shift();
+        show();
+      }
+      delete queues[id];
+      delete S.edits[id];
+      const now = find(id);
+      if (now) { put({ ...now, ...on.was }); readPull(now); }
+    })();
+  });
+  // A box of its checklist. Its words find it again when the text was changed on GitHub meanwhile.
+  VR.tickPull = (p, at, on) => {
+    const words = l => VR.tickAt(l, 0, true), what = words(p.body.split("\n")[at]);
+    const make = was => { const all = was.body.split("\n"), i = words(all[at]) === what ? at : all.findIndex(l => words(l) === what); return i < 0 ? null : { title: was.title, body: VR.tickAt(was.body, i, on) }; };
+    return change(p, { make }).catch(e => VR.toast(e.message[0].toUpperCase() + e.message.slice(1)));
+  };
+  VR.editPull = p => { VR.set({ edit: { id: VR.ghId(p), title: p.title, body: p.body, was: { title: p.title, body: p.body } } }); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[data-key="edit-body"]')?.focus())); };
+  VR.savePull = async p => {
+    const e = S.edit;
+    if (!e || e.busy || !e.title.trim()) return;
+    VR.set({ edit: { ...e, busy: true, error: null } });
+    const now = { title: e.title.trim(), body: e.body };
+    try { await change(p, { make: () => now, from: e.was }); if (S.edit && S.edit.id === e.id) VR.set({ edit: null }); } catch (x) {
+      if (S.edit && S.edit.id === e.id) VR.set({ edit: { ...S.edit, busy: false, error: x.status === 412 ? "It was changed on GitHub meanwhile, so nothing was saved. Copy what you wrote, cancel and edit it again." : x.message } });
+    }
+  };
+  // The checks on screen are looked at often while they run, and their seconds count.
+  let asked = false;
+  setInterval(async () => {
+    const p = VR.pullShown(S);
+    if (document.hidden || asked || S.going || !VR.pullMoves(p, Date.now())) return;
+    asked = true;
+    await readPull(p);
+    asked = false;
+  }, 10000);
+  setInterval(() => { if (!document.hidden) document.querySelectorAll("[data-since]").forEach(el => { const now = VR.took(Date.now() - Number(el.dataset.since)); if (el.textContent !== now) el.textContent = now; }); }, 1000);
+
   // ---- the settings
   // After an account is connected its models take a moment: opencode loads them for each folder.
   VR.awaitModels = async has => {
@@ -859,6 +922,7 @@
     }
     return false;
   };
+  VR.keepPref = patch => savePrefs(patch).catch(() => {}); // an older Vramless on the other computer doesn't know it
   VR.setPref = async patch => { try { await savePrefs(patch); } catch (e) { return fail(e); } VR.set({}); };
   // Without their GPU: other models answer, and what is in AWS stays as it is until they come back (D75).
   VR.leaveGpu = async () => {

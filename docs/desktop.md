@@ -36,7 +36,7 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Under the text box are the effort, with the levels that the chosen model has ("Fixed effort" when it has none), and the permissions. New tasks start with the effort you last chose on the New task page. The permissions are: ask for everything, ask before commands (the default), or full access.
 - While the agent works, a line next to a small brain says what it is thinking, one sentence at a time.
 - The box at the top right shows the task's branch, the branch's pull request, the changes and the subagents. Press one to open it: a subagent opens with what it was given, its commands and its answer, as it works. Under each subagent is the model it runs on. A task you started from an issue shows the issue too. **Ready** marks a draft as ready for review.
-- The changes, the pull request and a terminal open next to the task. The terminal is in your project's folder, not in the task's copy. In the changes, press a line to write a comment on it for the agent.
+- The changes, the pull request and a terminal open next to the task. Drag the panel's left edge to make it wider, up to a third of the window; a double-click resets it. The terminal is in your project's folder, not in the task's copy. In the changes, press a line to write a comment on it for the agent.
 - Type `@` to name a file. Paste or drop a picture, such as a screenshot: Qwen4 and Muse Glimmer read them, and so do some frontier models. The app says so when the model you chose can't.
 - Type `#` to name a pull request, and pick it from the list: green is open, gray a draft, purple closed or merged. The agent gets its title, branch and address, and reads the rest with `gh`.
 - Type `/` to ask for a skill (see below).
@@ -50,6 +50,11 @@ A new AWS account has no GPU quota. The setup says so and links to AWS's request
 - Under each answer is the model that gave it. The ring under the message box shows how full the model's context is; press it to shorten the conversation.
 
 With GitHub connected you can start a task from an issue, open a pull request and merge it.
+
+- **The checks** are in one box. An orange circle turns while one runs, next to how long it has been running. Press a check to open its log on GitHub.
+- **Tick a checklist** in the description by pressing its boxes. GitHub has it a moment later.
+- **Edit** changes the title and the description. If someone else changed them on GitHub meanwhile, nothing is overwritten and the app says so.
+- **Copy the link** with the button next to the number.
 
 ## Have a pull request looked after
 

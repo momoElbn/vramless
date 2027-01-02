@@ -306,3 +306,22 @@ button.who { max-width: 420px; } button.who:hover, button.who[aria-expanded="tru
 .box.hints textarea { padding-right: 64px; } .box.hints textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab-key { position: absolute; top: 13px; right: 12px; height: 22px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 5px; font-size: var(--sm); color: var(--faint); } .tab-key:hover { color: var(--ink); border-color: var(--faint); }
 .due { color: var(--warn); }
+/* ---- a pull request's checks, in one box, and its description */
+.ci { --c: var(--good); position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border-radius: 50%; color: #000; background: var(--c); } .ci svg { stroke-width: 3.2; }
+.ci.fail { --c: var(--bad); } .ci.cancelled { --c: var(--quieter); }
+.ci.running { --c: var(--run); background: none; border: 2px solid color-mix(in srgb, var(--c) 28%, transparent); border-top-color: var(--c); border-right-color: var(--c); animation: spin 1.1s linear infinite; }
+.ci.running::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--c); animation: pulse 1.6s ease-in-out infinite; }
+.ci.queued { background: none; border: 1.5px dashed var(--quieter); } .ci.skipped { background: none; border: 1.5px solid var(--line-2); } .ci.skipped::after { content: ""; width: 6px; height: 1.5px; background: var(--faint); }
+.ci-box { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raise); overflow: hidden; }
+.ci-top { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; } .ci-top:hover { background: var(--hover); } .ci-top b { font-weight: 600; } .ci-top .sub { margin-top: 2px; font-size: var(--sm); color: var(--muted); }
+.ci-top .turn { color: var(--faint); transition: transform .15s; } .ci-top[aria-expanded="true"] .turn { transform: rotate(90deg); }
+.ci-bar { display: flex; gap: 2px; height: 3px; } .ci-bar i { flex: 1 1 0; background: var(--good); } .ci-bar .fail { background: var(--bad); } .ci-bar .cancelled, .ci-bar .queued, .ci-bar .skipped { background: var(--line-2); } .ci-bar .running { background: var(--run); animation: pulse 1.6s ease-in-out infinite; }
+.ci-list { max-height: 290px; overflow: auto; } .check { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px; text-align: left; font-size: var(--md); } .check + .check { border-top: 1px solid var(--line); } .check:hover:not(:disabled) { background: var(--hover); } .check:disabled { cursor: default; opacity: 1; }
+.check .num { flex: none; font-size: var(--sm); } .going { color: var(--run); }
+.pr-text-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: var(--sm); color: var(--muted); } .pr-text-top .num { margin-left: 10px; } .gh-text > * + * { margin-top: 20px; }
+.pr-edit { display: flex; flex-direction: column; gap: 14px; } .pr-edit label { display: flex; flex-direction: column; gap: 5px; font-size: var(--sm); color: var(--muted); } .pr-edit .field { color: var(--ink); } .pr-edit textarea { font-family: var(--mono); line-height: 1.55; resize: vertical; }
+.tick.can { padding: 0; cursor: pointer; } .tick.can:hover { border-color: var(--ink); }
+.pr-at { display: flex; align-items: center; gap: 2px; margin-top: 4px; } .pr-at .copy { margin-right: 4px; } .fact .copy { margin: -4px 0 -4px 4px; vertical-align: middle; }
+.grip { position: absolute; z-index: 5; inset: 0 auto 0 -4px; width: 8px; cursor: col-resize; touch-action: none; } .grip::after { content: ""; position: absolute; inset: 0 3px; transition: background .12s; } .grip:hover::after, .grip:focus-visible::after, .sizing .grip::after { background: var(--faint); } .grip:focus-visible { outline: none; }
+.sizing { cursor: col-resize; user-select: none; } .sizing iframe { pointer-events: none; } @media (max-width: 1000px) { .grip { display: none; } }
+.gh-page { flex: 1; min-height: 0; display: flex; } .of-pr .num .ci { display: inline-grid; width: 14px; height: 14px; } .of-pr .num .ci svg { width: 10px; height: 10px; }

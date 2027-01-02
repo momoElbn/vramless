@@ -160,7 +160,7 @@
       p && h("div", { class: "of-pr" },
         h("button", { class: "line", title: `${p.title}: ${p.draft && p.state === "open" ? "draft" : p.state}` + (failed ? `, ${failed} failed` : checks.length && !wait ? ", all checks passed" : checks.length ? ", checks running" : ""), onclick: () => VR.set({ panel: "pr", confirm: null }) },
           h("span", { class: "pr " + VR.prKind(p) }, I(VR.prIcon(p), 14)), h("span", { class: "grow" }, h("span", { class: "title" }, p.title),
-            h("span", { class: "faint num" }, "#" + p.n, VR.watchOf(S, t) && h("span", { class: VR.watchOf(S, t).state === "stuck" ? "bad" : "", title: "Watched: " + VR.watchOf(S, t).note }, I("eye", 13)), checks.length > 0 && h("span", { class: failed ? "bad" : wait ? "faint" : "good" }, I(failed ? "x" : wait ? "clock" : "check", 13))))),
+            h("span", { class: "faint num" }, "#" + p.n, VR.watchOf(S, t) && h("span", { class: VR.watchOf(S, t).state === "stuck" ? "bad" : "", title: "Watched: " + VR.watchOf(S, t).note }, I("eye", 13)), checks.length > 0 && VR.checkMark(VR.checksOf(checks).is)))),
         ready(p)),
       issue && h("button", { class: "line", title: `Issue #${issue.n}${issue.title && ": " + issue.title}\nOpen on GitHub`, onclick: () => VR.openPage(issue.url) }, I("issue", 14), h("span", { class: "grow cut" }, issue.title || "Issue"), h("span", { class: "faint num" }, "#" + issue.n)),
       n > 0 && h("button", { class: "line", title: n === 1 ? "1 file changed. Show it" : n + " files changed. Show them", onclick: () => VR.set({ panel: "changes" }) }, I("file-diff", 14), h("span", {}, "Changes"), h("span", { class: "grow cut faint" }, VR.against(S, t)), VR.delta(...total(S.changes))),
@@ -396,8 +396,9 @@
   }
   function pull(t) {
     const p = VR.branchPull(S, t), gh = S.github, project = VR.projectOf(S, t);
-    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), ` · ${p.branch} into ${p.into}`)), p.body && h("div", { class: "msg muted" }, VR.renderText(p.body)), h("div", {}, p.checks.map(VR.check)), p.state === "open" && watching(t, p),
-      p.state === "open" && h("div", { class: "row" }, ready(p) || VR.mergeButton(p), h("span", { class: "faint" }, p.review)));
+    if (p) return h("div", { class: "pad" }, h("div", {}, VR.prState(p), h("h2", {}, p.title), h("div", { class: "faint pr-at" }, h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(p.url) }, "#" + p.n), VR.copyLink(p), `${p.branch} into ${p.into}`)), VR.checksBox(p),
+      p.state === "open" && h("div", { class: "row" }, ready(p) || VR.mergeButton(p), h("span", { class: "faint" }, p.review)), p.state === "open" && watching(t, p),
+      VR.editing(p) ? VR.pullEditor(p) : VR.pullText(p, "muted"));
     if (!gh) return note("Asking GitHub…");
     if (gh.problem) return [note(gh.problem), h("div", { style: "padding:0 8px" }, VR.githubFix(gh))];
     if (!gh.repos.some(r => VR.sameFolder(r.folder, project))) return note("This project isn't on GitHub.");
@@ -427,7 +428,7 @@
           room(t),
           S.panel && branch && h("span", {}, I("git-branch", 13), h("span", { class: "cut", title: branch }, branch)), h("span", { class: "grow" }),
           h("button", { class: "num", title: u ? `${Math.round(u.minutes)} min of GPU` + (u.frontier == null ? "" : ` and ${VR.usd(u.frontier)} of frontier tokens`) : "What this task cost", onclick: () => VR.openUsage() }, cost == null ? "Usage" : VR.usd(cost))]))),
-      panel: S.panel && h("aside", { class: "panel", "aria-label": "Changes, pull request and subagents" }, h("div", { class: "tabs" }, tab("changes", "Changes"), tab("pr", "Pull request"), (S.panel === "agents" || VR.agentsOf(S, t).length > 0) && tab("agents", "Subagents"), h("span", { class: "grow" }),
+      panel: S.panel && h("aside", { class: "panel", style: `--wide:${VR.panelWide(S)}px`, "aria-label": "Changes, pull request and subagents" }, h("div", { class: "grip", role: "separator", tabindex: 0, "aria-orientation": "vertical", "aria-label": "Width of the panel", title: "Drag to change the width. Double-click to reset it" }), h("div", { class: "tabs" }, tab("changes", "Changes"), tab("pr", "Pull request"), (S.panel === "agents" || VR.agentsOf(S, t).length > 0) && tab("agents", "Subagents"), h("span", { class: "grow" }),
         S.panel === "changes" && S.changes.length > 0 && h("span", { style: "padding-right:8px" }, VR.delta(...total(S.changes))), VR.iconBtn("x", "Close", () => VR.set({ panel: null, sub: null }))),
         S.panel === "agents" ? agentsPanel(t) : h("div", { class: "in", "data-scroll": "panel-" + S.panel }, S.panel === "pr" ? pull(t) : changes()))
     };

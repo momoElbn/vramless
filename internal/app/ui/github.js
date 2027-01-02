@@ -1,7 +1,41 @@
 // GitHub: issues and pull requests, each one step from its task. Read with the person's own gh.
 (() => {
   const S = VR.state, h = VR.h, I = VR.icon;
-  VR.check = c => h("div", { class: "row" }, h("span", { class: { pass: "good", fail: "bad" }[c.state] || "faint" }, I({ pass: "check", fail: "x" }[c.state] || "clock", 14)), c.name, h("span", { class: "faint" }, { pass: "passed", fail: "failed" }[c.state] || "running"));
+  // How a check stands, as a sign: an orange circle that turns while it runs.
+  VR.checkMark = is => h("span", { class: "ci " + is, "aria-hidden": "true" }, { pass: I("check", 11), fail: I("x", 11), cancelled: I("x", 11) }[is]);
+  const check = c => {
+    const is = VR.checkIs(c), since = is === "running" && Date.parse(c.started) > 0 ? Date.parse(c.started) : null, page = /^https:/.test(c.url || "");
+    return h("button", { class: "check", disabled: !page, title: (c.workflow ? c.workflow + " / " : "") + c.name + (page ? "\nOpen its log on GitHub" : ""), onclick: () => VR.openPage(c.url) }, VR.checkMark(is),
+      h("span", { class: "grow cut" }, c.workflow && h("span", { class: "faint" }, c.workflow, " / "), c.name), h("span", { class: "num " + (is === "running" ? "going" : is === "fail" ? "bad" : "faint"), "data-since": since }, VR.checkSays(c, Date.now())));
+  };
+  // All checks of a pull request in one box. It is shut when there is nothing to see: all of them passed.
+  VR.checksBox = p => {
+    if (!p.checks.length) return null;
+    const all = VR.checksOf(p.checks), id = VR.ghId(p), open = S.checksOpen[id] ?? all.is !== "pass";
+    return h("section", { class: "ci-box", "aria-label": "Checks" },
+      h("button", { class: "ci-top", "aria-expanded": String(open), onclick: () => VR.set({ checksOpen: { ...S.checksOpen, [id]: !open } }) }, VR.checkMark(all.is),
+        h("span", { class: "grow" }, h("b", {}, all.title), h("div", { class: "sub" }, all.sub)), h("span", { class: "turn" }, I("chevron-right", 13))),
+      h("div", { class: "ci-bar", "aria-hidden": "true" }, all.parts.map(([is, n]) => h("i", { class: is, style: `flex-grow:${n}` }))),
+      open && h("div", { class: "ci-list", "data-scroll": "checks-" + id }, all.list.map(check)));
+  };
+  VR.copyLink = p => VR.copyBtn("Copy the link of the pull request", p.url);
+  // The title and the description, being written.
+  VR.pullEditor = p => {
+    const e = S.edit, save = () => VR.savePull(p), keys = x => { if (x.key === "Enter" && VR.mod(x)) { x.preventDefault(); save(); } };
+    return h("div", { class: "pr-edit" },
+      h("label", {}, "Title", h("input", { class: "field", "data-key": "edit-title", value: e.title, disabled: e.busy, oninput: x => { S.edit.title = x.target.value; }, onkeydown: keys })),
+      h("label", {}, "Description", h("textarea", { class: "field", "data-key": "edit-body", rows: Math.max(8, Math.min(22, e.was.body.split("\n").length + 2)), value: e.body, disabled: e.busy, oninput: x => { S.edit.body = x.target.value; }, onkeydown: keys })),
+      e.error && h("p", { class: "err" }, e.error),
+      h("div", { class: "row" }, h("button", { class: "btn primary", disabled: e.busy, title: `Save on GitHub (${VR.keyName("Enter")})`, onclick: save }, e.busy ? "Saving" : "Save"), h("button", { class: "btn plain", disabled: e.busy, onclick: () => VR.set({ edit: null }) }, "Cancel")));
+  };
+  VR.editing = p => !!S.edit && S.edit.id === VR.ghId(p);
+  // The description, whose boxes can be ticked, under a line that says how many are.
+  VR.pullText = (p, cls) => {
+    const t = VR.ticked(p.body);
+    return h("section", { class: "pr-text " + cls }, h("div", { class: "pr-text-top" }, h("span", { class: "grow" }, "Description", t.all > 0 && h("span", { class: "num " + (t.done === t.all ? "good" : "faint") }, `${t.done} of ${t.all} done`)),
+      h("button", { class: "btn small", title: "Edit the title and the description", onclick: () => VR.editPull(p) }, I("edit", 13), "Edit")),
+    p.body ? VR.still(p.body, "div", { class: "msg" }, () => VR.renderChecklist(p.body, (at, on) => VR.tickPull(p, at, on))) : h("p", { class: "faint" }, "No description."));
+  };
   VR.prState = p => h("span", { class: "pr state " + VR.prKind(p) }, I(VR.prIcon(p), 13), p.draft && p.state === "open" ? "Draft" : p.state[0].toUpperCase() + p.state.slice(1));
   // Merging asks once more, on the same button.
   VR.mergeButton = p => {
@@ -17,8 +51,7 @@
   };
 
   VR.views.github = () => {
-    const gh = S.github, prs = S.tab === "prs", all = ((gh && (prs ? gh.prs : gh.issues)) || []).filter(x => !S.repo || x.repo === S.repo), id = i => i.repo + "#" + i.n;
-    const x = all.find(i => id(i) === S.pick[S.tab]) || all[0];
+    const gh = S.github, prs = S.tab === "prs", { all, one: x } = VR.ghShown(S), id = VR.ghId;
     const task = i => prs ? Object.values(S.tasks).find(t => VR.pullOf(S, t) === i) : VR.taskOfIssue(S, i);
     const list = h("div", { class: "gh-list", "data-scroll": "gh-" + S.tab },
       h("div", { class: "gh-top" }, VR.seg("Show", [["issues", "Issues"], ["prs", "Pull requests"]], S.tab, v => VR.set({ tab: v })),
@@ -34,12 +67,12 @@
     const one = h("div", { class: "body", "data-scroll": "gh-one-" + (x ? id(x) : "") }, x && h("div", { class: "gh-one" },
       h("div", { class: "gh-head" }, prs && VR.prState(x), h("h1", {}, x.title)),
       h("div", { class: "gh-side" }, go,
-        fact("Repository", h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(x.url) }, `${x.repo.split("/")[1]} #${x.n}`)),
+        fact("Repository", h("button", { class: "quiet", title: "Open on GitHub", onclick: () => VR.openPage(x.url) }, `${x.repo.split("/")[1]} #${x.n}`), prs && VR.copyLink(x)),
         fact("Updated", VR.ago(Date.parse(x.updated))),
         !prs && x.labels && x.labels.length > 0 && fact("Labels", x.labels.join(", ")),
-        prs && [fact("Branch", x.branch), fact("Into", x.into), fact("Changes", VR.delta(x.add, x.del)), x.state === "open" && x.review && fact("Review", x.review)],
-        prs && x.checks.length > 0 && h("div", { class: "checks" }, x.checks.map(VR.check))),
-      h("div", { class: "msg gh-text" }, x.body ? VR.renderText(x.body) : h("p", { class: "faint" }, "No description."))));
-    return { title: "GitHub", body: [list, one] };
+        prs && [fact("Branch", x.branch), fact("Into", x.into), fact("Changes", VR.delta(x.add, x.del)), x.state === "open" && x.review && fact("Review", x.review)]),
+      prs ? h("div", { class: "gh-text" }, VR.checksBox(x), VR.editing(x) ? VR.pullEditor(x) : VR.pullText(x, ""))
+        : h("div", { class: "msg gh-text" }, x.body ? VR.renderText(x.body) : h("p", { class: "faint" }, "No description."))));
+    return { title: "GitHub", body: h("div", { class: "gh-page" }, list, one) };
   };
 })();

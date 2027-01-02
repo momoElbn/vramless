@@ -12,7 +12,7 @@
   --ink: #dedede; --muted: #a3a3a3; --faint: #8c8c8c;
   --quiet: #8a8a8a; --quieter: #6b6b6b; --light: #f2f2f2; /* what the agent does, and the light on it */
   --primary: #ededed; --primary-2: #ffffff; --on-primary: #0a0a0a;
-  --good: #3fb950; --bad: #f85149; --warn: #d9a032; --busy: #58a6ff; --merged: #a78bfa;
+  --good: #3fb950; --bad: #f85149; --warn: #d9a032; --busy: #58a6ff; --run: #f0883e; --merged: #a78bfa;
   --add: rgba(63,185,80,.13); --del: rgba(248,81,73,.13);
   --chart-1: #d6d6d6; --chart-2: #757575;
 }
