@@ -1,0 +1,26 @@
+{
+  "source": "Artificial Analysis",
+  "benchmark": "Terminal-Bench 4.1",
+  "license": "Artificial Analysis Terms of Use (https://artificialanalysis.ai/docs/legal/Terms-of-Use.pdf)",
+  "citation": "Terminal-Bench 4.1, run by Artificial Analysis, artificialanalysis.ai. Read from the site and written here by hand, rounded to one decimal. Frontier models the site's chart compares with, which are not in the model catalog, so they sit apart from coding-<date>.json (D34, D103)",
+  "url": "https://artificialanalysis.ai/evaluations/terminalbench-4-1",
+  "date": "2027-01-02",
+  "models": {
+    "opus-5.6": {
+      "score": 73.7,
+      "version": "Claude Opus 5.6 (Max, Default Fallback)"
+    },
+    "sonnet-5.6": {
+      "score": 62.6,
+      "version": "Claude Sonnet 5.6 (Max, Default Fallback)"
+    },
+    "gpt-6.3-astra": {
+      "score": 66.7,
+      "version": "GPT-6.3 Astra (Xhigh)"
+    },
+    "deepseek-v4.1-flash-1214": {
+      "score": 55.6,
+      "version": "DeepSeek V4.1 Flash 1214 (Max)"
+    }
+  }
+}
