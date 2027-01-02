@@ -91,7 +91,7 @@ func TestHostInstallAndUninstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"192.168.1.20 or 100.101.102.103", "ABCD-EFGH-JKMN-PQRS", "Settings"} {
+	for _, want := range []string{"192.168.1.20  at home", "100.101.102.103  anywhere", "ABCD-EFGH-JKMN-PQRS", "Settings"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("--install doesn't say %q:\n%s", want, out)
 		}

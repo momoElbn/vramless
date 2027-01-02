@@ -204,6 +204,14 @@ func printCode(ctx context.Context, out io.Writer, there *app.Running) error {
 	if len(v.Addresses) == 0 {
 		return fmt.Errorf("other computers can't reach this one: %s", v.Problem)
 	}
+	var at []string
+	for _, w := range remote.WaysOf(v.Addresses) {
+		if w.Anywhere {
+			at = append(at, w.Address+"  anywhere, with Tailscale on both")
+		} else {
+			at = append(at, w.Address+"  at home")
+		}
+	}
 	_, err = fmt.Fprintf(out, `
 On the other computer, in Vramless: Settings, "Use another computer".
 
@@ -211,6 +219,6 @@ On the other computer, in Vramless: Settings, "Use another computer".
   Code     %s
 
 The code works once, for ten minutes. "vramless host --code" prints another.
-`, strings.Join(v.Addresses, " or "), v.Code)
+`, strings.Join(at, "\n           "), v.Code)
 	return err
 }

@@ -460,6 +460,15 @@ func TestTheOlderSideIsNamed(t *testing.T) {
 		if v.Older != want {
 			t.Errorf("%q with a host of v0.7.0: older is %q, want %q", release, v.Older, want)
 		}
+		// Each one in the list says it too, also those that the window doesn't show.
+		var all struct {
+			Version string
+			Hosts   []struct{ Version, Older string }
+		}
+		laptop.ask(t, http.MethodGet, "/api/app/hosts?look", "", &all)
+		if all.Version != release || len(all.Hosts) != 1 || all.Hosts[0].Older != want || all.Hosts[0].Version != "v0.7.0" {
+			t.Errorf("%q with a host of v0.7.0: %+v, want older %q", release, all, want)
+		}
 	}
 }
 

@@ -13,9 +13,9 @@ Install Vramless on both, in the same version.
 
 ## Connect them
 
-1. **On the computer with your projects,** open **Settings**, find **Other computers** and turn on **Let my other computers use this one**. It shows an address and a code. Windows asks once about the network: allow private networks.
+1. **On the computer with your projects,** open **Settings**, find **Other computers** and turn on **Let my other computers use this one**. It shows a code and the addresses of this computer: one for **At home** and, with Tailscale, one for **Anywhere**. Windows asks once about the network: allow private networks.
    To use this computer after a restart too, also turn on **Start Vramless when I log in to this computer**. It is off at first.
-2. **On the other one,** open **Settings**, find **Other computers** and press **Connect** next to **Use another computer**. Enter the address and the code. macOS may ask whether Vramless may find devices on your network: allow it.
+2. **On the other one,** open **Settings**, find **Other computers** and press **Connect** next to **Use another computer**. Enter one of the addresses and the code. macOS may ask whether Vramless may find devices on your network: allow it.
 
 The code works once, for ten minutes. The two computers then know each other, and you don't need a code again.
 
@@ -58,7 +58,7 @@ On Linux it runs while you are signed in. `loginctl enable-linger` keeps it runn
 
 On a project of another computer, `! ` and a command runs there. `! aws sso login` would open its page on that computer, where you aren't: `! aws sso login --use-device-code` prints an address and a code that you can open where you are.
 
-Vramless only listens on private addresses, and never opens a port in your router. To reach your desktop from elsewhere, put both computers on a private network such as [Tailscale](https://tailscale.com). Do it before you connect them, and the app finds the right address by itself.
+Vramless only listens on private addresses, and never opens a port in your router. To reach your desktop from elsewhere, put both computers on a private network such as [Tailscale](https://tailscale.com). Sign in to it on both with the same account. Do it before you connect them, and the app finds the right address by itself. If they are connected already, open Vramless on both while they are at home once, and your laptop learns the new address.
 
 ## Good to know
 
@@ -67,4 +67,8 @@ Vramless only listens on private addresses, and never opens a port in your route
 - **After a restart** open Vramless on that computer again, or have it start by itself: **Settings**, **Other computers**, **Start Vramless when I log in to this computer**. Either way someone has to log in there first. Logging out ends it.
 - **The computer has to be on.** Turn off its automatic sleep: Vramless can't wake it.
 - **Signing in** to AWS, Claude, OpenAI, Google or OpenRouter is done on the computer that uses the account. GitHub and Copilot work from both.
-- **It doesn't connect?** Check that both are on the same network, that the network isn't a guest one, and that the firewall allows Vramless on port 47821.
+- **Update both.** **Settings**, **Other computers** shows the version on each computer, and which one to update.
+- **It doesn't connect?** The message says what to do. The usual reasons:
+  - **On a Mac,** the system keeps Vramless off your network. In **System Settings**, **Privacy & Security**, **Local Network**, turn it on.
+  - **The Tailscale address** only works when Tailscale is on, on both, with the same account.
+  - **At home,** both have to be on the same network, and not on a guest one. The firewall has to allow Vramless on port 47821.

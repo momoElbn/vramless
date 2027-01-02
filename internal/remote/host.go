@@ -503,6 +503,7 @@ type HostState struct {
 	On        bool         `json:"on"`
 	Name      string       `json:"name"`
 	Addresses []string     `json:"addresses"`
+	Ways      []Way        `json:"ways"` // those of them to give to a person
 	Code      string       `json:"code,omitempty"`
 	Until     *time.Time   `json:"until,omitempty"`
 	Paired    []GuestState `json:"paired"`
@@ -515,7 +516,8 @@ func (h *Host) State() (HostState, error) {
 	if err != nil {
 		return HostState{}, err
 	}
-	v := HostState{On: h.lets(b), Name: ThisName(), Addresses: h.Addresses(), Paired: []GuestState{}}
+	at := h.Addresses()
+	v := HostState{On: h.lets(b), Name: ThisName(), Addresses: at, Ways: WaysOf(at), Paired: []GuestState{}}
 	if code, until := h.pairing.get(); code != "" {
 		v.Code, v.Until = code, &until
 	}

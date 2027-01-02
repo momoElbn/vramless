@@ -1241,8 +1241,6 @@ The tier's best build is the one with the highest coding score, then the highest
 
 **Known limits.** A task from before this opens a terminal until it is set up again: turn **Start Vramless when I log in to this computer** off and on, or run `vramless up` for the gateway's.
 
----
-
 ## D102: Mistral 5 Nano on every tier, for its intelligence
 
 **Decision.** (2027-01-01) **Mistral 5 Nano** is offered on Budget, Premium and Team as one more choice, without D91's comparison with the tier's best build: it may write slower than Qwen4. On each tier it joins once its live check passes; until then the entry can't be deployed. It reads pictures on every tier, like the other models (D59). Its evals are run and published, and don't block it: on Premium and on Team it missed D91's gate by one valid-json case. Qwen4 stays every tier's default.
@@ -1259,6 +1257,22 @@ The tier's best build is the one with the highest coding score, then the highest
 **Known limits.** Not run on an L4 yet, nor on a g7e.4xlarge, which has the same GPU as the g7e.2xlarge and more RAM. A fourth person at 1M makes vLLM read whole contexts again, and everyone waits for minutes. While a teammate loads a 1M context (188 s), the others fall to a few tokens/s, as with the other models. Asked for a password hidden in a long prompt, it refused once to repeat it. Strata's engine for this model reads only Strata's own drafter, picture reader and tokenizer, which are in another repository than the weights: Strata fetches them from Hugging Face at each start, checksummed, as vLLM does Glimmer's drafter.
 
 **Turned down.** The g6.2xlarge and g7.2xlarge (32 GiB of RAM is tight for the experts that don't fit the GPU). The g6e's 48 GB GPU, which holds the whole build: another GPU type to check, not in ca-central-1, and for later. Changing D91 for every model: this is one model, chosen for a reason the evals don't measure.
+
+## D103: A connection that fails says why
+
+**Decision.** (2027-01-01) When two computers don't find each other, the message names the likely reason and what to do: Tailscale isn't on here, the other computer doesn't let others in, the two are on different networks, or macOS keeps the app off the network. The addresses say where they work, **At home** or **Anywhere, with Tailscale**. An IPv6 address is only shown when there is no shorter one. Settings shows the version on each computer and which one to update.
+
+**Why.** All of these had the same message, "no Vramless answers at that address". Someone with three addresses in front of them can't know that one of them needs another program on both sides, or that a Mac has a switch for this.
+
+**What it can't know.** macOS gives the same error for a missing permission and for a computer that is off, so the message names both. A private address is taken for one at home, also when it is another VPN's.
+
+## D104: Typing draws only the message box
+
+**Decision.** (2027-01-01) The page is described whole and drawn again on every change, as before, with two exceptions. A letter in the message box only draws that box. The line of a tool call is only made again when the call changes.
+
+**Why.** Every letter went through the whole conversation, and worked out again what each of its tool calls had given. In a long task the letters came late.
+
+**What follows from it.** Nothing outside the box may show what is being written. While the agent waits for an answer to a question, its card does, so then the whole page is drawn. A call's fields are replaced and never changed inside, since that is how the page sees that a call is another.
 
 ---
 

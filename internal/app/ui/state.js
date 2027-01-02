@@ -86,12 +86,18 @@ VR.newState = () => ({
   others: {},             // the computers the window doesn't show: id -> {state, home, projects, tasks: [{id, title, project, state, updated, model}]}
   read: false,            // the tasks of the one it shows were read
   going: null,            // on the way to another one: {name, title, project, task, add, carry}
-  host: null              // this computer, as the others use it: {on, name, addresses, code, until, paired, problem}
+  host: null              // this computer, as the others use it: {on, name, addresses, ways, code, until, paired, problem}
 });
 
 // The computer the window shows, when it isn't this one, and whether the line to it is down.
 VR.hostNow = S => (S.hosts && S.hosts.active && S.hosts.hosts.find(c => c.id === S.hosts.active)) || null;
 VR.isAway = S => { const c = VR.hostNow(S); return !!c && c.state !== "connected"; };
+// Which version is on another computer, and which of the two needs an update.
+VR.versionSays = (S, c) => !c.version ? "" : `Vramless ${VR.bare(c.version)}` + (c.older === "there" ? ", older than here. Update it there" : c.older === "here" ? `, newer than ${VR.bare(S.hosts.version)} here. Update this one` : "");
+VR.bare = v => String(v || "").replace(/^v(?=\d)/, "");
+// The addresses to enter on the other computer: {name, note, all}.
+VR.waysOf = c => { const of = anywhere => (c.ways || []).filter(w => w.anywhere === anywhere).map(w => w.address), home = of(false), far = of(true);
+  return [home.length && { name: "At home", note: "When both are on the same network", all: home }, far.length && { name: "Anywhere, with Tailscale", note: "When both have Tailscale, with the same account", all: far }].filter(Boolean); };
 VR.lineSays = c => ({ connected: "Connected", connecting: "Not there now", unpaired: "It removed this computer" })[c.state] || "";
 // The computers in the sidebar, this one first: {id, name, shown, state}. None without a paired one.
 VR.machines = S => !S.hosts || !S.hosts.hosts.length ? [] : [{ id: "", name: S.hosts.name }, ...S.hosts.hosts].map(c => {
@@ -1040,9 +1046,23 @@ VR.toolDelta = t => {
   return null;
 };
 const contentLines = t => { const l = String((t.state.input && t.state.input.content) || "").split("\n"); if (l[l.length - 1] === "") l.pop(); return l; };
+// What was worked out of a call stays until the call changes: a conversation with hundreds of them is drawn
+// with every word of the agent. What comes in replaces a field of the call's state, and never changes one inside.
+const once = fn => {
+  const known = new WeakMap();
+  return (dir, t) => {
+    const s = t.state;
+    if (!s) return fn(dir, t);
+    const on = [dir, t.name, s.status, s.input, s.content, s.metadata, s.error], was = known.get(s);
+    if (was && was.on.every((x, i) => x === on[i])) return was.is;
+    const is = fn(dir, t);
+    known.set(s, { on, is });
+    return is;
+  };
+};
 // What a tool gave, for the view that opens: {detail, lines} numbered lines of a file or a
 // change, {detail, out} plain output, {files} one change for each file.
-VR.toolResult = (dir, t) => {
+const resultOf = (dir, t) => {
   const st = t.state || {}, text = VR.plain(textOf(t));
   if (st.status === "error") return { error: (st.error && st.error.message) || text };
   const files = st.metadata && st.metadata.files;
@@ -1081,6 +1101,10 @@ VR.toolResult = (dir, t) => {
   }
   return { out: text ? text.split("\n") : [] };
 };
+VR.toolResult = once(resultOf);
+// What its line says, without the rest; n is another number once the call has changed.
+let briefs = 0;
+VR.toolBrief = once((dir, t) => { const { error, detail } = resultOf(dir, t); return { error, detail, n: ++briefs }; });
 
 // A unified diff into numbered lines. Both header styles exist: "diff --git" (git) and
 // "Index:" (the patch opencode puts in a tool's metadata).

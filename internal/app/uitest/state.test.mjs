@@ -165,8 +165,36 @@ test("a question that was answered says what was chosen", () => {
   const tool = { name: "question", state: { status: "completed", input: { questions: [{ question: "Which color?" }, { question: "Which parts?" }] }, content: [], metadata: { answers: [["Red"], ["Top", "Base"]] } } };
   same(VR.toolTitle("/p", tool), { verb: "Asked", what: "Which color? and 1 more" });
   same(VR.toolResult("/p", tool).out, ["Which color?", "  Red", "", "Which parts?", "  Top, Base"]);
-  tool.state.metadata.answers = [["Red"]];
+  tool.state.metadata = { answers: [["Red"]] };
   assert.equal(VR.toolResult("/p", tool).detail, "Red");
+});
+
+test("what a call gave is worked out once, until the call changes", () => {
+  const call = { type: "tool", id: "c", name: "shell", state: { status: "running", input: { command: "go test" }, content: [{ text: "3 passed" }] } };
+  const first = VR.toolBrief("/p", call), whole = VR.toolResult("/p", call);
+  assert.equal(VR.toolBrief("/p", call), first);
+  assert.equal(VR.toolResult("/p", call), whole);
+  assert.equal(first.detail, "");
+  call.state.status = "completed"; // as an event does it
+  const done = VR.toolBrief("/p", call);
+  assert.equal(done.detail, "3 passed");
+  assert.notEqual(done.n, first.n);
+  call.state.content = [{ text: "4 passed" }];
+  assert.equal(VR.toolBrief("/p", call).detail, "4 passed");
+  assert.notEqual(VR.toolBrief("/elsewhere", call).n, VR.toolBrief("/p", call).n);
+});
+
+test("both versions are said, and which one to update", () => {
+  const S = { hosts: { version: "v0.10.4" } }, says = (version, older) => VR.versionSays(S, { version, older });
+  same([says("", ""), says("v0.10.4", ""), says("v0.10.2", "there"), says("v0.11.0", "here")],
+    ["", "Vramless 0.10.4", "Vramless 0.10.2, older than here. Update it there", "Vramless 0.11.0, newer than 0.10.4 here. Update this one"]);
+});
+
+test("an address says where it works", () => {
+  const ways = [{ address: "192.168.1.20", anywhere: false }, { address: "100.101.102.103", anywhere: true }];
+  same(VR.waysOf({ ways }).map(w => [w.name, w.all]), [["At home", ["192.168.1.20"]], ["Anywhere, with Tailscale", ["100.101.102.103"]]]);
+  same(VR.waysOf({ ways: ways.slice(0, 1) }).map(w => w.name), ["At home"]);
+  same(VR.waysOf({}), []);
 });
 
 test("a task from before may ask once its old rule is gone", () => {

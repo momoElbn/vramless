@@ -503,7 +503,7 @@ func TestOnlyPrivateAddresses(t *testing.T) {
 	}
 	got := fmt.Sprint(privateOf([]net.Addr{network("127.0.0.1/8"), network("203.0.113.9/24"), network("192.168.1.20/24"),
 		network("100.101.102.103/32"), network("100.70.0.9/10"), network("fe80::1/64"), network("2001:db8::1/64"), network("fd00::7/64")}))
-	if want := "[192.168.1.20 100.101.102.103 fd00::7]"; got != want {
+	if want := "[192.168.1.20/24 100.101.102.103/32 fd00::7/64]"; got != want {
 		t.Errorf("listens on %s, want %s", got, want)
 	}
 }

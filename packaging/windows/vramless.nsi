@@ -6,6 +6,7 @@ ManifestDPIAware true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
+!include "taskbar.nsh"
 
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vramless"
 
@@ -64,6 +65,8 @@ Section
   ClearErrors
 
   CreateShortcut "$SMPROGRAMS\Vramless.lnk" "$INSTDIR\vramless-app.exe"
+  !insertmacro SameIcon "$SMPROGRAMS\Vramless.lnk"
+  !insertmacro SameIcon "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Vramless.lnk"
   ExecWait '"$INSTDIR\vramless-app.exe" --installed'
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
