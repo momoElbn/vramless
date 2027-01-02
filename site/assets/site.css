@@ -284,13 +284,16 @@ td strong { color: var(--ink); }
 .chart .col.gpu .fill { background: color-mix(in srgb, var(--ink) 38%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 62%, transparent); }
 .chart .col svg { width: 22px; height: 22px; opacity: 0.85; }
 .chart .who { font-size: 13.5px; color: var(--muted); text-align: center; line-height: 1.3; }
-.f-kimi { --h: 68.2%; }
-.f-ergo { --h: 49%; }
-.f-sonnet { --h: 65.2%; }
-.f-haiku { --h: 33.3%; }
+.f-kimi { --h: 69.2%; }
+.f-deepseek { --h: 55.6%; }
+.f-ergo { --h: 50%; }
+.f-opus { --h: 73.7%; }
+.f-astra { --h: 66.7%; }
+.f-sonnet { --h: 62.6%; }
+.f-haiku { --h: 34.3%; }
 .f-glimmer { --h: 34.8%; }
-.f-nano { --h: 32.8%; }
-.f-qwen { --h: 21.2%; }
+.f-nano { --h: 33.8%; }
+.f-qwen { --h: 21.7%; }
 
 /* steps */
 .steps { counter-reset: s; display: grid; gap: 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
