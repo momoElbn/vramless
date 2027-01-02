@@ -1262,6 +1262,18 @@ The tier's best build is the one with the highest coding score, then the highest
 
 ---
 
+## D103: The site shows the coding scores as a chart
+
+**Decision.** (2027-01-01) The website's models page shows D34's scores as a chart at the top of the page, before the models list: every model with a score in the newest `bench/results/coding-<date>.json`, in three groups — frontier open weights, frontier closed weights, and the models on your GPU. Each bar sits on a fixed 0–100 scale, carries its score, and under it the provider's logo and the model's name. Models without a score are left out, and the note under the chart says so for the backups.
+
+**Why.** The models page is where a person compares what Vramless serves, and D34's score is the one scale that runs from the GPU models to the frontier ones. The chart is plain HTML and CSS — the site's CSP blocks style attributes and third-party scripts, so each bar's height is a class in `site.css`, and every score carries its `data-source` like every other figure, read by `site/check.mjs`. On a phone the columns become rows, logo and name beside the bar, so the page never scrolls sideways.
+
+**The logos** are the providers' marks, inlined in the page so they take its color in both themes, small and monochrome so they sit in the site's look (D82): five from simple-icons (CC0), Amazon's from Font Awesome Free (CC BY 4.0, credited where it sits).
+
+**Turned down.** Prices on the page: they change with AWS's price list, and `vramless models` shows today's. A chart generated at build time: every other figure on the site is written by hand next to its `data-source`, and this follows that. The backups' "not tested" bars: D34's scores don't cover them on this version, and empty bars would say less than the note.
+
+---
+
 ## Research behind the decisions
 
 What was checked, and when. These are notes of their date, not today's state: prices, quotas and the models on offer have changed since.
